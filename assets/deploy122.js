@@ -382,60 +382,152 @@
   };
 
   // ---- a post given before the battle ------------------------------------------------
-  var POST = { EVERY: 0.5, CALM_S: 8, AGAIN_S: 10, FOE_R: 10, LOST_S: 60, SHIFT_R: 9 };
+  var POST = {
+    EVERY: 0.5, CALM_S: 8, AGAIN_S: 10,
+    FOE_R: 10,           // u: an enemy known this near his window has it
+    LOST_S: 60,          // s of that, or of a post that burns or has come down: it is lost
+    LOOK_S: 2.5,         // s between looks for a window that sees the enemy; four times that when none does
+    REACH: 40,           // u: the enemy who matters to a house (`SHUFFLE_R`)
+    KNOWN_S: 25,         // s an enemy's last known place is worth turning to
+    QUIET_S: 60,         // s with nobody known in reach: back to the window he was given
+    TRY: 10              // windows looked out of in one look
+  }, EDGE = [[0, -1], [1, 0], [0, 1], [-1, 0]];
   /** The standing order of a squad the player put down with one (`D.closing`): Close Combat's Defend, Ambush or Hold fire,
    *  and where each man was told to stand. An order given in a battle ends for a man whose nerve breaks for a moment (round
    *  110, `Unit._pOrdOut`) and he recovers as the commander's: squads put into houses by hand were on "Holding the line"
    *  and out in the street minutes after the first fire reached them. This one ends with him, or with a new order. */
   D.post = function (g, s) {
-    var men = menOf(s), k = s._stance122, o = { k: k, t: g.time, tgt: null, men: men, post122: true }, P = g.posts122 = g.posts122 || new Map();
-    men.forEach(function (u) {
-      u._pOrd = o; u._pOrdOffT = 0; u._pSplit = false;
-      if (u.garrison || u.def.vehicle || u.def.towed) return;                 // (they do not walk back to a window)
-      P.set(u, { x: u.pos.x, z: u.pos.z, x0: u.pos.x, z0: u.pos.z, L: u.lvl | 0, key: u._strSpot != null ? u._strSpot : null, k: k, t: g.time, next: 0, bad: 0 });
+    var men = menOf(s), k = s._stance122, o = { k: k, t: g.time, tgt: null, men: men };
+    men.forEach(function (u) { u._pOrd = o; u._pOrdOffT = 0; u._pSplit = false; });
+    // ONLY IN A HOUSE. In the open the same rule walked men out of the cover they had found under fire and back to the spot
+    // they were given: 78 of 105 lost against 43 (Arnhem Bridge, three seeds, 7 minutes). There it is an order like any
+    // given in a battle, and nothing of what follows touches it.
+    var foot = men.filter(function (u) { return !u.def.vehicle && !u.def.towed; }), seated = foot.filter(function (u) { return u._strSpot != null && !u.garrison; });
+    if (!seated.length || seated.length * 2 < foot.length) return;
+    o.post122 = true;
+    var P = g.posts122 = g.posts122 || new Map();
+    foot.forEach(function (u, n) {
+      if (u.garrison) return;                                                 // (he does not walk back to a window)
+      var by = u, bd = Infinity; if (u._strSpot == null) seated.forEach(function (v) { var d = hy(v.pos.x - u.pos.x, v.pos.z - u.pos.z); if (d < bd) { bd = d; by = v; } });   // no window for him: his place is beside a man who has one
+      P.set(u, placeOf(g, u, by, k, n));
     });
   };
-  /** Does the way he has just been given leave the house, or his floor of it? */
-  D.leaves = function (g, u, L) {
-    var S = g.structures, x = u.pos.x, z = u.pos.z;
+  /** His post: his own window, or the place beside `by` for a man who has none. */
+  function placeOf(g, u, by, k, n) {
+    var B = window.Buildings122, key = u._strSpot != null ? u._strSpot : null, h = key != null && B ? B.buildingAt(u.pos.x, u.pos.z, 0) : null, at = { x: by.pos.x, z: by.pos.z, L: by.lvl | 0, key: key };
+    return { x: at.x, z: at.z, L: at.L, key: key, first: at, f: u.face, h: h && !h.prop ? h.id : 0, k: k, t: g.time, next: 0, bad: 0, look: g.time + n * 0.3 % POST.LOOK_S, quiet: g.time };
+  }
+  /** A lone man the battle folds into a posted section is on its order too: without it he alone was the commander's. */
+  function joined(g, P) {
+    var seen = new Map(); P.forEach(function (p, u) { if (u.squad && u._pOrd && u._pOrd.post122 && u.alive && !seen.has(u.squad)) seen.set(u.squad, [u, p]); });
+    seen.forEach(function (q, sq) {
+      (sq.members || []).forEach(function (v) {
+        if (P.has(v) || v._pOrd || !v.alive || v.downed || v.surrendered || v.embarkedIn || v.garrison || v.def.vehicle || v.def.towed || v._lastOrderT === -99) return;   // (-99: the player has handed him back to Auto)
+        v._pOrd = q[0]._pOrd; v._pOrd.men.push(v); v._pOrdOffT = 0; P.set(v, placeOf(g, v, v._strSpot != null ? v : q[0], q[1].k, 1));
+      });
+    });
+  }
+  /** Does the way he has just been given leave the house? (Its stairs are in it.) */
+  D.leaves = function (g, u) {
+    var S = g.structures, x = u.pos.x, z = u.pos.z, L = u.lvl | 0;
     for (var i = 0; i < u.path.length; i++) {
-      var w = u.path[i], n = Math.max(1, Math.ceil(hy(w.x - x, w.z - z) / (TILE * 0.5))); if (w.lvl !== undefined && (w.lvl | 0) !== L) return true;
+      var w = u.path[i], n = Math.max(1, Math.ceil(hy(w.x - x, w.z - z) / (TILE * 0.5)));
       for (var k = 1; k <= n; k++) { var cx = worldToCell(x + (w.x - x) * k / n), cz = worldToCell(z + (w.z - z) * k / n); if (!S.has(cx, cz) || S.insideAt(cx, cz, L) < 0.35) return true; }
-      x = w.x; z = w.z;
+      x = w.x; z = w.z; if (w.lvl !== undefined) L = w.lvl | 0;
     }
     return false;
   };
+  /** Send him to a place of his post. `indoors`: only by a way that stays in the house — refused, he is as he was. */
+  function toPost(g, u, q, indoors) {
+    var was = g._aiOrders, k = { s: u._strSpot, d: u.dugin, p: u.posture, h: u.hold, a: u.ccAmbushR, l: u._anchorL, f: u.targetFace }, go = function () { u.orderMove(q.x, q.z, false, indoors ? 'fast' : 'normal', q.L); };
+    g._aiOrders = true;
+    try { if (u.squad && u.squad.internal) u.squad.internal(go); else go(); } finally { g._aiOrders = was; }
+    if (!u.path.length || (indoors && (u._pathPartial || D.leaves(g, u)))) {
+      u.path = []; u.state = 'idle'; u.explicit = false; u._strSpot = k.s; u.dugin = k.d; u.posture = k.p; u.hold = k.h; u.ccAmbushR = k.a; u._anchorL = k.l; u.targetFace = k.f; u.anchor.copy(u.pos);
+      return false;
+    }
+    if (q.key != null) u._strSpot = q.key;
+    u.explicit = false; u._pendingCover = true;
+    return true;
+  }
+  /** Can the enemy at (x, y, z) be seen out of this opening? */
+  function outOf(g, s, x, y, z) {
+    var d = EDGE[s.e], dx = x - s.ox, dz = z - s.oz, l = hy(dx, dz) || 1;
+    return (dx * d[0] + dz * d[1]) / l > 0.3 && g.sightClear(s.ox + d[0] * 0.06, s.oy, s.oz + d[1] * 0.06, x, y, z);
+  }
+  /** DEFEND THIS HOUSE IS FIGHT FROM IT. A man who has to stay at the one window he was given sits safe behind a wall with
+   *  the enemy on its other side (four battles, 35 men posted: two rounds). So with an enemy known in reach whom he cannot
+   *  see he goes to a window of the SAME HOUSE that sees him, up or down its stairs but never through the street, the
+   *  asked side before the others; and after a minute of quiet he is back at the window he was given. An ambush moves too,
+   *  and holds its fire by its own rule. No window sees the enemy: he stays, and his silence is no fault. */
+  function atWindow(g, u, p, claimed) {
+    var now = g.time, B = window.Buildings122; if (!p.h || !B || now < p.look || (u.suppression || 0) > 0.7) return false;
+    p.look = now + POST.LOOK_S;
+    if (u._winT != null && now - u._winT < POST.LOOK_S * 2) { p.quiet = now; return false; }          // he is firing out already
+    var foe = g._knownFoeAt(u.team, p.first.x, p.first.z, Math.min(u.def.rng || 20, POST.REACH), POST.KNOWN_S);
+    if (!foe) {
+      if (p.key === p.first.key || now - p.quiet < POST.QUIET_S || claimed.has(p.first.key) || !g._strSpotSound(p.first.key) || !toPost(g, u, p.first, true)) return false;
+      p.x = p.first.x; p.z = p.first.z; p.L = p.first.L; p.key = p.first.key; p.moved = true; return true;
+    }
+    p.quiet = now;
+    var fx = foe.pos ? foe.pos.x : foe.x, fz = foe.pos ? foe.pos.z : foe.z, fy = Math.max(foe.y || -Infinity, g.terrain.heightAt(fx, fz)) + MARK_H, C = g.posts122.spots = g.posts122.spots || new Map(), c = C.get(p.h), i;
+    if (!c || now - c.t > 4) { var b = B.buildingAt(p.first.x, p.first.z, 0); c = { t: now, P: b && !b.prop && b.id === p.h ? B._spots(g, b) : [] }; C.set(p.h, c); }
+    for (i = 0; i < c.P.length; i++) if (c.P[i].key === u._strSpot && outOf(g, c.P[i], fx, fy, fz)) return false;             // he sees him from here
+    var ax = Math.sin(p.f), az = Math.cos(p.f), L = u.lvl | 0, W = c.P.filter(function (s) { return s.key !== u._strSpot && !claimed.has(s.key); });
+    W.forEach(function (s) { s._c = hy(s.px - u.pos.x, s.pz - u.pos.z) + 5 * Math.abs(s.L - L) - 1.5 * (EDGE[s.e][0] * ax + EDGE[s.e][1] * az) + (s.kind === 'door' ? 2 : 0); });
+    W.sort(function (m, n) { return m._c - n._c || m.key - n.key || m.e - n.e; });
+    for (var tried = 0, ways = 0; tried < W.length && tried < POST.TRY && ways < 2; tried++) {
+      var s = W[tried]; if (!outOf(g, s, fx, fy, fz)) continue;
+      ways++;
+      var q = { x: cellCenter(s.x), z: cellCenter(s.z), L: s.L, key: s.key }; if (!toPost(g, u, q, true)) continue;
+      p.x = q.x; p.z = q.z; p.L = q.L; p.key = q.key; p.moved = true; return true;
+    }
+    p.look = now + POST.LOOK_S * 4;
+    return false;
+  }
   /** …and he KEEPS it (`Game._updateRoutes`, twice a second). Knocked off his window by the section's "pinned" he has it
    *  again; run off, he goes back when he and his section are steady and nobody shoots at him, unless the enemy is in it,
    *  it burns or it has come down: after LOST_S of that the post is lost and he is his commander's. */
   D.posts = function (g) {
-    var P = g.posts122, now = g.time; if (!P || now < (P.next || 0)) return; P.next = now + POST.EVERY;
+    var P = g.posts122, now = g.time, claimed = null; if (!P || now < (P.next || 0)) return; P.next = now + POST.EVERY;
+    joined(g, P);
     P.forEach(function (p, u) {
       if (!u._pOrd || !u._pOrd.post122 || !u.alive || u.downed || u.surrendered || u.embarkedIn || u.garrison) { P.delete(u); return; }
       if (u._cel122 || u.path.length || u._assault || u._vaultTo || u._enterTarget) return;   // busy: in the cellar, or on his way
-      var S = g.structures, st = u.squad ? u.squad.state : 'steady', down = st === 'pinned' || st === 'broken', rank = (CCSTATE[u.ccState] || CCSTATE.steady).rank;
-      // a sprung ambush is a Defend (`_holdsFire`), and so is one that was shot at
-      var home = hy(u.pos.x - p.x, u.pos.z - p.z) < 0.9 && (u.lvl | 0) === p.L; if (home && p.k === 'ambush' && u.posture === 'defend') p.sprung = true;
+      var st = u.squad ? u.squad.state : 'steady', down = st === 'pinned' || st === 'broken', rank = (CCSTATE[u.ccState] || CCSTATE.steady).rank;
+      var home = p.home = hy(u.pos.x - p.x, u.pos.z - p.z) < 1.1 && (u.lvl | 0) === p.L;
+      if (home && p.k === 'ambush' && u.posture === 'defend' && !p.moved) p.sprung = true;    // a sprung ambush is a Defend (`_holdsFire`), and so is one that was shot at
       var want = p.k === 'ambush' && (p.sprung || (u._attackedT || -99) > p.t) ? 'defend' : p.k;
-      // he went to the window on the enemy's side (`_windowShuffle`, by a way that stays indoors: `D.leaves`): that one is his post now
-      if (p.key != null && u._strSpot != null && u._strSpot !== p.key && (u.lvl | 0) === p.L && g._atStrSpot(u) && hy(u.pos.x - p.x0, u.pos.z - p.z0) < POST.SHIFT_R) { p.x = u.pos.x; p.z = u.pos.z; p.key = u._strSpot; p.bad = 0; if (u.posture !== want) stanceMan(u, want); return; }
-      var taken = false, i; if (p.key != null && u._strSpot !== p.key) for (i = 0; i < g.units.length && !taken; i++) taken = g.units[i] !== u && g.units[i].alive && g.units[i]._strSpot === p.key;
+      if (!claimed) { claimed = new Set(); g.units.forEach(function (o) { if (o.alive && o._strSpot != null) claimed.add(o._strSpot); }); }
       if (home) {
         p.bad = 0;
-        if (p.key != null && u._strSpot == null && !taken && S && S.any && g._strSpotSound(p.key)) { u._strSpot = p.key; u.hold = true; }
-        if (!down && rank <= 1 && !u._proneReflex && !u.target && (u.posture === 'normal' || u.posture === 'prone')) stanceMan(u, want);   // the stance "pinned" knocked out of him
+        if (p.key != null && u._strSpot == null && !claimed.has(p.key) && g._strSpotSound(p.key)) { u._strSpot = p.key; u.hold = true; claimed.add(p.key); }
+        if (p.moved) { p.moved = false; stanceMan(u, want); }                                 // at the window he went to: his stance is what it was
+        else if (!down && rank <= 1 && !u._proneReflex && !u.target && (u.posture === 'normal' || u.posture === 'prone')) stanceMan(u, want);   // the stance "pinned" knocked out of him
+        if (rank < 5 && p.key != null && u._strSpot === p.key && atWindow(g, u, p, claimed)) claimed.add(u._strSpot);
         return;
       }
       if (down || st === 'shaken' || rank > 1 || (u.suppression || 0) > 0.3 || now - (u._attackedT || -99) < POST.CALM_S || now < p.next) return;
-      p.next = now + POST.AGAIN_S;
-      if (!taken && !(p.key != null && !g._strSpotSound(p.key)) && !g._knownFoeAt(u.team, p.x, p.z, POST.FOE_R, 30)) {
-        var was = g._aiOrders, go = function () { u.orderMove(p.x, p.z, false, 'normal', p.L); }; g._aiOrders = true;
-        try { if (u.squad && u.squad.internal) u.squad.internal(go); else go(); } finally { g._aiOrders = was; }
-        if (u.path.length) { if (p.key != null) u._strSpot = p.key; u.explicit = false; u._pendingCover = true; return; }
-      }
-      p.bad += POST.AGAIN_S; if (p.bad >= POST.LOST_S) { P.delete(u); u._pOrd = null; u._lastOrderT = now; }
+      p.next = now + POST.AGAIN_S; p.moved = false;
+      var q = p.first, free = q.key == null || u._strSpot === q.key || !claimed.has(q.key), sound = q.key == null || g._strSpotSound(q.key);   // he goes back to the window he was GIVEN
+      if (free && sound && !g._knownFoeAt(u.team, q.x, q.z, POST.FOE_R, 30) && toPost(g, u, q, false)) { p.x = q.x; p.z = q.z; p.L = q.L; p.key = q.key; return; }
+      p.bad += sound ? POST.AGAIN_S : POST.LOST_S / 2;                                      // (nobody waits in the street for a house on fire: twenty seconds)
+      if (p.bad >= POST.LOST_S) lostPost(g, P, u, p);
     });
   };
+  /** A POST IS LOST BY THE SECTION OR NOT AT ALL. Handed back man by man, one of five was his commander's while the other
+   *  four still held (Winter Crossroads). While one of them holds, the order stands for all, and he who cannot have his own
+   *  place back holds beside the nearest. Nobody holds: it is lost, and they go back together. */
+  function lostPost(g, P, u, p) {
+    var mates = [], home = [], best = null, bd = Infinity;
+    P.forEach(function (q, v) { if (v !== u && v.squad && v.squad === u.squad && v.alive && !v.downed && !v.surrendered) { mates.push(v); if (q.home) home.push(v); } });
+    if (home.length) {
+      home.forEach(function (v) { var d = hy(v.pos.x - u.pos.x, v.pos.z - u.pos.z); if (d < bd) { bd = d; best = v; } });
+      p.first = { x: best.pos.x, z: best.pos.z, L: best.lvl | 0, key: null }; p.x = p.first.x; p.z = p.first.z; p.L = p.first.L; p.key = null; p.bad = 0; p.next = g.time;
+      return;
+    }
+    mates.concat([u]).forEach(function (v) { P.delete(v); v._pOrd = null; v._lastOrderT = g.time; });
+  }
 
   /** Several squads put down together. Returns how many were; each item keeps its `why`. */
   D.placeMany = function (g, items) {
@@ -1624,12 +1716,14 @@
     if (e) { V.drag = d; ghost(e); V.drag = null; tip(null, ''); }
     if (d.items) putDown(d.items, d.items.length === 1 ? 'the move of ' + (d.items[0].sq.name || 'a squad') : 'the move of ' + d.items.length + ' squads');
   }
-  function doStance(p) {
+  /** `key`: G, B and C GIVE the order, whatever stood before. On ground he defends a squad has Defend when it is put down, and
+   *  a G to make sure took it away again: Auto had the squad. Only a click on the lit button lifts it. */
+  function doStance(p, key) {
     var S = squadsOfSel(); if (!S.length) return;
     mark(ST_NAME[p] || 'Stand to', S);
-    var on = S.every(function (s) { return s._stance122 === p; });
+    var on = !key && S.every(function (s) { return s._stance122 === p; });
     S.forEach(function (s) { D.stance(V.g, s, on ? null : p); s._byHand122 = true; });
-    say(on ? 'Standing order lifted.' : p === 'defend' ? '<b>Defend</b>: they hold here and fire on what comes into the open.' : p === 'ambush' ? '<b>Ambush</b>: fire held until the enemy is inside 30 m.' : '<b>Hold fire</b>: hidden, shooting at nobody.'); V.g.sfx.order(); paint();
+    say(on ? 'Order lifted: with Auto on, your staff has them.' : p === 'defend' ? '<b>Defend</b>: they hold here and fire on what comes into the open.' : p === 'ambush' ? '<b>Ambush</b>: fire held until the enemy is inside 30 m.' : '<b>Hold fire</b>: hidden, shooting at nobody.'); V.g.sfx.order(); paint();
   }
   function doDig() {
     var S = squadsOfSel(), n = 0, no = 0; if (!S.length) return;
@@ -1791,7 +1885,7 @@
     if (c === 'BracketLeft' || c === 'BracketRight') { if (V.drag) { onWheel({ deltaY: c === 'BracketRight' ? -1 : 1, clientX: V.last.clientX, clientY: V.last.clientY, stopImmediatePropagation: function () {}, preventDefault: function () {} }); } stop(e); return; }
     if (!ph) { if (c === 'Space') { stop(e); D.closePlan(); } return; }
     if (c === 'KeyT' && e.shiftKey) return;
-    if (c === 'KeyG') doStance('defend'); else if (c === 'KeyB') doStance('ambush'); else if (c === 'KeyC') doStance('hide'); else if (c === 'KeyY') doDig(); else if (c === 'KeyH') doHome();
+    if (c === 'KeyG') doStance('defend', true); else if (c === 'KeyB') doStance('ambush', true); else if (c === 'KeyC') doStance('hide', true); else if (c === 'KeyY') doDig(); else if (c === 'KeyH') doHome();
     else if (c === 'KeyZ') act('face'); else if (c === 'KeyI') act('los'); else if (c === 'Space') say('The clock starts with <b>Begin battle</b>.', true); else if (c === 'KeyV') say('First person waits for the battle.', true);
     if (!CAMERA[c]) stop(e);
   }

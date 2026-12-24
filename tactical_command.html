@@ -70697,6 +70697,7 @@ class Game {
       const u = U[c];
       if (!u.alive || u.downed || u.def.vehicle || u.def.towed || u.embarkedIn || u.garrison) continue;
       if ((u._winShufT || 0) > now) continue;          // backing off after a search that found nothing
+      if (u._pOrd && u._pOrd.post122) continue;        // (round 122, DEPLOY) a man the player posted in a house changes windows by its stairs and never by the street (`Deploy122.posts`)
       // a man holding a claim in a building, at it — or any man standing idle
       // in a room (the AI's sections drop their claims when the task turns from
       // `hold` to `fire` on the same ground, and stay at the windows)
@@ -70736,14 +70737,12 @@ class Game {
       // nowhere better on this floor: do not ask again for a while
       if (!best) { u._winShufT = now + WINDOW_SHUFFLE_S * 4; continue; }
       u._winShufT = now + WINDOW_SHUFFLE_S * 2;
-      const wasAI = this._aiOrders, ex = u.explicit, post122 = !!(u._pOrd && u._pOrd.post122), dug122 = u.dugin;
+      const wasAI = this._aiOrders, ex = u.explicit;
       this._aiOrders = true;
       try { u.orderMove(cellCenter(best.x), cellCenter(best.z), true, 'fast', L); }
       finally { this._aiOrders = wasAI; }
-      if (!u.path.length || u._pathPartial                // refused, or no way there: stay put
-          || (post122 && window.Deploy122.leaves(this, u, L))) {   // (round 122, DEPLOY) …and a man the player posted in this house does not go down the stairs and through the street for a better window
+      if (!u.path.length || u._pathPartial) {             // refused, or no way there: stay put
         u.path = []; u.state = 'idle'; u.explicit = ex; u._strSpot = (L * GRID + gz) * GRID + gx;
-        if (post122) { u.dugin = dug122; u._winShufT = now + WINDOW_SHUFFLE_S * 8; }
         continue;
       }
       claimed.delete(u._strSpot);
@@ -78578,7 +78577,7 @@ Game.prototype.sniperKit118 = true;
 // every two-man template team into the nearest rifle section within four seconds. ON: a template squad at its paper
 // strength is not a remnant, and a team with its weapon neither gives nor takes men. false = as before.
 Game.prototype.teams121 = true;
-Game.prototype.deploy122 = false;     // (round 122, DEPLOY) every battle the player starts opens on the deployment phase (assets/deploy122.js); false = the battle starts at once, as before. Arrows run whenever `plan122` holds any
+Game.prototype.deploy122 = true;   // ON (main, 24 Dec 21:33 UTC: PASS on six maps on the final files, twice; squads placed in houses hold and fight, 24 -> 58 of 96 alive after 5 min; open ground as before).     // (round 122, DEPLOY) every battle the player starts opens on the deployment phase (assets/deploy122.js); false = the battle starts at once, as before. Arrows run whenever `plan122` holds any
 Game.prototype.posts122 = null;       // (round 122, DEPLOY) the men the player put at a post before the battle (`Deploy122.post`); null = none
 Game.prototype.plan122 = null;        // (round 122, DEPLOY) the big arrow orders of this battle: { arrows: [...] }; null = nobody has drawn one
 Game.prototype.wp122 = true;   // ON (main, 24 Dec 20:05 UTC: white phosphorus was killing every man within 30 m, dug in or not; now by distance (M64 0.61 kg)).       // (round 122, MISSIONS) a white phosphorus shell is a burst that holes and walls shelter from (`Game.explode`)
