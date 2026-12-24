@@ -59,9 +59,9 @@
     { id: 'recon', name: 'Reconnaissance', short: 'Recon', att: 'recon', def: 'screen', base: 25,
       who: ['You reconnoitre', 'You screen'], src: 'FM 2-20; FM 21-75; HDv 300/1, Aufklaerung',
       desc: 'Find where he is and in what strength, and bring it back. The screen’s job is to see that nobody looks for nothing.' },
-    { id: 'delay', name: 'Fighting retreat', short: 'Delay', att: 'pursue', def: 'delay', base: 12,
+    { id: 'delay', name: 'Fighting retreat', short: 'Retreat', att: 'pursue', def: 'delay', base: 12,
       who: ['You pursue', 'You withdraw fighting'], src: 'FM 100-5, delaying action in successive positions; HDv 300/1, Hinhaltender Widerstand',
-      desc: 'Trade ground for time through positions one behind the other, and bring the force away whole. The pursuer goes round what holds him up.' },
+      desc: 'Trade ground for time through positions one behind the other, and bring the force away whole. The pursuer goes round what holds him up. Getting away is the harder task.' },
     { id: 'counter', name: 'Counter-attack', short: 'Counter-attack', att: 'attack', def: 'defend', base: 24,
       who: ['You counter-attack', 'You hold what you took'], src: 'HDv 300/1, Gegenangriff; FM 7-20',
       desc: 'The position was lost within the hour. Take it back before the men on it have dug in and their guns are up.' },
@@ -70,7 +70,7 @@
       desc: 'Everything on a narrow front: the infantry makes the hole, the armour goes through it and off the far edge of the field.' },
     { id: 'ambush', name: 'Ambush', short: 'Ambush', att: 'column', def: 'ambush', base: 16,
       who: ['You march the column', 'You lay the ambush'], src: 'FM 21-75; BUP-42',
-      desc: 'A column on a road, and men hidden along it. Fire is held until the head is in the far end of the killing ground, then everything fires at once.' },
+      desc: 'A column on a road, and men hidden along it. Fire is held until the head is in the far end of the killing ground, then everything fires at once. Getting away afterwards is the harder task.' },
     { id: 'relief', name: 'Relief', short: 'Relief', att: 'relieve', def: 'encircle', base: 45,
       who: ['You relieve the pocket', 'You keep the ring shut'], src: 'FM 100-5; HDv 300/1',
       desc: 'Part of the force is cut off beyond the enemy’s line. Open the road to it before it is finished.' },
@@ -108,7 +108,7 @@
 
   // ---------------------------------------------------------------------------
   // WHAT HAPPENED ON EACH MAP — the default engagement and who had the move. `hist122` on a map wins over this; a map
-  // in neither is read off its briefing (`defaultFor`).
+  // in neither is read off its briefing (`ownOf`). It is offered, marked, and never chosen for the player.
   // ---------------------------------------------------------------------------
   var HIST = {
     'Open Steppe': ['meeting', 0], 'River Line': ['crossing', 1], 'Ruined Town': ['urban', 1], 'Bocage': ['hasty', 1],
@@ -141,7 +141,7 @@
 
   /** The engagement a map is fought as when nobody says otherwise: its own `hist122`, the table above, or its
    *  briefing (who attacks, what the map calls winning, the words of the orders). No briefing: a meeting. */
-  function defaultFor(md) {
+  function ownOf(md) {
     if (!md) return { type: 'meeting', attacker: 0 };
     var h = md.hist122;
     if (h && BY_ID[h.type]) return { type: h.type, attacker: BY_ID[h.type].sym ? 0 : h.attacker == null ? 1 : h.attacker };
@@ -163,7 +163,7 @@
   }
   /** Is this choice the map's own? */
   function isHist(md, type, attacker) {
-    var d = defaultFor(md);
+    var d = ownOf(md);
     var named = !!(md && (md.hist122 || HIST[plainName(md.name)] || (md.brief && md.brief.attacker)));
     return named && d.type === type && d.attacker === attacker;
   }
@@ -982,19 +982,40 @@
   // THE SETUP SCREEN'S ROW — the choice lives in `st.mission` = {type, attacker}
   // ---------------------------------------------------------------------------
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  function choiceOf(st, game) {
-    if (!st.mission) st.mission = defaultFor(game && game.mapDef);
-    return st.mission;
-  }
+  /** THE STANDARD BATTLE IS NO MISSION AT ALL: `st.mission` null, so the setup screen, the forces and the battle go the way they
+   *  go with `game.missions122` off (same Det fingerprints). It is the default everywhere; the fifteen are chosen by hand, and
+   *  the setup remembers the choice for the map with the rest of what was set. */
+  var STANDARD = { type: 'open', attacker: 0 };
+  function choiceOf(st) { return st && st.mission && BY_ID[st.mission.type] ? st.mission : STANDARD; }
+  /** WHAT EACH SIDE IS ASKED TO DO, before the battle is built: [the side with the move, the other], or one line for both. The
+   *  figures are the rules' own (`winRules`); the briefing gives them again with this map's names (`winLine`). */
+  // (in words that read the same behind "You" and behind "They")
+  var ASKS = {
+    meeting: ['Reach the key ground first, then hold more of the field for longer than the enemy.'],
+    assault: ['Take the main objective and more than half of the enemy’s ground, and keep it all at once for 3 minutes.', 'Hold from prepared positions, and win back at once what is lost.'],
+    hasty: ['Attack straight off the march, before the enemy has dug in, and keep what is taken for 2½ minutes.', 'Only just halted here: dig, and hold.'],
+    recon: ['Find two fifths of the enemy’s position and bring it home, without being drawn into a fight.', 'Stay unseen, or see that the patrols do not get home.'],
+    delay: ['Reach the last position, or catch half the force, before it gets away.', 'Fall back from line to line, trade ground for time, and keep half the force.'],
+    counter: ['Take back the ground just lost before the enemy can dig in, and keep it for 2 minutes.', 'Hold what has just been taken. Nothing is dug yet.'],
+    breakthrough: ['Make a hole on a narrow front and get 30% of the force off the far edge.', 'Stop it in depth: fewer than 30% may get past.'],
+    ambush: ['Get half the column through to the far edge.', 'Lie still until the column is in it. Stop more than half of it and get 60% of the men away.'],
+    relief: ['Break through to the pocket and stand with it for a minute.', 'Keep the pocket shut until the time is up.'],
+    breakout: ['Get a third of the force out through the ring and off the edge.', 'Keep the ring shut.'],
+    crossing: ['Get over the water, take the far bank and keep it for 3 minutes.', 'Hold the bank, and hit the crossing while it is on the water.'],
+    urban: ['Clear the town house by house: the main objective and more than half the rest, all at once for 3 minutes.', 'Hold the strongpoints, and take back a house as soon as it is lost.'],
+    laststand: ['Take the keep and hold it for 90 seconds.', 'Still be in the keep when the time is up.'],
+    raid: ['Get in, destroy the target, and bring half the force home.', 'Keep it standing, or see that the raiders do not get home.'],
+    armour: ['Knock out 60% of the enemy’s armour before losing as much.'],
+  };
   function renderRow(st, game) {
     injectStyles();
-    var c = choiceOf(st, game), md = game && game.mapDef, pt = (game && game.playerTeam) || 1, h = '', t = BY_ID[c.type];
-    h += '<div class="m122"><div class="m122-h"><span>Mission</span></div><div class="m122-t">';
+    var c = choiceOf(st), md = game && game.mapDef, pt = (game && game.playerTeam) || 1, h = '', t = BY_ID[c.type], d = ownOf(md), own = isHist(md, d.type, d.attacker) ? BY_ID[d.type] : null;
+    h += '<div class="m122"><div class="m122-h"><span>Kind of battle</span></div><div class="m122-t">';
+    h += '<i data-m122="type:open" class="std' + (t ? '' : ' on') + '" title="No orders: both sides fight for the objectives on the clock, as always.">Standard battle</i>';
     TYPES.forEach(function (ty) {
-      var d = defaultFor(md), his = d.type === ty.id && isHist(md, d.type, d.attacker);
+      var his = d.type === ty.id && isHist(md, d.type, d.attacker);
       h += '<i data-m122="type:' + ty.id + '" class="' + (c.type === ty.id ? 'on' : '') + (his ? ' his' : '') + '" title="' + esc(ty.desc + (his ? ' (What happened here.)' : '')) + '">' + esc(ty.short) + '</i>';
     });
-    h += '<i data-m122="type:open" class="' + (c.type === 'open' ? 'on' : '') + '" title="No orders: the two sides fight for seven objectives on the clock, as before.">Open battle</i>';
     h += '</div>';
     if (t) {
       h += '<div class="m122-s">';
@@ -1004,17 +1025,21 @@
         if (t.sym0) h += '<i data-m122="att:0" class="' + (!c.attacker ? 'on' : '') + '">' + esc(t.who[2]) + '</i>';
       }
       h += '<b>' + esc(t.name) + (isHist(md, c.type, c.attacker) ? '<em>what happened here</em>' : '') + '</b><span>' + esc(t.desc) + '</span></div>';
-    } else h += '<div class="m122-s"><b>Open battle</b><span>No orders. The two sides fight for the seven objectives on the clock.</span></div>';
+      var k = ASKS[t.id], me = c.attacker && c.attacker !== pt ? 1 : 0, fs = st.sides && st.sides[pt === 1 ? 2 : 1];
+      // (a computer's attack is brought up to its odds, `echelon`, unless its force was chosen here)
+      var more = me === 1 && ODDS[t.id] > 1 && !(fs && fs.mode && fs.mode !== 'map');
+      h += '<div class="m122-k">' + (k.length < 2 ? '<u>Both sides</u><span>' + esc(k[0]) + '</span>' : '<u>You</u><span>' + esc(k[me]) + '</span><u>They</u><span>' + esc(k[1 - me]) + (more ? ' <em>They may come in more men than are listed below.</em>' : '') + '</span>') + '</div>';
+    } else h += '<div class="m122-s"><b>Standard battle</b><span>No orders: both sides fight for the objectives on the clock, as always. Choose a kind of battle and who attacks, and each side gets a task, its own ground to deploy on and its own way to win.' + (own ? ' <em>Underlined: what happened here (' + esc(own.name.toLowerCase()) + ').</em>' : '') + '</span></div>';
     return h + '</div>';
   }
   /** A click on the setup screen: true when it was ours (the caller renders again). */
   function onSetupClick(el, st, game) {
     var b = el && el.closest ? el.closest('[data-m122]') : null;
     if (!b) return false;
-    var c = choiceOf(st, game), k = String(b.dataset.m122).split(':');
+    var c = choiceOf(st), k = String(b.dataset.m122).split(':');
     if (k[0] === 'type') {
-      var d = defaultFor(game && game.mapDef), t = BY_ID[k[1]];
-      if (!t) { st.mission = { type: 'open', attacker: 0 }; return true; }
+      var d = ownOf(game && game.mapDef), t = BY_ID[k[1]];
+      if (!t) { st.mission = null; return true; }
       // the same side keeps the move when the engagement changes; the map's own engagement brings its own
       var a = d.type === t.id ? d.attacker : t.sym ? 0 : c.attacker || d.attacker || 1;
       st.mission = { type: t.id, attacker: a };
@@ -1037,6 +1062,13 @@
       '.m122-s b{color:#e8dcc4;font-size:13.5px}',
       '.m122-s em{font:9.5px/1 ui-monospace,Menlo,monospace;font-style:normal;color:#c8a060;letter-spacing:.6px;margin-left:8px}',
       '.m122-s span{flex:1 1 320px;min-width:0}',
+      '.m122 i.std{margin-right:7px}',
+      '.m122-k{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 10px;margin-top:6px;font-size:12px;line-height:1.4;color:#b9c7d3}',
+      '.m122-k u{text-decoration:none;color:#c8a060}',
+      '.m122-k em,.m122-s span em{font:inherit;font-style:normal;color:#c8a060;margin-left:0;letter-spacing:0}',
+      'body.ui117.u7m #bsetup .m122 .m122-t i{padding:5px 6px}body.ui117.u7m #bsetup .m122 .m122-t i.his{box-shadow:inset 0 -3px 0 var(--u7-khaki)}',
+      'body.ui117.u7m #bsetup .m122-s span em,body.ui117.u7m #bsetup .m122-k em{font:inherit;color:var(--u7-khaki)}',
+      'body.ui117.u7m #bsetup .m122-k{color:var(--u7-text)}body.ui117.u7m #bsetup .m122-k u{color:var(--u7-khaki)}',
     ].join('\n');
     document.head.appendChild(s);
   }
@@ -3031,6 +3063,8 @@
       else if (q.k === 'ring') { var c = px(q); ctx.arc(c[0], c[1], Math.max(3, q.r * k), 0, 6.2832); lx = c[0] + Math.max(3, q.r * k) + 2; ly = c[1] + 2; }
       else { var a0 = px({ x: q.r.x0, z: q.r.z0 }), a1 = px({ x: q.r.x1, z: q.r.z1 }); ctx.rect(a0[0], a0[1], a1[0] - a0[0], a1[1] - a0[1]); lx = a0[0] + 3; ly = a0[1] + 7; }
       ctx.stroke();
+      // (an objective's own name is printed beside it: one of ours that would land on it goes above)
+      if (q.name) ((A && A.game && A.game.victoryPoints) || []).forEach(function (v) { var b = px(v); if (Math.abs(b[1] - ly + 2) < 8 && Math.abs(b[0] - lx) < 62) ly = b[1] - 9; });
       if (q.name) { ctx.textAlign = lx > 120 ? 'right' : 'left'; ctx.setLineDash([]); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(8,10,14,0.9)'; ctx.strokeText(q.name, clamp(lx, 2, 166), clamp(ly, 7, 166)); ctx.fillText(q.name, clamp(lx, 2, 166), clamp(ly, 7, 166)); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(217,179,106,0.85)'; }
     });
     ctx.restore();
@@ -3049,7 +3083,8 @@
   window.Missions122 = {
     install: install, use: use,
     TYPES: TYPES, byId: BY_ID, ROLE_NAME: ROLE_NAME, HIST: HIST,
-    defaultFor: defaultFor, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
+    defaultFor: function () { return null; },            // what the setup screen opens with: the standard battle, no mission
+    ownOf: ownOf, ASKS: ASKS, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
     prepare: prepare, briefing: briefing, winLine: winLine, renderRow: renderRow, onSetupClick: onSetupClick, autoDeploy: autoDeploy, echelon: echelon, buildIntel: buildIntel,
     // the commander's hooks and the verdicts (tactical_command.html calls these only while a mission is set)
     LIVE: LIVE, judge: judge, status: status, holds: holds, heldHouse: heldHouse, windowFor: windowFor, spots: spots, going: going, drives: drives, run: run, doctrine: doctrine, objectivesFor: objectivesFor, noDetach: noDetach, noFire: noFire,

@@ -78591,7 +78591,7 @@ Game.prototype._wpOn122 = function (u, d, cut, kind) {
   const m = d * METERS_PER_UNIT, shut = m < 4 ? 1 : u.garrison || u._inRoom() ? 0.05 : u.dugin > 0 ? 0.15 : u.posture === 'prone' || u._proneReflex ? 0.6 : 1;
   return Math.random() < 0.85 * Math.exp(-m * m / 121) * shut * cut;
 };
-Game.prototype.missions122 = false;   // (round 122, MISSIONS) the battle setup offers a mission (assets/missions122.js); false = the battles of rounds 1-121
+Game.prototype.missions122 = true;    // (round 122, MISSIONS) the battle setup offers fifteen kinds of battle beside the standard one, which is the default and sets no mission; false = no row
 Game.prototype.mission122 = null;     // …and the mission this battle is fought under: null = none, today's battle byte for byte. Only the player's path sets one
 Game.prototype.toe122 = false;        // (round 122) the battle setup picks a FORMATION (assets/toe122.js: companies from the armies' own tables, by date); false = the round 111-121 list
 Game.prototype.scopeView118 = true;   // (round 118) on a scope's glass the held rifle is not drawn: its ocular blacked out the zoomed view   // (round 118) the generic (American) sniper on a German or Soviet side is that army's own    // (round 118) the battle setup forgets a force remembered for a map whose own forces changed
