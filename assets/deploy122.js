@@ -103,7 +103,8 @@
   function M122() { return window.Missions122 || null; }
   /** The side's deployment rects: the mission's, else the ones the phase worked out, else null (no limit known). */
   D.zones = function (g, T) {
-    var M = M122(), r = null;
+    var M = M122(), r = null, d = g.deployment;
+    if (d && d.d122 && d.team === T && d.rects && d.rects.length) return d.rects;      // while the phase is open, the ground it opened on
     if (g.mission122 && M && M.zoneRects) r = M.zoneRects(T);
     if ((!r || !r.length) && g.deployment && g.deployment.rects && g.deployment.team === T) r = g.deployment.rects;
     return r && r.length ? r : null;
@@ -1557,8 +1558,9 @@
     return r;
   }
   function zoneKey(R) { return (R || []).map(function (r) { return [r.x0, r.z0, r.x1, r.z1].map(Math.round).join(','); }).join(';'); }
-  D.keep = function (g) {
-    var T = g.playerTeam, name = g.mapDef ? g.mapDef.name : '', K = { map: name, T: T, grid: GRID, zone: zoneKey(D.zones(g, T)), sq: [], arrows: [] };
+  D.keep = function (g, rects) {
+    rects = rects || D.zones(g, g.playerTeam);
+    var T = g.playerTeam, name = g.mapDef ? g.mapDef.name : '', K = { map: name, T: T, grid: GRID, zone: zoneKey(rects), rects: (rects || []).map(function (r) { return Object.assign({}, r); }), m: battleOf(g), sq: [], arrows: [] };
     g.squads.forEach(function (s) { if (D.sideOf(s) !== T) return; var m = menOf(s); if (!m.length) return; K.sq.push({ uid: D.uid(g, s), name: s.name, group: s.group, tmpl: s.tmpl || null, pl: s.platoon, pn: s.platoonName, fn: s.formationName, ini: s.initial, vet: s.vet, st: s._stance122 || null, by: s._byHand122 ? 1 : 0, at: s._at122 || null, men: m.map(function (u) { return keepRec(g, u); }) }); });
     var pj = planJSON(g); if (pj) K.arrows = JSON.parse(pj).arrows.filter(function (a) { return a.team === T; });
     KEPT[name] = K;
@@ -1598,7 +1600,7 @@
     B.forEach(function (b) { menOf(b[1]).forEach(function (u) { moved.add(u); if (u.garrison && g._exitBuilding) g._exitBuilding(u); u._strSpot = null; }); });
     var used = new Set(); g.units.forEach(function (u) { if (u.alive && !moved.has(u)) used.add(worldToCell(u.pos.z) * GRID + worldToCell(u.pos.x)); });
     B.forEach(function (b) {
-      var r = b[0], s = b[1], P = menOf(s), ok = r.men.every(function (m) { return !rects || inRects(rects, m.x, m.z); });
+      var r = b[0], s = b[1], P = menOf(s), ok = r.men.every(function (m) { var h = rects && m.s != null ? houseAt(g, m.x, m.z) : null; return !rects || inRects(rects, h ? h.cx : m.x, h ? h.cz : m.z); });   // a house is on the side its middle is on, as when he is placed (`plot`)
       uid[r.uid] = s.uid;
       if (!ok) return;                                      // the zone is another one now: this squad stays where the setup put it
       r.men.forEach(function (m) {
@@ -2049,17 +2051,25 @@
     document.body.classList.add('d122', mode === 'phase' ? 'd122p' : 'd122b');
     V.off = [['mousedown', onDown], ['mousemove', onMove], ['mouseup', onUp], ['wheel', onWheel], ['dblclick', onDbl], ['keydown', onKey]].map(function (h) { var opt = h[0] === 'wheel' ? { capture: true, passive: false } : true; window.addEventListener(h[0], h[1], opt); return function () { window.removeEventListener(h[0], h[1], opt); }; });
     root.style.setProperty('--d2-own', lift(g.teamColorCss(V.T))); root.style.setProperty('--d2-foe', lift(g.teamColorCss(V.T === 1 ? 2 : 1)));
-    if (mode === 'phase') { g.tacView = true; document.body.classList.add('tac'); cosmeticScope(function () { V.zone = zoneMesh(g, V.rects); g.scene.add(V.zone); if (D.stencil(g)) { V.shade = shadeGroup(g, V.rects); g.scene.add(V.shade); } }, null, []); }
+    if (mode === 'phase') { D.counters(g, true); cosmeticScope(function () { V.zone = zoneMesh(g, V.rects); g.scene.add(V.zone); if (D.stencil(g)) { V.shade = shadeGroup(g, V.rects); g.scene.add(V.shade); } }, null, []); }
     Art.dirty = true; paint();
     g.squads.forEach(function (s) { if (D.sideOf(s) === V.T) V.home.set(s, squadRec(s)); });
   }
-  function closeView() {
+  /** THE COUNTERS OVER THE SQUADS. Off is the game's default, not something he chose, and the phase put it back when it closed:
+   *  at the distance a battle opens on, where a man is three pixels high, his whole force was gone the moment it began. So
+   *  they stay on, unless he has switched them off himself (the button, Shift+T), now or in a battle before: that is kept. */
+  var TAC = 'tc_counters122', tacMem = null;
+  D.countersWanted = function () { var v = tacMem; if (v == null) try { v = localStorage.getItem(TAC); } catch (e) { v = null; } return v === '0' ? false : v === '1' ? true : null; };
+  D.countersChosen = function (on) { tacMem = on ? '1' : '0'; try { localStorage.setItem(TAC, tacMem); } catch (e) { /* private mode: this session's own copy stands */ } };
+  D.counters = function (g, on) { g.tacView = !!on; document.body.classList.toggle('tac', !!on); var b = document.getElementById('btnTac'); if (b) b.classList.toggle('active', !!on); };
+  /** `begun`: the phase closes on Begin battle, and not because he went to another map or the editor. */
+  function closeView(begun) {
     var v = V; if (!v) return;
     V = null; v.off.forEach(function (f) { f(); });
     if (v.shade) { v.g.scene.remove(v.shade); v.shade.children.forEach(function (o) { o.geometry.dispose(); o.material.dispose(); }); }
     if (v.zone) { v.g.scene.remove(v.zone); v.zone.material.dispose(); }   // (its geometry is the terrain's own: never disposed here)
     if (GB) { GB.a.hide(); GB.b.hide(); }
-    if (v.mode === 'phase') { v.g.losEnabled = v.losWas; v.g.tacView = v.tacWas; document.body.classList.toggle('tac', !!v.tacWas); }
+    if (v.mode === 'phase') { v.g.losEnabled = v.losWas; D.counters(v.g, D.countersWanted() !== false && (begun === true || v.tacWas)); }
     v.box.innerHTML = ''; v.marksBox.innerHTML = ''; v.tip.style.display = 'none';
     document.body.classList.remove('d122', 'd122p', 'd122b'); Art.sel = null; Art.dirty = true;
   }
@@ -2109,12 +2119,24 @@
     });
     return n;
   };
+  /** The engagement a plan belongs to: '' is a Standard battle. */
+  function battleOf(g) { var m = g.mission122; return m ? m.type + '/' + m.attacker : ''; }
+  /** THE GROUND OF THIS PHASE. A restart is the same battle on the same ground: the zone is made from where the forces stand,
+   *  and after a restart they stand where he last put them, so it moved with every one (House clearing at Arnhem: its front
+   *  22 m back; a Standard battle: the whole box, and he could walk it to the enemy). So the plan keeps its zone, and gets it
+   *  again for the same engagement, unless the enemy stands in it now. */
+  D.groundOf = function (g, T, reason) {
+    var r = D.zones(g, T) || [D.autoZone(g, T)], K = reason === 'restart' ? D.keptFor(g) : null;
+    if (!K || !K.rects || !K.rects.length || (K.m || '') !== battleOf(g)) return r;
+    if (g.units.some(function (u) { return u.alive && u.team > 0 && areHostile(T, u.team) && inRects(K.rects, u.pos.x, u.pos.z); })) return r;
+    return K.rects.map(function (q) { return Object.assign({}, q); });
+  };
   D.begin = function (g, o) {
     o = o || {};
     var T = g.playerTeam, M = M122(), t;
     if (!g.units.some(function (u) { return u.alive && u.team === T; })) { if (o.onBegin) o.onBegin(); return false; }
     if (g.mission122 && M && M.autoDeploy) for (t = 1; t <= 2; t++) if (t !== T && areHostile(T, t) && g.units.some(function (u) { return u.alive && u.team === t; })) { try { M.autoDeploy(g, t); } catch (e) { console.warn('[Deploy122] the enemy’s deployment failed:', e); } }
-    var rects = D.zones(g, T) || [D.autoZone(g, T)], box = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+    var rects = D.groundOf(g, T, o.reason), box = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
     rects.forEach(function (r) { box.x0 = Math.min(box.x0, r.x0); box.x1 = Math.max(box.x1, r.x1); box.z0 = Math.min(box.z0, r.z0); box.z1 = Math.max(box.z1, r.z1); });
     g.deployment = { team: T, zone: box, rects: rects, title: 'Deployment', sub: '', d122: true, onBegin: o.onBegin || null };
     g.battleActive = false; g.select([], false);
@@ -2143,12 +2165,13 @@
   };
   /** `Game.endDeployment` asks first: false keeps the phase open. A squad the player put down with a standing order —
    *  Defend, Ambush, Hold fire — is his and keeps it (`D.post`, `D.posts`): Auto does not march it off. */
-  D.closing = function (g) {
-    if (V && V.mode === 'phase') { if (V.drag) endDrag(null, false); closeView(); }
+  D.closing = function (g, d) {
+    var rects = (V && V.mode === 'phase' && V.rects) || (d && d.rects) || null;
+    if (V && V.mode === 'phase') { if (V.drag) endDrag(null, false); closeView(true); }
     var pt = g.playerTeam; g.posts122 = null;
     g.squads.forEach(function (s) { if (D.sideOf(s) === pt && s._byHand122 && s._stance122 && !s._arr122) D.post(g, s); });
     g.select([], false);
-    D.keep(g);
+    D.keep(g, rects);
     return true;
   };
   /** `Game.endDeployment` has closed the phase: the battle is the caller's to start. */
@@ -2170,6 +2193,7 @@
       if (V && V.mode === 'battle') D.closePlan(); else if (!D.openPlan(g)) return;
       e.stopImmediatePropagation(); e.preventDefault();
     }, true);
+    var tt = GP.toggleTac; if (tt) GP.toggleTac = function () { var r = tt.apply(this, arguments); D.countersChosen(this.tacView); return r; };   // the button and Shift+T are its only callers: his own choice
     GP._updateOrderVis = function () {
       var r = ov.apply(this, arguments), on = this.deploy122 === true && this.mode === 'play' && !this.campaign && !this.deployment;
       if (on !== shown) { shown = on; btn.style.display = on ? '' : 'none'; }
