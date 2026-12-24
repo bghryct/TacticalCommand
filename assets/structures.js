@@ -1253,8 +1253,15 @@
     }
     return this.base(gx, gz);
   };
-  /** Which storey a world Y falls in, against a footing. */
+  /** Which storey a world Y falls in, against a footing.
+   *
+   *  (round 122, `game.tall122`) A WALL HAS A TOP. This is asked for the walls a line crosses, and it clamped to the
+   *  last storey there can be: over a house of FOUR storeys every height above the eaves read as storey 3, whose wall
+   *  then stopped rounds, sightlines and mortar bombs at any altitude (Ortona has 63 such houses, Arnhem Bridge 55;
+   *  a lower house has no wall on storey 3, so nobody saw it). With the switch a height is on the storey it is on —
+   *  exactly, from floor to floor — and above the last one on none: the callers' `inb` finds no wall there. */
   Structures.prototype._levelAt = function (base, y) {
+    if (this.game && this.game.tall122 === true) { var e = Math.floor((y - base) / FLOOR_H); return e < 0 ? 0 : e; }
     var l = Math.floor((y - base + 0.35 * S) / FLOOR_H);
     return l < 0 ? 0 : l > LEVELS - 1 ? LEVELS - 1 : l;
   };
@@ -1330,6 +1337,14 @@
         }
       }
     }
+  };
+  /** The storey this column's roof stands on. (round 122, `game.he122`) A STAIRWELL HAS A ROOF: it has no floors, so
+   *  `topLevel` said 0, the roof two storeys up was never asked for, and one column in six of a town house was an open
+   *  shaft to every bomb and shell that came down on it. */
+  Structures.prototype._roofL = function (gx, gz) {
+    var t = this.topLevel(gx, gz);
+    if (this.game && this.game.he122 === true && this.wallM) for (var R = LEVELS - 1; R > t; R--) if (this.roofM[this.li(gx, gz, R)]) return R;
+    return t;
   };
   /** Highest level with a floor slab in this column (0 if none). */
   Structures.prototype.topLevel = function (gx, gz) {
@@ -1831,7 +1846,7 @@
             return { kind: 'floor', gx: gx, gz: gz, L: hi, mat: this.floorMat(gx, gz, hi), x: x, y: this.floorY(gx, gz, hi), z: z };
           }
         }
-        var top = this.topLevel(gx, gz);
+        var top = this._roofL(gx, gz);
         var rm = this.roofMat(gx, gz, top);
         if (rm) {
           var ry = this.floorY(gx, gz, top) + FLOOR_H;
@@ -1845,7 +1860,7 @@
       // eaves' plane was the only surface tested. The sightline is stopped
       // there (`sightCross`), so the round is too.
       if (window.Structures.exactRay !== false && this.has(gx, gz) && this.wallM) {
-        var atop = this.topLevel(gx, gz), ai = this.li(gx, gz, atop), arm = this.roofM[ai];
+        var atop = this._roofL(gx, gz), ai = this.li(gx, gz, atop), arm = this.roofM[ai];
         if (arm) {
           var ary = this.floorY(gx, gz, atop) + FLOOR_H;
           if (y > ary) {
@@ -1946,7 +1961,7 @@
       // in his own roof, and the street next to a house is not under it)
       var ci1 = gz1 * G.GRID + gx1;
       if (ci1 !== oa && ci1 !== ob && this.wallM) {
-        var top = this.topLevel(gx1, gz1), ri = this.li(gx1, gz1, top), rm = this.roofM[ri];
+        var top = this._roofL(gx1, gz1), ri = this.li(gx1, gz1, top), rm = this.roofM[ri];
         if (rm) {
           var ry = this.floorY(gx1, gz1, top) + FLOOR_H;
           if (prevY !== undefined && (prevY - ry) * (y - ry) < 0) return true;
@@ -2147,7 +2162,37 @@
     var n = 0;
     for (var e = 0; e < 4; e++) if (this.wallMat(gx, gz, L, e)) n++;
     var overhead = this.floorMat(gx, gz, L + 1) || this.roofMat(gx, gz, L) ? 1 : 0;
-    return Math.min(1, (n / 4) * 0.75 + overhead * 0.25);
+    var v = Math.min(1, (n / 4) * 0.75 + overhead * 0.25);
+    if (v < 0.5 && this.game && this.game.shell122 === true && this.in122(gx, gz) && (L === 0 || this.floorMat(gx, gz, L))) return 0.5;   // (round 122) inside a building is inside, whatever is over it
+    return v;
+  };
+  /** (round 122, `game.shell122`) How enclosed the cell is, walls and what is over it, whatever `in122` says: what hides a
+   *  man. A burnt-out shell is a house to fight from and hides him no better than its walls do. */
+  Structures.prototype.enclosed122 = function (gx, gz, L) {
+    if (!this.has(gx, gz)) return 0;
+    var n = 0;
+    for (var e = 0; e < 4; e++) if (this.wallMat(gx, gz, L, e)) n++;
+    return Math.min(1, (n / 4) * 0.75 + (this.floorMat(gx, gz, L + 1) || this.roofMat(gx, gz, L) ? 0.25 : 0));
+  };
+  /** (round 122, `game.shell122`) IS THIS CELL INSIDE A BUILDING: one of its own columns (`bid`), roofed or burnt out, while
+   *  a fifth of its outer walls stand? Everything that asked "is he in a room" asked for something over his head, and 43%
+   *  of Cologne's town is shells: a man at a window of one stood in the street. The table is `Buildings122.flood`'s, made
+   *  with the numbers of the houses. */
+  Structures.prototype.in122 = function (gx, gz) {
+    var g = this.game;
+    if (!g || g.shell122 !== true || !this.bid || !this.any || gx < 0 || gz < 0 || gx >= G.GRID || gz >= G.GRID) return false;
+    if (!this._in122 || !this._hid119 || this._hid119Sh !== true || this._hid119Map !== g.mapDef) g._houseId119(gx, gz);
+    return !!this._in122 && this._in122[gz * G.GRID + gx] === 1;
+  };
+
+  /** (round 122, `game.window122`) Is there anything over a man standing here, a floor or a roof at any height? The cell
+   *  in the middle of a front has ONE wall, and `insideAt` reads it as 0.44, "outside". */
+  Structures.prototype.overhead122 = function (gx, gz, L) {
+    if (!this.wallM || !this.inb(gx, gz, L)) return false;
+    var i = this.li(gx, gz, L);
+    if (this.roofM[i]) return true;
+    for (var l = L + 1; l < LEVELS; l++) { i += this.N2; if (this.floorM[i] || this.roofM[i]) return true; }
+    return false;
   };
 
   /** Is this cell/level an interior space — walls or a roof over it, and
@@ -2301,8 +2346,9 @@
         if (Lb >= 0 && L !== Lb) {
           var lo = Math.min(L, Lb), hi = Math.max(L, Lb);
           for (var sl = lo + 1; sl <= hi; sl++) if (this.floorM[this.li(gx, gz, sl)]) {
-            sh *= SLAB_SHIELD;
-            if (!(L > Lb && sl === L)) shF *= SLAB_SHIELD;
+            var ss = opts.slab122 || SLAB_SHIELD;       // (round 122) `he122`: a burst upstairs does not take the walls of the floor under it
+            sh *= ss;
+            if (!(L > Lb && sl === L)) shF *= ss;
           }
         }
         // Height counts for MORE than ground distance. A shell that comes
@@ -2315,9 +2361,12 @@
         // (round 110) a wall is measured where it STANDS, on its edge (below):
         // a cell whose middle is out of reach can still have a wall in it
         if (!cellIn && !(EDGE_BLAST.on && Math.hypot(Math.max(0, dh - T * 0.5), dv) <= radius)) continue;
+        // (round 122, `game.he122`) A WALL BETWEEN IS IN THE WAY, as a slab is: `opts.rooms122` a room between the burst
+        // and this piece (a cell is a room), a wall counted from the nearer of the two rooms it stands between
+        var rk = opts.rooms122 || 0, far = rk ? Math.max(Math.abs(dx), Math.abs(dz)) : 0, shR = far ? Math.pow(rk, far) : 1;
         // A steep falloff keeps the damage where the round actually went off.
         var fall = cellIn ? Math.pow(1 - d / radius, 1.7) : 0;
-        var take = dmg * fall * sh;
+        var take = dmg * fall * sh * shR;
         var i = this.li(gx, gz, L);
         for (var e = 0; e < 4; e++) {
           if (!this.wallM[i * 4 + e]) continue;
@@ -2334,7 +2383,7 @@
             var ed = EDGE_D[e];
             var de = Math.hypot(Math.hypot(px + ed[0] * T * 0.5 - wx, pz + ed[1] * T * 0.5 - wz), dv);
             if (de > radius) continue;
-            tw = dmg * Math.pow(1 - de / radius, 1.7) * sh;
+            tw = dmg * Math.pow(1 - de / radius, 1.7) * sh * (rk ? Math.pow(rk, Math.min(far, Math.max(Math.abs(dx + ed[0]), Math.abs(dz + ed[1])))) : 1);
           }
           if (this.damagePiece({ kind: 'wall', gx: gx, gz: gz, L: L, e: e }, tw, opts)) hits++;
           else if (opts.fire) this.ignitePiece({ kind: 'wall', gx: gx, gz: gz, L: L, e: e });
@@ -2533,6 +2582,7 @@
     if (!this.fires.length) return;
     for (var i = this.fires.length - 1; i >= 0; i--) {
       var f = this.fires[i];
+      if (!f) continue;            // (round 122) a piece that burned through took others down with it, and their fires off this list
       var mat = f.kind === 'wall' ? this.wallMat(f.gx, f.gz, f.L, f.e)
         : f.kind === 'floor' ? this.floorMat(f.gx, f.gz, f.L) : this.roofMat(f.gx, f.gz, f.L);
       if (!mat) { this.fires.splice(i, 1); continue; }

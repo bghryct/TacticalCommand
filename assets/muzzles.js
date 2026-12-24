@@ -211,8 +211,10 @@ window.MUZZLES = {
     ukcommando: { s: 10 },
     ukmortar3: { t: [0, 1.099, 0.478] },                     // round 99: the crew's own weapon, baked, on its mount (a planted gun: one point for every stance)
     ukpiat: { s: 27 },                                       // round 100: the launcher on his shoulder, measured with the model in his hands
+    ukofficer: { s: 7 },                                     // round 122: the pistol of `usofficer`
     ukramc: { s: 0 },
     ukrifle: { s: 0 },
+    uksapper: { s: 0 },                                      // round 122: the No. 4 rifle of `ukrifle`
     uksten: { s: 10 },
     ukvickers: { t: [0, 0.352, 1.834], c: 1 },               // round 99: the crew's own weapon, baked, on its mount (a planted gun: one point for every stance)
     us105: { p: [0, 0, 0.572], t: [0, 1.016, 1.485] },       // round 98: measured after the barrels were cut to length and the hulls centred

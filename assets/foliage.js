@@ -2656,7 +2656,7 @@
         for (var j = 0; j < n && w < total; j++, w++) {
           var px = cellX + (R() - 0.5 + half118) * TILEl;
           var pz = cellZ + (R() - 0.5 + half118) * TILEl;
-          var py = T.heightAt(px, pz);
+          var py = window.Landmarks122 && window.Landmarks122.decks ? window.Landmarks122.groundAt(T, px, pz) : T.heightAt(px, pz);   // (round 122) under a landmark's deck: the street, not the road over it
           if (py < minY) minY = py;
           // HOW TALL IT GREW HERE. Two terms the render was missing and the
           // gameplay model already had: the cell's own density (a thin patch
@@ -2918,7 +2918,7 @@
         for (var j = 0; j < n && w < total; j++, w++) {
           var px = cellX + (R() - 0.5 + half118) * TILEl;
           var pz = cellZ + (R() - 0.5 + half118) * TILEl;
-          var py = T.heightAt(px, pz);
+          var py = window.Landmarks122 && window.Landmarks122.decks ? window.Landmarks122.groundAt(T, px, pz) : T.heightAt(px, pz);   // (round 122) under a landmark's deck: the street, not the road over it
           if (py < minY) minY = py;
           var vc = cells.length > 1 ? cells[Math.min(cells.length - 1, (G.hash2(x * 3.17 + j * 0.731, z * 2.71 + j * 1.37) * cells.length) | 0)] : cells[0];
           var grow = (0.55 + 0.45 * dens) * this.growAt(x, z);

@@ -1,0 +1,2178 @@
+/* ===========================================================================
+ * assets/landmarks122.js — round 122: LANDMARKS, the famous buildings of the city maps.
+ *
+ *   Landmarks122.REG[id] = { name, city, w, d (cells of 6 m), h (m), fig (published figures), build(S, x, z, opts) }
+ *   c.landmark(id, x, z, { rot, ruin, corner })      the map helper (beside c.build / c.town in Game.loadMap)
+ *
+ * WHERE: (x, z) is the MIDDLE of the footprint, in cells, or in fractions of the field when both are <= 1;
+ *   `corner: true` makes it the footprint's north-west cell. `rot` is quarter turns clockwise seen from above (0-3, or
+ *   degrees 90 / 180 / 270): 0 is the way the real building stands, north up. A turn swaps w and d
+ *   (`Landmarks122.size(id, opts)` answers what a placement takes, `entrances(rec)` where its doors are).
+ * `ruin`: 0 intact .. 1 as wrecked as it gets; left out, the state it was in for its battle (`REG[id].ruin`).
+ *
+ * THE SIMULATION sees an ordinary building (assets/structures.js): walls on cell edges, doors, windows, floor slabs,
+ *   stairs, roofs. Sight, rounds, cover, shell holes, breaches, collapse, the search and the AI's garrisons all work on it
+ *   with no rule of their own. A hall (a nave, a train shed) is a storey whose walls go up four storeys and which has no
+ *   floors over it.
+ * THE DRAWING is this file's: the building layer is told to skip a landmark's cells (`skip118`, as the bunkers do), and
+ *   its walls are drawn here from the same wall grid, storey by storey, in the landmark's own fabric (so a shell hole, a
+ *   breach or a fallen wall shows), with what stands over the fourth storey, the roofs, the towers and the ornament as
+ *   models on top. One material: the buildings' own (`Structures.mat`: brick, stone, slate, boards off the vertex
+ *   colour), so a landmark wets, snows over, burns black and takes the light as the street beside it does.
+ *   Occlusion is worked out once a landmark, over a voxel grid of its own geometry, into the vertex colours.
+ * Nothing drawn is read by the simulation, and it is all built on the cosmetic stream (`cosmeticScope`).
+ * ======================================================================== */
+(function (root) {
+  'use strict';
+  const CELL = 6, FL = 3, U = 0.25;                      // metres a cell, a storey; world units a metre
+  const ED = [[0, -1], [1, 0], [0, 1], [-1, 0]];          // N, E, S, W — Structures' EDGE_D
+  const K_SOLID = 0, K_DOOR = 1, K_WINDOW = 2, K_RUBBLE = 3, K_ARCH = 4;
+  const TAU = Math.PI * 2;
+  const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  /** 0..1 from up to four integers: the same stone in the same place every time, no stream drawn. */
+  const hsh = (a, b, c, d) => { let h = Math.imul((a | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul((b | 0) + 0x7f4a7c15, 0xc2b2ae35) ^ Math.imul((c | 0) + 0x165667b1, 0x27d4eb2f) ^ Math.imul((d | 0) + 0x2545f491, 0x9e3779b1);
+    h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; h = Math.imul(h, 0x297a2d39); h ^= h >>> 15; return (h >>> 0) / 4294967296; };
+  const hex = (h, k) => { k = k === undefined ? 1 : k; return [((h >> 16) & 255) / 255 * k, ((h >> 8) & 255) / 255 * k, (h & 255) / 255 * k]; };
+  const mulc = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+  const mixc = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+
+  /** THE FABRICS, as the buildings' material reads them off a vertex colour (assets/fabric.js): red over 0.35 is brick,
+   *  0.18-0.35 boards, grey is coursed stone, over 0.5 bright is render; on a pitch, blue-grey is slate. */
+  const COL = {
+    trachyte: hex(0x665f53),     // Cologne cathedral: trachyte and sandstone, black with a century of the station's smoke
+    trachyteD: hex(0x3f3c37),
+    tuff: hex(0x8a8068),         // Romanesque Cologne: tuff and basalt
+    sand: hex(0x86795f),         // Silesian and Main sandstone
+    sandD: hex(0x5d5443),
+    redsand: hex(0x6e4434),
+    brick: hex(0x601c0c), brickD: hex(0x451408), brickP: hex(0x6a2412), brickY: hex(0x7a5a34),
+    render: hex(0x8f8a7c), renderW: hex(0xb9b3a2), renderY: hex(0x9d8a62),
+    conc: hex(0x8e8b83), concD: hex(0x6b6963),
+    slate: hex(0x2f343b), lead: hex(0x4c5257), copper: hex(0x46655a), tile: hex(0x3f1a10), zinc: hex(0x565b5e),
+    iron: hex(0x24272a), rust: hex(0x3a251b), steel: hex(0x3d4749),
+    wood: hex(0x574227), woodD: hex(0x3a2c1a),
+    char: hex(0x16130f), glass: hex(0x10151a), dark: hex(0x0a0b0c), lime: hex(0xa39c8b), deep: hex(0x0b110d), dust: hex(0x6d6558), bronze: hex(0x3a4a3a),
+  };
+
+  // =========================================================================================== GEOMETRY, IN METRES
+  /** A growing triangle soup in the landmark's own metres: x along its width, z along its depth, y up; flat normals. */
+  class Geo {
+    constructor(n, lod) {
+      this.lod = lod | 0; this.cap = n || 4096; this.n = 0; this.ni = 0; this.icap = this.cap * 2;
+      this.P = new Float32Array(this.cap * 3); this.N = new Float32Array(this.cap * 3); this.C = new Float32Array(this.cap * 3);
+      this.I = new Uint32Array(this.icap); this.M = null; this.det = 1; this.nk = 1; this.lit = 1;
+    }
+    _need(v, i) {
+      if (this.n + v > this.cap) { while (this.n + v > this.cap) this.cap *= 2; for (const k of ['P', 'N', 'C']) { const a = new Float32Array(this.cap * 3); a.set(this[k]); this[k] = a; } }
+      if (this.ni + i > this.icap) { while (this.ni + i > this.icap) this.icap *= 2; const a = new Uint32Array(this.icap); a.set(this.I); this.I = a; }
+    }
+    /** Everything until `pop` is laid through this frame: turned `yaw` about y (as three.js turns), scaled, moved. */
+    push(x, y, z, yaw, sx, sy, sz) {
+      const c = Math.cos(yaw || 0), s = Math.sin(yaw || 0), a = sx === undefined ? 1 : sx, b = sy === undefined ? a : sy, e = sz === undefined ? a : sz;
+      const m = [c * a, 0, s * e, x, 0, b, 0, y, -s * a, 0, c * e, z];
+      (this.S || (this.S = [])).push(this.M); this.M = this.M ? mul34(this.M, m) : m;
+      this.det = this.M ? Math.sign(det3(this.M)) || 1 : 1; return this;
+    }
+    /** …or through a frame of its own: axes X, Y, Z (each [x, y, z]) at origin O. */
+    frame(O, X, Y, Z) {
+      const m = [X[0], Y[0], Z[0], O[0], X[1], Y[1], Z[1], O[1], X[2], Y[2], Z[2], O[2]];
+      (this.S || (this.S = [])).push(this.M); this.M = this.M ? mul34(this.M, m) : m; this.det = Math.sign(det3(this.M)) || 1; return this;
+    }
+    /** Draw what `f` lays in its plain colour, with no courses, tiles or boards on it (a short normal: assets/fabric.js). */
+    plain(f) { const q = this.nk; this.nk = 0.5; f(this); this.nk = q; return this; }
+    /** …as a road: lit as level ground, and left out of the occlusion. */
+    deck(f) { const a = this.n; f(this); for (let i = a; i < this.n; i++) if (this.N[i * 3 + 1] > 0) { this.N[i * 3] = 0; this.N[i * 3 + 1] = this.nk; this.N[i * 3 + 2] = 0; } (this.bare || (this.bare = [])).push(a, this.n); return this; }
+    pop() { this.M = this.S.pop(); this.det = this.M ? Math.sign(det3(this.M)) || 1 : 1; return this; }
+    _v(p, nx, ny, nz, c) {
+      const k = this.n * 3, M = this.M; let x = p[0], y = p[1], z = p[2];
+      if (M) { const X = M[0] * x + M[1] * y + M[2] * z + M[3], Y = M[4] * x + M[5] * y + M[6] * z + M[7]; z = M[8] * x + M[9] * y + M[10] * z + M[11]; x = X; y = Y; }
+      const q = this.nk; this.P[k] = x; this.P[k + 1] = y; this.P[k + 2] = z; this.N[k] = nx * q; this.N[k + 1] = ny * q; this.N[k + 2] = nz * q;
+      this.C[k] = c[0]; this.C[k + 1] = c[1]; this.C[k + 2] = c[2]; return this.n++;
+    }
+    /** A flat polygon (3 or 4 corners, counter-clockwise from outside), one colour or one a corner. */
+    poly(pts, col) {
+      const q = pts.length; this._need(q, (q - 2) * 3);
+      const tp = this.M ? pts.map(p => apply34(this.M, p)) : pts;
+      const a = tp[0], b = tp[1], c = tp[2]; let ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      if (q === 4) { const d = tp[3]; ux = c[0] - a[0]; uy = c[1] - a[1]; uz = c[2] - a[2]; vx = d[0] - b[0]; vy = d[1] - b[1]; vz = d[2] - b[2]; }
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.sqrt(nx * nx + ny * ny + nz * nz); if (!(l > 1e-9)) return this;
+      const f = this.det / l; nx *= f; ny *= f; nz *= f;
+      const many = Array.isArray(col[0]), b0 = this.n, m = this.M; this.M = null;
+      for (let i = 0; i < q; i++) this._v(tp[i], nx, ny, nz, many ? col[i] : col);
+      this.M = m;
+      for (let i = 1; i < q - 1; i++) { const o = this.ni; this.I[o] = b0; this.I[o + 1] = this.det > 0 ? b0 + i : b0 + i + 1; this.I[o + 2] = this.det > 0 ? b0 + i + 1 : b0 + i; this.ni += 3; }
+      return this;
+    }
+    quad(a, b, c, d, col) { return this.poly([a, b, c, d], col); }
+    tri(a, b, c, col) { return this.poly([a, b, c], col); }
+    /** …seen from both sides (a sheet: a flag, a broken pane, a bent plate). */
+    sheet(pts, col) { this.poly(pts, col); return this.poly(pts.slice().reverse(), col); }
+    /** An axis box; `f` the faces drawn: 1 +z, 2 -z, 4 +x, 8 -x, 16 +y, 32 -y (63 all). */
+    box(x0, y0, z0, x1, y1, z1, col, f) {
+      if (f === undefined) f = 63; const t = col.top || null, c = t ? col.c : col;
+      if (f & 1) this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], c);
+      if (f & 2) this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], c);
+      if (f & 4) this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], c);
+      if (f & 8) this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], c);
+      if (f & 16) this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], t || c);
+      if (f & 32) this.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], c);
+      return this;
+    }
+    /** A box about a point, turned: centre, half sizes, yaw (about y), pitch (about its own x). */
+    obox(c, h, yaw, col, pitch, f) {
+      const cy = Math.cos(yaw || 0), sy = Math.sin(yaw || 0), cp = Math.cos(pitch || 0), sp = Math.sin(pitch || 0);
+      const X = [cy, 0, -sy], Y = [sy * sp, cp, cy * sp], Z = [sy * cp, -sp, cy * cp];
+      this.frame(c, X, Y, Z); this.box(-h[0], -h[1], -h[2], h[0], h[1], h[2], col, f); return this.pop();
+    }
+    /** A bar from a to b, `w` across and `t` deep (a truss member, a rail, a mullion). */
+    bar(a, b, w, t, col, up) { const q = this.nk; this.nk = 0.5; this.bar1(a, b, w, t, col, up); this.nk = q; return this; }
+    bar1(a, b, w, t, col, up) {
+      const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(d[0], d[1], d[2]); if (L < 1e-6) return this;
+      const Z = [d[0] / L, d[1] / L, d[2] / L]; let R = up || (Math.abs(Z[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0]);
+      let X = cross(R, Z), l = Math.hypot(X[0], X[1], X[2]); X = [X[0] / l, X[1] / l, X[2] / l]; const Y = cross(Z, X);
+      this.frame([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], X, Y, Z); this.box(-w / 2, -t / 2, -L / 2, w / 2, t / 2, L / 2, col, 63); return this.pop();
+    }
+    /** A frustum of `n` sides about (cx, cz): radius r0 at y0 to r1 at y1. `ph` turns it, `cap` 1 top, 2 bottom. */
+    frustum(cx, cz, y0, y1, r0, r1, n, col, ph, cap) {
+      ph = ph === undefined ? Math.PI / n : ph; const a = [], b = [];
+      for (let i = 0; i < n; i++) { const t = ph + i / n * TAU, c = Math.cos(t), s = Math.sin(t); a.push([cx + c * r0, y0, cz + s * r0]); b.push([cx + c * r1, y1, cz + s * r1]); }
+      for (let i = 0; i < n; i++) { const j = (i + 1) % n; if (r1 < 1e-4) this.tri(a[j], a[i], b[i], col); else if (r0 < 1e-4) this.tri(a[i], b[i], b[j], col); else this.quad(a[j], a[i], b[i], b[j], col); }
+      if (cap & 1) for (let i = 1; i < n - 1; i++) this.tri(b[0], b[i + 1], b[i], col);
+      if (cap & 2) for (let i = 1; i < n - 1; i++) this.tri(a[0], a[i], a[i + 1], col);
+      return this;
+    }
+    /** A profile [[r, y], ...] turned about (cx, cz). */
+    lathe(cx, cz, prof, n, col, ph) { for (let i = 0; i < prof.length - 1; i++) { const a = prof[i], b = prof[i + 1]; if (Math.abs(a[1] - b[1]) + Math.abs(a[0] - b[0]) > 1e-5) this.ring(cx, cz, a[1], b[1], a[0], b[0], n, col, ph); } return this; }
+    ring(cx, cz, y0, y1, r0, r1, n, col, ph) {
+      ph = ph === undefined ? Math.PI / n : ph;
+      for (let i = 0; i < n; i++) {
+        const t = ph + i / n * TAU, u = ph + (i + 1) / n * TAU, c = Math.cos(t), s = Math.sin(t), c2 = Math.cos(u), s2 = Math.sin(u);
+        const A = [cx + c * r0, y0, cz + s * r0], B = [cx + c2 * r0, y0, cz + s2 * r0], D = [cx + c * r1, y1, cz + s * r1], E = [cx + c2 * r1, y1, cz + s2 * r1];
+        if (r1 < 1e-4) this.tri(B, A, D, col); else if (r0 < 1e-4) this.tri(A, D, E, col); else this.quad(B, A, D, E, col);
+      }
+      return this;
+    }
+    /** A modelled piece (assets/landmarks122.pack.js, `unpackCompact`): laid through the frame in force, tinted. */
+    piece(m, col) {
+      if (!m) return this; const n = m.n; this._need(n, n); const M = this.M, det = this.det, R = M ? [M[0], M[1], M[2], M[4], M[5], M[6], M[8], M[9], M[10]] : null, b0 = this.n;
+      let ci = null; if (R) ci = cof3(R);
+      for (let i = 0; i < n; i++) {
+        const k = i * 3; let nx = m.N[k], ny = m.N[k + 1], nz = m.N[k + 2];
+        if (ci) { const X = ci[0] * nx + ci[1] * ny + ci[2] * nz, Y = ci[3] * nx + ci[4] * ny + ci[5] * nz; nz = ci[6] * nx + ci[7] * ny + ci[8] * nz; nx = X * det; ny = Y * det; nz *= det; const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; nx /= l; ny /= l; nz /= l; }
+        this._v([m.P[k], m.P[k + 1], m.P[k + 2]], nx, ny, nz, col ? [col[0] * m.C[k], col[1] * m.C[k + 1], col[2] * m.C[k + 2]] : [m.C[k], m.C[k + 1], m.C[k + 2]]);
+      }
+      for (let t = 0; t < n; t += 3) { const o = this.ni; this.I[o] = b0 + t; this.I[o + 1] = b0 + t + (det > 0 ? 1 : 2); this.I[o + 2] = b0 + t + (det > 0 ? 2 : 1); this.ni += 3; }
+      return this;
+    }
+    get tris() { return this.ni / 3; }
+  }
+  const mul34 = (a, b) => { const r = new Array(12); for (let i = 0; i < 3; i++) { const p = a[i * 4], q = a[i * 4 + 1], s = a[i * 4 + 2]; r[i * 4] = p * b[0] + q * b[4] + s * b[8]; r[i * 4 + 1] = p * b[1] + q * b[5] + s * b[9]; r[i * 4 + 2] = p * b[2] + q * b[6] + s * b[10]; r[i * 4 + 3] = p * b[3] + q * b[7] + s * b[11] + a[i * 4 + 3]; } return r; };
+  const apply34 = (M, p) => [M[0] * p[0] + M[1] * p[1] + M[2] * p[2] + M[3], M[4] * p[0] + M[5] * p[1] + M[6] * p[2] + M[7], M[8] * p[0] + M[9] * p[1] + M[10] * p[2] + M[11]];
+  const det3 = m => m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8]);
+  const cof3 = r => [r[4] * r[8] - r[5] * r[7], r[5] * r[6] - r[3] * r[8], r[3] * r[7] - r[4] * r[6], r[2] * r[7] - r[1] * r[8], r[0] * r[8] - r[2] * r[6], r[1] * r[6] - r[0] * r[7], r[1] * r[5] - r[2] * r[4], r[2] * r[3] - r[0] * r[5], r[0] * r[4] - r[1] * r[3]];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+  // ------------------------------------------------------------------------------------------- a wall with openings
+  /** An opening's outline in the wall's plane (s along, y up), counter-clockwise from its foot: `{ s, w, y0, y1, top }`,
+   *  `top` 'flat', 'round' (a half circle), 'seg' (a flat arc), 'point' (two arcs struck from the far springing). y1 is the
+   *  crown's height. */
+  function outline(o, seg) {
+    const a = o.s - o.w / 2, b = o.s + o.w / 2, h = o.w / 2, out = [[a, o.y0], [b, o.y0]], n = seg || 6, top = o.top || 'flat';
+    if (top === 'round') { const c = o.y1 - h; for (let i = 0; i <= n; i++) { const t = i / n * Math.PI; out.push([o.s + Math.cos(t) * h, c + Math.sin(t) * h]); } }
+    else if (top === 'seg') { const r = o.w * 0.16, R = (h * h + r * r) / (2 * r), c = o.y1 - R, t0 = Math.asin(h / R); for (let i = 0; i <= n; i++) { const t = t0 - i / n * 2 * t0; out.push([o.s + Math.sin(t) * R, c + Math.cos(t) * R]); } }
+    else if (top === 'point') { const rise = o.w * 0.866 * (o.k || 1), sp = o.y1 - rise, m = Math.max(2, Math.ceil(n / 2)), R = (h * h + rise * rise) / (2 * h), t1 = Math.asin(clamp(rise / R, -1, 1));
+      for (let i = 0; i <= m; i++) { const t = i / m * t1; out.push([b - R + Math.cos(t) * R, sp + Math.sin(t) * R]); } for (let i = m - 1; i >= 0; i--) { const t = i / m * t1; out.push([a + R - Math.cos(t) * R, sp + Math.sin(t) * R]); } }
+    else out.push([b, o.y1], [a, o.y1]);
+    return out;
+  }
+  /** How high an opening stands at `x` along the wall (its outline's upper chain). */
+  function crown(L, x) { for (let i = 2; i < L.length - 1; i++) { const a = L[i], b = L[i + 1]; if (x <= a[0] + 1e-6 && x >= b[0] - 1e-6) { const d = a[0] - b[0]; return d < 1e-6 ? Math.max(a[1], b[1]) : b[1] + (a[1] - b[1]) * (x - b[0]) / d; } } return x >= L[2][0] ? L[2][1] : L[L.length - 1][1]; }
+  /** The wall face [s0, s1] x [y0, y1] less its openings, at depth t (out along the frame's +z): upright strips between the
+   *  corners of the openings, each cut at the sills and crowns it meets. `back` turns it round. */
+  function face(G, s0, s1, y0, y1, ops, t, col, back, seg) {
+    const put = q => { const p = q.filter((v, i) => { const w = q[(i + q.length - 1) % q.length]; return Math.abs(v[0] - w[0]) + Math.abs(v[1] - w[1]) > 1e-5; }).map(v => [v[0], v[1], t]); if (p.length > 2) G.poly(back ? p.reverse() : p, col); };
+    if (!ops || !ops.length) { put([[s0, y0], [s1, y0], [s1, y1], [s0, y1]]); return G; }
+    const L = ops.map(o => outline(o, seg)), xs = [s0, s1]; for (const l of L) for (const p of l) if (p[0] > s0 && p[0] < s1) xs.push(p[0]); xs.sort((a, b) => a - b);
+    // where no opening is, neighbouring strips are one
+    for (let i = 0; i < xs.length - 1; i++) {
+      const a = xs[i]; let b = xs[i + 1]; if (b - a < 1e-5) continue; const m = (a + b) / 2, cut = [];
+      for (let k = 0; k < ops.length; k++) { const o = ops[k]; if (m <= o.s - o.w / 2 || m >= o.s + o.w / 2) continue; cut.push([o.y0, crown(L[k], a), crown(L[k], b)]); }
+      cut.sort((p, q) => p[0] - q[0]); let ya = y0, yb = y0;
+      for (const c of cut) { if (c[0] > Math.max(ya, yb) + 1e-5 || c[0] > ya + 1e-5) put([[a, ya], [b, yb], [b, c[0]], [a, c[0]]]); ya = Math.max(ya, c[1]); yb = Math.max(yb, c[2]); }
+      if (ya < y1 - 1e-5 || yb < y1 - 1e-5) put([[a, ya], [b, yb], [b, y1], [a, y1]]);
+    }
+    return G;
+  }
+  /** The reveal of an opening: its sides, sill and head from depth t0 (inner) to t1 (outer). */
+  function reveal(G, o, t0, t1, col, seg) { const L = outline(o, seg), n = L.length; for (let i = 0; i < n; i++) { const a = L[i], b = L[(i + 1) % n]; if (o.y0 <= (o.foot === undefined ? -1e9 : o.foot) && i === 0) continue; G.quad([a[0], a[1], t1], [b[0], b[1], t1], [b[0], b[1], t0], [a[0], a[1], t0], col); } return G; }
+  /** A moulding round an opening: the outline grown by `g`, standing `d` proud of the face at t. */
+  function hood(G, o, g, t, d, col, seg, jambs) {
+    if (G.lit !== 1) col = mulc(col, G.lit);
+    const L = outline(o, seg), n = L.length, cx = o.s, cy = (o.y0 + o.y1) / 2, k0 = jambs === false ? 2 : 1, P = [];
+    for (let i = k0; i <= n; i++) { const p = L[i % n], q = L[(i + n - 1) % n], r = L[(i + 1) % n]; let nx, ny;
+      if (i === k0) { nx = 1; ny = 0; } else if (i === n) { nx = -1; ny = 0; } else { const e1 = [p[0] - q[0], p[1] - q[1]], e2 = [r[0] - p[0], r[1] - p[1]], l1 = Math.hypot(e1[0], e1[1]) || 1, l2 = Math.hypot(e2[0], e2[1]) || 1; nx = e1[1] / l1 + e2[1] / l2; ny = -e1[0] / l1 - e2[0] / l2; const l = Math.hypot(nx, ny) || 1; const c = Math.max(0.5, (nx / l * e1[1] / l1 - ny / l * e1[0] / l1)); nx = nx / l / c; ny = ny / l / c; }
+      P.push([p[0], p[1], p[0] + nx * g, p[1] + ny * g]); }
+    for (let i = 0; i < P.length - 1; i++) { const a = P[i], b = P[i + 1];
+      G.quad([a[0], a[1], t + d], [a[2], a[3], t + d], [b[2], b[3], t + d], [b[0], b[1], t + d], col);
+      G.quad([a[2], a[3], t], [b[2], b[3], t], [b[2], b[3], t + d], [a[2], a[3], t + d], col);
+      G.quad([a[0], a[1], t + d], [b[0], b[1], t + d], [b[0], b[1], t], [a[0], a[1], t], col); }
+    return G;
+  }
+
+  // ================================================================================================= THE PLACEMENT
+  const L122 = root.Landmarks122 = {
+    REG: {}, COL: COL, CELL: CELL, FL: FL, Geo: Geo, geo: { outline, face, reveal, hood, hsh, hex, mulc, mixc },
+    list: [], any: false, /** a landmark on this map carries a road over lower ground */ decks: false, _meshes: [], stats: { n: 0, tris: 0, draws: 0, ms: 0 },
+    /** false: the building layer draws a landmark's walls as it draws a house's, and nothing stands on them. */
+    MODEL: true,
+  };
+
+  /** Add a landmark to the registry. `def.plan` is its floor plan (see `lay`), `def.model(m)` its drawing. */
+  L122.define = function (id, def) {
+    def.id = id; if (def.ruin === undefined) def.ruin = 0;
+    def.build = function (S, x, z, opts) { return L122.build(S, id, x, z, opts); };
+    L122.REG[id] = def; return def;
+  };
+  const quarter = r => { r = +r || 0; if (Math.abs(r) >= 4) r = Math.round(r / 90); return ((r % 4) + 4) % 4; };
+  /** The definition as this placement takes it: a parametric landmark (a block of flats) makes its plan from the options. */
+  function resolve(id, o) { const D = L122.REG[id]; if (!D) return null; return D.param ? Object.assign(Object.create(D), D.param(o || {}), { id }) : D; }
+  /** What a placement covers, in cells, turned as it is asked for: { w, d }. */
+  L122.size = function (id, opts) { const D = resolve(id, opts); if (!D) return null; const r = (quarter(opts && opts.rot) + (D.rot0 | 0)) & 3; return r & 1 ? { w: D.d, d: D.w } : { w: D.w, d: D.d }; };
+
+  /** Local cell (u, v) and edge -> the grid's, for a record. */
+  function cellOf(r, u, v) { return r.rot === 0 ? [r.x0 + u, r.z0 + v] : r.rot === 1 ? [r.x0 + r.D.d - 1 - v, r.z0 + u] : r.rot === 2 ? [r.x0 + r.D.w - 1 - u, r.z0 + r.D.d - 1 - v] : [r.x0 + v, r.z0 + r.D.w - 1 - u]; }
+  function localOf(r, gx, gz) { const a = gx - r.x0, b = gz - r.z0; return r.rot === 0 ? [a, b] : r.rot === 1 ? [b, r.D.d - 1 - a] : r.rot === 2 ? [r.D.w - 1 - a, r.D.d - 1 - b] : [r.D.w - 1 - b, a]; }
+  const edgeOf = (r, e) => (e + r.rot) & 3;
+
+  /** What a room is, off the definition's `rooms`: 'F3' three storeys with floors; 'H4' a hall four storeys high; 'O' a yard. */
+  function roomOf(D, c) {
+    if (!c || c === '.' || c === ' ') return null; const s = (D.rooms && D.rooms[c]) || D.defRoom || 'F2', k = s[0], n = +s.slice(1) || 1;
+    return { c, k, n: Math.min(4, n), yard: k === 'O' };
+  }
+  const at = (D, u, v) => v < 0 || v >= D.plan.length || u < 0 || u >= D.plan[v].length ? '.' : D.plan[v][u];
+  /** Does cell (u, v) hold anything at storey L? */
+  const vol = (D, u, v, L) => { const r = roomOf(D, at(D, u, v)); return !!r && !r.yard && L < r.n; };
+
+  /** Build it: the walls, the floors, the stairs and the roof into the building layer; the drawing asked for. */
+  L122.build = function (S, id, x, z, opts) {
+    opts = opts || {}; const D = resolve(id, opts), W = root.Structures, g = S && S.game;
+    if (!D || !S || !W) { if (!D) console.warn('landmarks122: no landmark "' + id + '"'); return null; }
+    const N = GRID, rot = (quarter(opts.rot) + (D.rot0 | 0)) & 3, w = rot & 1 ? D.d : D.w, d = rot & 1 ? D.w : D.d;
+    if (x > 0 && z > 0 && x <= 1 && z <= 1) { x = x * N; z = z * N; }
+    // DRAWN ONLY, AT ANY ANGLE: (x, z) the middle (fractions of a cell are kept), `turn` degrees anticlockwise from east of
+    // its long axis, `level` the height units its foot stands at. No walls, no floors, no levelling: the map lays those.
+    if (opts.drawOnly) {
+      const T = S.terrain, lv = opts.level !== undefined ? +opts.level : T.height(clamp(Math.round(x), 0, N - 1), clamp(Math.round(z), 0, N - 1)), R0 = D.reach || Math.hypot(D.w, D.d) / 2;
+      const r = { id, D, name: D.name, drawOnly: true, turn: +opts.turn || quarter(opts.rot) * -90, rot: 0, ruin: opts.ruin === undefined || opts.ruin === null ? D.ruin : +opts.ruin, seed: opts.seed === undefined ? 7 : opts.seed >>> 0, opts, S, doors: [], x0: Math.round(x - R0), z0: Math.round(z - R0), w: Math.round(2 * R0), d: Math.round(2 * R0), baseH: lv, baseY: lv * HSCALE };
+      r.mid = [(x - 0.5) * TILE - HALF + TILE / 2, (z - 0.5) * TILE - HALF + TILE / 2]; L122.list.push(r); L122.any = true; hook(S); if (g && g.scene && L122.MODEL !== false) L122._want(g); return r;
+    }
+    const x0 = opts.corner ? Math.round(x) : Math.round(x - w / 2), z0 = opts.corner ? Math.round(z) : Math.round(z - d / 2);
+    if (x0 < 1 || z0 < 1 || x0 + w >= N - 1 || z0 + d >= N - 1) { console.warn('landmarks122: "' + id + '" does not fit the field at ' + x0 + ',' + z0); return null; }
+    const r = { id, D, name: D.name, x0, z0, w, d, rot, ruin: opts.ruin === undefined || opts.ruin === null ? D.ruin : +opts.ruin, seed: opts.seed === undefined ? (x0 * 7919 + z0 * 104729) >>> 0 : opts.seed >>> 0, opts, S, doors: [] };
+    r.mid = [cellCenter(x0) + (w - 1) * TILE / 2, cellCenter(z0) + (d - 1) * TILE / 2];
+    if (D.plan) lay(S, r); else if (D.lay) { D.lay(S, r, L122); hook(S); }
+    L122.list.push(r); L122.any = true; if (D.deckSides) L122.decks = true;
+    if (S.flush) S.flush();
+    if (g && g.scene && L122.MODEL !== false) L122._want(g);
+    return r;
+  };
+  /** c.landmark: the plot cleared, the landmark built, its rubble laid with the map's own `put`. */
+  L122.place = function (game, id, x, z, opts) {
+    const S = game.structures; if (!S) return null;
+    const sz = L122.size(id, opts); if (!sz) { console.warn('landmarks122: no landmark "' + id + '"'); return null; }
+    const r = L122.build(S, id, x, z, opts); if (!r) return null;
+    if (r.drawOnly) return { id, x: r.x0, z: r.z0, w: 0, d: 0, cx: x, cz: z, rot: 0, turn: r.turn, rec: r, doors: [] };
+    return { id, x: r.x0, z: r.z0, w: r.w, d: r.d, cx: r.x0 + r.w / 2, cz: r.z0 + r.d / 2, rot: r.rot, rec: r, doors: r.doors };
+  };
+  /** The heaps its own collapse left, inside and round it, as the map's props (`put` keeps them off doors and stairs). */
+  L122.rubble = function (r, put) { if (r && r.heaps) for (const h of r.heaps) put(h[0], h[1], h[2] || 'rubble'); };
+  /** The street doors of a placed landmark: [{ x, z, e, wx, wz }] — the cell outside each and its middle. */
+  L122.entrances = function (r) { r = r && r.rec || r; return r ? r.doors : []; };
+  L122.at = function (gx, gz) { for (const r of L122.list) if (!r.drawOnly && gx >= r.x0 && gz >= r.z0 && gx < r.x0 + r.w && gz < r.z0 + r.d) { const q = localOf(r, gx, gz); if (r.D.plan && at(r.D, q[0], q[1]) !== '.') return r; } return null; };
+
+  /** THE SIDES OF A DECK ARE WALLS. The map loader raises a street cell beside a higher road until a tank could drive up
+   *  (tactical_command.html, "GRADE THE ROAD"): along a viaduct that heaped the street against the retaining wall and buried
+   *  the underpass. The pairs it must leave alone, as low cell * G * G + high cell; null when no landmark carries a road. */
+  L122.walls = function () {
+    const N = GRID, out = new Set(); for (const r of this.list) { if (!r.D.deckSides || r.drawOnly) continue; for (let v = 0; v < r.D.d; v++) for (const u of [0, r.D.w - 1]) { const a = cellOf(r, u, v), b = cellOf(r, u ? u + 1 : -1, v); if (b[0] < 0 || b[1] < 0 || b[0] >= N || b[1] >= N) continue; out.add((b[1] * N + b[0]) * N * N + a[1] * N + a[0]); } }
+    return out.size ? out : null;
+  };
+  /** Every map load starts here. */
+  L122.clear = function (g) {
+    this._undraw(g); const S = g && g.structures;
+    if (S && S.skip118) for (const r of this.list) if (r.S === S && r.skipped) for (const c of r.skipped) S.skip118[c] = 0;
+    this.list.length = 0; this.any = false; this.decks = false; this.live = false; this._stale = false; this._due = null; this.low = null;
+  };
+
+  /** THE MASONRY OF A LANDMARK is a metre and more thick; a house's is a brick or two. Two more materials, added to the
+   *  building layer's table the first time a landmark is laid (after the editor's palette is built). */
+  let _mats = null;
+  function mats() {
+    const W = root.Structures; if (_mats) return _mats; const M = W.MATS, add = o => { for (let i = 1; i < M.length; i++) if (M[i].id === o.id) return i; M.push(o); return M.length - 1; };
+    _mats = { wood: W.M_WOOD, plank: W.M_PLANK, brick: W.M_BRICK, stone: W.M_STONE, concrete: W.M_CONCRETE, tile: W.M_TILE, metal: W.M_METAL,
+      ashlar: add({ id: 'ashlar', name: 'Dressed stone', color: 0x77736a, hp: 2200, fire: 0, cover: 0.86, pen: 0, sound: 'stone', ruin: true, crush: 0, track: 0.42 }),
+      bigstone: add({ id: 'bigstone', name: 'Cathedral masonry', color: 0x77736a, hp: 4200, fire: 0, cover: 0.9, pen: 0, sound: 'stone', ruin: true, crush: 0, track: 0.45 }),
+      thickbrick: add({ id: 'thickbrick', name: 'Thick brick', color: 0x5a1c0e, hp: 850, fire: 0, cover: 0.82, pen: 0, sound: 'stone', ruin: true, crush: 0, track: 0.34 }) };
+    return _mats;
+  }
+  L122.mats = mats;
+
+  // ------------------------------------------------------------------------------------------------- the floor plan
+  /** THE PLAN: `D.plan` rows of letters, one a cell (north row first), '.' outside. A wall stands between two letters and
+   *  round the outside; `D.rooms[letter]` says what the letter is ('F3', 'H4', 'O'). `D.doors` [[u, v, edge, 'door'|'arch'|'open']],
+   *  `D.stairs` [[u, v, dir, from, to]], `D.win(u, v, e, L, run)` an outside panel's kind (default: a window in every bay). */
+  function lay(S, r) {
+    const D = r.D, g = S.game, W = root.Structures, M = mats(), T = S.terrain, N = GRID, w = D.w, d = D.d;
+    const wm = M[D.mat || 'stone'], im = M[D.inner || (D.mat === 'thickbrick' ? 'brick' : D.mat === 'ashlar' ? 'stone' : D.mat) || 'stone'], fm = M[D.floor || 'concrete'], rm = M[D.roofMat || 'tile'];
+    const each = f => { for (let v = 0; v < d; v++) for (let u = 0; u < w; u++) { const c = roomOf(D, at(D, u, v)); if (c) f(u, v, c); } };
+    // ---- the plot: level at the ground its doors open onto, the skirt round it eased to the field
+    let hs = 0, hn = 0, hM = -1e9;
+    each((u, v) => { const c = cellOf(r, u, v), h = T.height(c[0], c[1]); hM = Math.max(hM, h); hs += h; hn++; });
+    const base = r.opts.level !== undefined ? +r.opts.level : D.sink ? hs / hn : hM;
+    r.baseH = base; r.baseY = base * HSCALE;
+    if (g && g._structureFlatten) {
+      each((u, v) => { const c = cellOf(r, u, v); if (Math.abs(T.height(c[0], c[1]) - base) > 1e-4 || g.obstacles.blocked(c[0], c[1]) || (g.foliage && g.foliage.kind && g.foliage.kind[c[1] * N + c[0]])) g._structureFlatten(c[0], c[1], 1, 1, base); });
+      apron(S, r, base);
+    }
+    S._ensure();
+    const id = 1 + ((r.seed >>> 0) % 255);
+    each((u, v, c) => { if (c.yard) return; const q = cellOf(r, u, v), i = q[1] * N + q[0]; S.mask[i] = 1; S.baseY[i] = r.baseY; S.bid[i] = id; S.look[i] = 0; });
+    S.any = true;
+    // ---- floors, walls
+    const kindAt = (u, v, e, L, run) => { let k = D.win ? D.win(u, v, e, L, run, r) : undefined; if (k === undefined) k = K_WINDOW; return k; };
+    each((u, v, c) => {
+      if (c.yard) return; const q = cellOf(r, u, v);
+      if (c.k === 'F') for (let L = 1; L < c.n; L++) S.setFloor(q[0], q[1], L, fm);
+      for (let L = 0; L < c.n; L++) for (let e = 0; e < 4; e++) {
+        const nu = u + ED[e][0], nv = v + ED[e][1], nc = roomOf(D, at(D, nu, nv)), same = nc && nc.c === c.c;
+        if (same) continue;
+        const solid = nc && !nc.yard && L < nc.n;                       // a wall between two rooms: laid once, from the north or west side
+        if (solid && (e === 1 || e === 2)) continue;
+        let k = solid ? K_SOLID : kindAt(u, v, e, L, runOf(D, u, v, e));
+        if (k === null) continue;                                       // open: no wall at all (an arcade the model carries)
+        S.setWall(q[0], q[1], L, edgeOf(r, e), solid ? im : wm, k);
+      }
+    });
+    for (const o of D.doors || []) {
+      const q = cellOf(r, o[0], o[1]), e = edgeOf(r, o[2]), L = o[4] || 0, m = S.wallMat(q[0], q[1], L, e) || im;
+      if (o[3] === 'open') S.setWall(q[0], q[1], L, e, 0, 0); else S.setWall(q[0], q[1], L, e, m, o[3] === 'arch' ? K_ARCH : K_DOOR);
+      const a = roomOf(D, at(D, o[0] + ED[o[2]][0], o[1] + ED[o[2]][1]));
+      if (!L && (!a || a.yard)) { const dd = ED[e], ox = q[0] + dd[0], oz = q[1] + dd[1]; r.doors.push({ x: ox, z: oz, e, wx: cellCenter(ox), wz: cellCenter(oz) }); }
+    }
+    // ---- stairs: a flight a storey, stacked, its landing kept and the wall between them opened
+    for (const s of D.stairs || []) {
+      const q = cellOf(r, s[0], s[1]), dir = edgeOf(r, s[2]), dd = ED[dir], lx = q[0] + dd[0], lz = q[1] + dd[1];
+      const c = roomOf(D, at(D, s[0], s[1])), from = s[3] || 0, to = s[4] === undefined ? (c ? c.n - 1 : 1) : s[4];
+      for (let L = from; L < to; L++) {
+        S.setFeature(q[0], q[1], L, W.F_STAIR, dir, W.P_SINGLE, M[D.stairMat || 'concrete']);
+        S.setFloor(q[0], q[1], L + 1, 0); S.setWall(q[0], q[1], L, dir, 0, 0); S.setWall(q[0], q[1], L + 1, dir, 0, 0); S.setFloor(lx, lz, L + 1, fm);
+      }
+    }
+    for (const s of D.ladders || []) { const q = cellOf(r, s[0], s[1]); for (let L = s[2] || 0; L < (s[3] || 1); L++) S.setFeature(q[0], q[1], L, W.F_LADDER, edgeOf(r, s[4] || 0), W.P_SINGLE, M.metal); }
+    // ---- the roof: over the top storey; a hall's also over its ground floor, where a round falling through the nave stops
+    const noRoof = D.roofless === true || (typeof D.roofless === 'function' ? D.roofless : null);
+    each((u, v, c) => {
+      if (c.yard) return; const q = cellOf(r, u, v); if (noRoof === true || (noRoof && noRoof(u, v, c.c, r))) return;
+      S.setRoof(q[0], q[1], c.n - 1, rm, W.R_FLAT, 0); if (c.k === 'H' && c.n > 1) S.setRoof(q[0], q[1], 0, rm, W.R_FLAT, 0);
+    });
+    // ---- what stands over the wall grid's four storeys, metres over the base (`high`)
+    r.tall = null; r.tallest = 0; if (D.tall) each((u, v, c) => { const h = +D.tall(u, v, c.c, r) || 0; if (h <= 4 * FL || (c.yard && !D.overYard)) return; const q = cellOf(r, u, v); (r.tall || (r.tall = new Float32Array(r.w * r.d)))[(q[1] - r.z0) * r.w + (q[0] - r.x0)] = h * U; r.tallest = Math.max(r.tallest, h * U); });
+    if (D.after) D.after(S, r, API(S, r));
+    if (r.ruin > 0) ruinate(S, r);
+    connect(S, r, im);
+    // ---- drawn here, not by the building layer
+    hook(S);
+    if (L122.MODEL !== false) { if (!S.skip118 || S.skip118.length !== N * N) S.skip118 = new Uint8Array(N * N); r.skipped = []; each((u, v, c) => { if (c.yard) return; const q = cellOf(r, u, v), i = q[1] * N + q[0]; S.skip118[i] = 1; r.skipped.push(i); S.markDirty(q[0], q[1]); for (const e of ED) S.markDirty(q[0] + e[0], q[1] + e[1]); }); }
+  }
+  /** The straight run of outside wall a panel belongs to: { i: this bay, n: bays } — for a front's rhythm. */
+  function runOf(D, u, v, e) {
+    const du = e === 0 || e === 2 ? 1 : 0, dv = 1 - du, c = at(D, u, v), ou = ED[e][0], ov = ED[e][1];
+    const same = (a, b) => at(D, a, b) !== '.' && at(D, a, b) === c && at(D, a + ou, b + ov) !== c && !vol(D, a + ou, b + ov, 0);
+    let i = 0, n = 1; while (same(u - du * (i + 1), v - dv * (i + 1))) i++; let k = 1; while (same(u + du * k, v + dv * k)) k++; n = i + k; return { i, n };
+  }
+  /** THE GROUND ROUND IT: three cells of slope from the plot to the field, so no door opens onto a cliff. */
+  function apron(S, r, base) {
+    const T = S.terrain, N = GRID, g = S.game, R = r.D.apron === undefined ? 3 : r.D.apron; if (!R) return;
+    const on = new Uint8Array((r.w + 2 * R + 2) * (r.d + 2 * R + 2)), W2 = r.w + 2 * R + 2;
+    for (let v = 0; v < r.D.d; v++) for (let u = 0; u < r.D.w; u++) if (roomOf(r.D, at(r.D, u, v))) { const q = cellOf(r, u, v); on[(q[1] - r.z0 + R + 1) * W2 + (q[0] - r.x0 + R + 1)] = 1; }
+    let ch = false;
+    for (let gz = r.z0 - R; gz < r.z0 + r.d + R; gz++) for (let gx = r.x0 - R; gx < r.x0 + r.w + R; gx++) {
+      if (gx < 1 || gz < 1 || gx >= N - 1 || gz >= N - 1) continue; if (on[(gz - r.z0 + R + 1) * W2 + (gx - r.x0 + R + 1)]) continue;
+      let best = 99; for (let b = -R; b <= R; b++) for (let a = -R; a <= R; a++) { const X = gx - r.x0 + R + 1 + a, Z = gz - r.z0 + R + 1 + b; if (X < 0 || Z < 0 || X >= W2 || Z >= r.d + 2 * R + 2 || !on[Z * W2 + X]) continue; best = Math.min(best, Math.max(Math.abs(a), Math.abs(b))); }
+      if (best > R) continue; const h = T.height(gx, gz), i = gz * N + gx; if (typeof TYPE !== 'undefined' && T.type[i] === TYPE.water) continue; if (S.has(gx, gz)) continue;
+      const k = 1 - best / (R + 1), nh = h + (base - h) * k; if (Math.abs(nh - h) > 0.02) { T.setHeight(gx, gz, nh); ch = true; }
+    }
+    if (ch) { T.flush(); g.obstacles.refreshHeights(); }
+  }
+  /** A finished plan every part of which a man can walk to: flooded from the street doors through every storey; what the
+   *  flood does not reach gets a doorway from a room it did, or a ladder from the floor under it. */
+  function connect(S, r, im) {
+    const D = r.D, W = root.Structures, w = D.w, d = D.d, key = (u, v, L) => (L * d + v) * w + u;
+    const inP = (u, v) => { const c = roomOf(D, at(D, u, v)); return !!c && !c.yard; }, yard = (u, v) => { const c = roomOf(D, at(D, u, v)); return !!c && c.yard; };
+    const stand = (u, v, L) => { if (L === 0 && yard(u, v)) return true; if (!inP(u, v)) return false; if (L === 0) return true; const q = cellOf(r, u, v); return S.standable(q[0], q[1], L); };
+    r.added = 0;
+    for (let guard = 0; guard < 400; guard++) {
+      const seen = new Uint8Array(w * d * 4), q = [];
+      const add = (u, v, L) => { const k = key(u, v, L); if (!seen[k]) { seen[k] = 1; q.push(u, v, L); } };
+      // in from the street: over any side with no plan across it that is open; a yard is ground like the rest, once reached
+      for (let v = 0; v < d; v++) for (let u = 0; u < w; u++) if (inP(u, v) || yard(u, v)) for (let e = 0; e < 4; e++) { const nu = u + ED[e][0], nv = v + ED[e][1]; if (inP(nu, nv) || yard(nu, nv)) continue; const c = cellOf(r, u, v); if (S.wallMat(c[0], c[1], 0, edgeOf(r, e)) ? !S.edgeBlocks(c[0], c[1], 0, edgeOf(r, e)) : true) add(u, v, 0); }
+      for (let h = 0; h < q.length; h += 3) {
+        const u = q[h], v = q[h + 1], L = q[h + 2], c = cellOf(r, u, v);
+        for (let e = 0; e < 4; e++) { const nu = u + ED[e][0], nv = v + ED[e][1]; if (nu < 0 || nv < 0 || nu >= w || nv >= d || !stand(nu, nv, L)) continue; const e2 = edgeOf(r, e), dd = ED[e2]; if (S.edgeBlocks(c[0], c[1], L, e2)) continue; if (S.underFlight && S.underFlight(c[0], c[1], L, dd[0], dd[1])) continue; add(nu, nv, L); }
+        for (const p of [S.portalUp(c[0], c[1], L), S.portalDown(c[0], c[1], L)]) if (p) { const l = localOf(r, p.x, p.z); if (inP(l[0], l[1])) add(l[0], l[1], p.L); }
+      }
+      let done = true;
+      // first a doorway, storey by storey; then a ladder
+      pass: for (let mode = 0; mode < 2; mode++) for (let L = 0; L < 4; L++) for (let v = 0; v < d; v++) for (let u = 0; u < w; u++) {
+        if (seen[key(u, v, L)] || !stand(u, v, L)) continue; const c = cellOf(r, u, v);
+        if (mode === 0) { for (let e = 0; e < 4; e++) { const nu = u + ED[e][0], nv = v + ED[e][1]; if (nu < 0 || nv < 0 || nu >= w || nv >= d || !stand(nu, nv, L) || !seen[key(nu, nv, L)]) continue; const e2 = edgeOf(r, e), m = S.wallMat(c[0], c[1], L, e2); if (!m) continue; S.setWall(c[0], c[1], L, e2, m, K_DOOR); r.added++; done = false; break pass; } }
+        else if (L > 0 && seen[key(u, v, L - 1)] && !S.featAt(c[0], c[1], L - 1)) { S.setFeature(c[0], c[1], L - 1, W.F_LADDER, 0, W.P_SINGLE, W.M_WOOD); r.added++; done = false; break pass; }
+      }
+      if (done) { for (let L = 3; L > 0; L--) for (let v = 0; v < d; v++) for (let u = 0; u < w; u++) if (!seen[key(u, v, L)] && stand(u, v, L)) { const c = cellOf(r, u, v); S.setFloor(c[0], c[1], L, 0); if (S.featAt(c[0], c[1], L)) S.setFeature(c[0], c[1], L, 0, 0, 0, 0); r.cut = (r.cut || 0) + 1; } break; }
+    }
+  }
+  /** The few calls a definition's `after` makes, in its own cells: wall(u, v, e, L, kind), floor(u, v, L, on), roof(…). */
+  function API(S, r) {
+    const W = root.Structures, D = r.D, M = mats();
+    return { M, r, S, cell: (u, v) => cellOf(r, u, v), edge: e => edgeOf(r, e),
+      wall: (u, v, e, L, kind, mat) => { const q = cellOf(r, u, v); if (kind === null) S.setWall(q[0], q[1], L, edgeOf(r, e), 0, 0); else S.setWall(q[0], q[1], L, edgeOf(r, e), M[mat] || S.wallMat(q[0], q[1], L, edgeOf(r, e)) || M[D.mat || 'stone'], kind); },
+      hole: (u, v, e, L, bits) => { const q = cellOf(r, u, v), i = S.li(q[0], q[1], L) * 4 + edgeOf(r, e); if (!S.wallM[i]) return; hole(S, q[0], q[1], L, edgeOf(r, e), bits); },
+      floor: (u, v, L, on, mat) => { const q = cellOf(r, u, v); S.setFloor(q[0], q[1], L, on === false ? 0 : (M[mat] || M[D.floor || 'concrete'])); },
+      roof: (u, v, L, on) => { const q = cellOf(r, u, v); S.setRoof(q[0], q[1], L, on === false ? 0 : M[D.roofMat || 'tile'], W.R_FLAT, 0); } };
+  }
+  /** Shell holes in a panel (bits of its 4 x 2 grid), on both its addresses, as `punchHole` leaves them. */
+  function hole(S, gx, gz, L, e, bits) {
+    const W = root.Structures, i = S.li(gx, gz, L) * 4 + e, dd = ED[e], nx = gx + dd[0], nz = gz + dd[1], j = S.inb(nx, nz, L) ? S.li(nx, nz, L) * 4 + ((e + 2) & 3) : -1, k = S.wallK[i] & 7;
+    const b = (bits & 15) && (k === K_SOLID || k === K_WINDOW) ? W.K_BREACH : 0; S.wallHole[i] = bits; S.wallK[i] = k | b; if (j >= 0) { S.wallHole[j] = bits; S.wallK[j] = k | b; } S.markDirty(gx, gz);
+  }
+  /** WHAT THE WAR DID TO IT, off the record's seed: the roof burnt, floors through, panels holed, the tops of walls down.
+   *  `D.war` {roof, floor, wall, hole} weights it (1 as a house of the building layer is shelled). */
+  function ruinate(S, r) {
+    const D = r.D, K = Object.assign({ roof: 1, floor: 1, wall: 1, hole: 1 }, D.war || {}), a = r.ruin, W = root.Structures;
+    for (let v = 0; v < D.d; v++) for (let u = 0; u < D.w; u++) {
+      const c = roomOf(D, at(D, u, v)); if (!c || c.yard) continue; const q = cellOf(r, u, v);
+      for (let L = c.n - 1; L >= 0; L--) {
+        const lift = 0.6 + L * 0.35, i = S.li(q[0], q[1], L);
+        // whole bays go together: the roll is taken over 2 x 2 cells
+        const bay = hsh(u >> 1, v >> 1, L, r.seed), fine = hsh(u, v, L * 7 + 3, r.seed);
+        if (S.roofM[i] && c.k === 'F' && bay < a * 0.95 * K.roof) S.setRoof(q[0], q[1], L, 0, 0, 0);
+        if (S.floorM[i] && !S.feat[S.li(q[0], q[1], Math.max(0, L - 1))] && !landing(S, q[0], q[1], L) && bay * 0.7 + fine * 0.3 < a * 0.42 * lift * K.floor) S.setFloor(q[0], q[1], L, 0);
+        for (let e = 0; e < 4; e++) {
+          const e2 = edgeOf(r, e), j = i * 4 + e2, m = S.wallM[j]; if (!m) continue; const out = !vol(D, u + ED[e][0], v + ED[e][1], L); if (!out && (e === 1 || e === 2)) continue;
+          const h = hsh(u * 5 + e, v, L, r.seed + 91), kd = S.wallK[j] & 7; if (kd === K_DOOR || kd === K_ARCH || kd === K_RUBBLE) continue;
+          if (h < a * 0.16 * lift * K.wall && L >= c.n - 2 && c.n > 1) { fell(S, r, u, v, e, L, c.n); }
+          else if (h < a * (0.16 * lift * K.wall + 0.22 * K.hole)) { const s = (hsh(u, v * 3 + e, L, r.seed + 7) * 4) | 0, up = hsh(u, v, e * 11 + L, r.seed + 13); let bits = 1 << (4 + s); if (up < 0.55) bits |= 1 << (4 + ((s + 1) & 3)); if (L === 0 && up < 0.3) bits |= (1 << s); else if (up > 0.8) bits |= 1 << s; hole(S, q[0], q[1], L, e2, bits); }
+        }
+      }
+    }
+  }
+  function landing(S, gx, gz, L) { return L > 0 && !!S.portalDown(gx, gz, L); }
+  /** A panel and all that stood on it, down. */
+  function fell(S, r, u, v, e, L, top) { const q = cellOf(r, u, v), e2 = edgeOf(r, e); for (let l = L; l < top; l++) if (S.wallMat(q[0], q[1], l, e2)) S.setWall(q[0], q[1], l, e2, 0, 0); }
+  Object.assign(L122, { cellOf, localOf, edgeOf, roomOf, vol, planAt: at, quarter, resolve, hole });
+
+  // =================================================================================================== THE DRAWING
+  /** The building layer rebuilds a chunk when a piece in it is hurt: the landmark's walls in that chunk with it. */
+  function hook(S) {
+    if (S._lm122) return; S._lm122 = true;
+    const mark = S.markDirty; S.markDirty = function (gx, gz) { if (L122.live) L122._mark(this, gx, gz); return mark.call(this, gx, gz); };
+    // A ROUND AT A TOWER OR COMING DOWN ON A HALL meets it at its real height (the cathedral's vault is 43 m up): the wall
+    // grid ends at four storeys, so what stands over them is the plan's word (`tall`), the same whether it is drawn or not.
+    const upd = S.update; S.update = function (dt, ms) { if (L122.any) L122.tick(this.game); return upd.call(this, dt, ms); };
+    const ray = S.raySegment;
+    S.raySegment = function (x0, y0, z0, x1, y1, z1) {
+      const h = ray.call(this, x0, y0, z0, x1, y1, z1); if (!L122.any) return h;
+      const f = high(this, x0, y0, z0, x1, y1, z1); return f && (!h || f.t <= along(h, x0, y0, z0, x1, y1, z1)) ? f : h;
+    };
+  }
+  /** How far along a step (0..1) a piece it struck lies. */
+  function along(h, x0, y0, z0, x1, y1, z1) { const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0, q = dx * dx + dy * dy + dz * dz; return q > 0 ? ((h.x - x0) * dx + (h.y - y0) * dy + (h.z - z0) * dz) / q : 0; }
+  /** The masonry over a landmark's fourth storey that a step runs into, as the roof of its cell; null when it meets none.
+   *  A cell whose top storey is gone (no wall, no floor, no roof left in it) carries nothing over it either. */
+  function high(S, x0, y0, z0, x1, y1, z1) {
+    const hi = Math.max(y0, y1); let best = null;
+    for (const r of L122.list) {
+      if (r.S !== S || !r.tall) continue; const b = r.baseY + 4 * FL * U; if (hi <= b || Math.min(y0, y1) >= r.baseY + r.tallest) continue;
+      const mx = (x0 + x1) / 2 - r.mid[0], mz = (z0 + z1) / 2 - r.mid[1]; if (Math.abs(mx) > r.w * TILE / 2 + Math.abs(x1 - x0) / 2 || Math.abs(mz) > r.d * TILE / 2 + Math.abs(z1 - z0) / 2) continue;
+      const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 0.5));
+      for (let k = 0; k <= n; k++) {
+        const t = k / n, y = y0 + (y1 - y0) * t; if (y <= b) continue; const x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, gx = worldToCell(x), gz = worldToCell(z);
+        if (gx < r.x0 || gz < r.z0 || gx >= r.x0 + r.w || gz >= r.z0 + r.d) continue; const h = r.tall[(gz - r.z0) * r.w + (gx - r.x0)]; if (!(h > 0) || y >= r.baseY + h) continue;
+        const i = S.li(gx, gz, 3); if (!(S.roofM[i] || S.floorM[i] || S.wallM[i * 4] || S.wallM[i * 4 + 1] || S.wallM[i * 4 + 2] || S.wallM[i * 4 + 3])) continue;
+        const m = S.roofM[i] || S.wallM[i * 4] || S.wallM[i * 4 + 1] || S.wallM[i * 4 + 2] || S.wallM[i * 4 + 3] || S.floorM[i]; if (!best || t < best.t) best = { kind: 'roof', gx, gz, L: 3, mat: m, x, y, z, t }; break;
+      }
+    }
+    return best;
+  }
+
+  /** Every frame, from the building layer's update: a piece the strategic camera has got inside of is left out of the
+   *  picture (its walls would be all there was to see); in first person nothing is. */
+  L122.tick = function (g) {
+    if (this._due && this._due === g && this.any && (root.LANDMARKS122PACK || this._noPack)) this.redraw(g);
+    if (this._stale) { let left = false, t0 = performance.now(); for (const r of this.list) if (r.stale) { for (const k of r.stale) { if (performance.now() - t0 > 2) { left = true; break; } r.stale.delete(k); if (r.drawn && r.S === g.structures) this._remake(r.S, r, k); } if (!r.stale.size) r.stale = null; } this._stale = left; }
+    const cam = g && g.camera, fp = this.SHOW_ALL === true || !!(g && g.fpv && g.fpv.unit); if (!cam) return; const p = cam.position;
+    for (const m of this._meshes) { const b = m.userData.box; if (!b) continue; const h = !fp && p.x > b[0] && p.x < b[3] && p.y > b[1] && p.y < b[4] && p.z > b[2] && p.z < b[5]; if (m.visible === h) m.visible = !h; }
+  };
+  let _want = null;
+  /** The drawing is due: as soon as the loader has returned, or with the first update of the building layer if that comes before
+   *  any timer does (a second load of a map stepped straight on, a hidden page whose timers wait a second). */
+  L122._want = function (g) { this._due = g; if (_want) return; _want = setTimeout(() => { _want = null; const d = L122._due; if (d && root.game === d && L122.any) L122.redraw(d); }, 0); };
+  /** Resolves once every landmark on the map is drawn. */
+  L122.ready = function () { return new Promise(res => { const t0 = performance.now(); (function poll() { if (!L122.any || L122.list.every(r => r.drawn) || performance.now() - t0 > 30000) return res(L122.stats); setTimeout(poll, 40); })(); }); };
+  const cosmetic = f => (typeof cosmeticScope === 'function' ? cosmeticScope(f) : f());
+  L122._undraw = function () {
+    for (const m of this._meshes) { if (m.parent) m.parent.remove(m); m.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); }); }
+    this._meshes.length = 0; this.live = false; for (const r of this.list) { r.parts = null; r.chunks = null; r.drawn = false; r.stale = null; }
+  };
+  L122.redraw = function (g) {
+    if (!g || !g.scene || this.MODEL === false) return; if (!this._pack()) return; this._due = null;
+    cosmetic(() => {
+      const t0 = performance.now(); this._undraw();
+      const st = this.stats; st.n = this.list.length; st.tris = 0; st.trisLo = 0; st.draws = 0; st.each = {};
+      for (const r of this.list) { const a = performance.now(); drawAll(g, r); st.each[r.id] = { tris: r.tris, mid: r.trisMid, lo: r.trisLo, draws: r.draws, ms: +(performance.now() - a).toFixed(1) }; st.tris += r.tris; st.trisLo += r.trisLo; st.draws += r.draws; }
+      this.live = this.list.length > 0; st.ms = +(performance.now() - t0).toFixed(1);
+    });
+  };
+  /** The modelled ornament (tools/landmarks122 -> assets/landmarks122.pack.js), fetched the first time a map has a landmark;
+   *  `true` once it is here, or if there is none to be had (the code's own shapes stand in). */
+  L122.PACK_URL = 'assets/landmarks122.pack.js';
+  L122._pack = function () {
+    if (root.LANDMARKS122PACK || this._noPack) return true;
+    if (!this._packWait && typeof document !== 'undefined' && document.head) {
+      this._packWait = true; const sc = document.createElement('script'); sc.src = this.PACK_URL;
+      sc.onload = () => { if (root.game && L122.any) L122.redraw(root.game); }; sc.onerror = () => { L122._noPack = true; if (root.game && L122.any) L122.redraw(root.game); };
+      document.head.appendChild(sc);
+    }
+    return false;
+  };
+  const _pc = {};
+  /** A modelled piece by name (null without the pack). */
+  const kit = (name, i) => { const P = root.LANDMARKS122PACK, a = P && P[name]; if (!a || !root.unpackCompact) return null; const k = name + ':' + (i = (i || 0) % a.length); return _pc[k] || (_pc[k] = root.unpackCompact(a[i])); };
+  L122.kit = kit;
+
+  // ------------------------------------------------------------------------------- occlusion, over a landmark's voxels
+  const DIRS = (() => { const o = []; for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) if (x || y || z) { const l = Math.hypot(x, y, z); o.push([x / l, y / l, z / l]); } return o; })();
+  class Vox {
+    constructor(x0, y0, z0, x1, y1, z1) { this.o = [x0 - 6, y0 - 1, z0 - 6]; let s = 1; const size = [x1 - x0 + 12, y1 - y0 + 5, z1 - z0 + 12]; while (size[0] * size[1] * size[2] / (s * s * s) > 3.2e6) s *= 1.15; this.s = s; this.n = size.map(v => Math.ceil(v / s) + 1); this.a = new Uint8Array(this.n[0] * this.n[1] * this.n[2]); }
+    add(G) {
+      const s = this.s, o = this.o, n = this.n, a = this.a, P = G.P, I = G.I;
+      for (let t = 0; t < G.ni; t += 3) {
+        const i = I[t] * 3, j = I[t + 1] * 3, k = I[t + 2] * 3, ax = P[i], ay = P[i + 1], az = P[i + 2], ux = P[j] - ax, uy = P[j + 1] - ay, uz = P[j + 2] - az, vx = P[k] - ax, vy = P[k + 1] - ay, vz = P[k + 2] - az;
+        const m = Math.max(1, Math.ceil(Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(ux - vx, uy - vy, uz - vz)) / (s * 0.9)));
+        for (let p = 0; p <= m; p++) for (let q = 0; q <= m - p; q++) { const f = p / m, g = q / m, X = ((ax + ux * f + vx * g - o[0]) / s) | 0, Y = ((ay + uy * f + vy * g - o[1]) / s) | 0, Z = ((az + uz * f + vz * g - o[2]) / s) | 0; if (X >= 0 && Y >= 0 && Z >= 0 && X < n[0] && Y < n[1] && Z < n[2]) a[(Y * n[2] + Z) * n[0] + X] = 1; }
+      }
+    }
+    /** The share of the sky and the field a point facing (nx, ny, nz) sees, 0..1. */
+    open(x, y, z, nx, ny, nz) {
+      const s = this.s, o = this.o, n = this.n, a = this.a; let sum = 0, w = 0;
+      for (const d of DIRS) {
+        const c = d[0] * nx + d[1] * ny + d[2] * nz; if (c < 0.25) continue; const k = c * (d[1] > 0 ? 1 : 0.55); w += k; let hit = 0;
+        for (let q = 1.3; q < 13; q *= 1.55) { const f = q * s, X = ((x + nx * 0.7 * s + d[0] * f - o[0]) / s) | 0, Y = (y + ny * 0.7 * s + d[1] * f - o[1]) / s, Z = ((z + nz * 0.7 * s + d[2] * f - o[2]) / s) | 0;
+          if (Y < 1 / s) { hit = 0.55; break; } const Yi = Y | 0; if (X < 0 || Z < 0 || X >= n[0] || Z >= n[2] || Yi >= n[1]) break; if (a[(Yi * n[2] + Z) * n[0] + X]) { hit = 1 - Math.pow(q / 13, 1.4) * 0.8; break; } }
+        sum += k * (1 - hit);
+      }
+      return w ? sum / w : 1;
+    }
+    /** Every vertex's colour by what it sees; within a voxel, facing the same way, once (`cache`, kept for the first build). */
+    shade(G) {
+      const P = G.P, N = G.N, C = G.C, K = this.cache, s = this.s, o = this.o, n = this.n, B = G.bare; let bi = 0;
+      for (let i = 0; i < G.n; i++) {
+        if (B && bi < B.length && i >= B[bi]) { i = Math.max(i, B[bi + 1]); bi += 2; if (i >= G.n) break; }
+        const j = i * 3; let nx = N[j], ny = N[j + 1], nz = N[j + 2]; const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; nx /= nl; ny /= nl; nz /= nl; let a, k = -1;
+        if (K) { const X = ((P[j] + nx * 0.4 - o[0]) / s) | 0, Y = ((P[j + 1] + ny * 0.4 - o[1]) / s) | 0, Z = ((P[j + 2] + nz * 0.4 - o[2]) / s) | 0; if (X >= 0 && Y >= 0 && Z >= 0 && X < n[0] && Y < n[1] && Z < n[2]) { const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), f = ay > ax && ay > az ? (ny > 0 ? 0 : 1) : ax > az ? (nx > 0 ? 2 : 3) : (nz > 0 ? 4 : 5); k = ((Y * n[2] + Z) * n[0] + X) * 6 + f; if (K[k]) a = K[k] / 240; } }
+        if (a === undefined) { a = clamp(0.38 + 0.77 * this.open(P[j], P[j + 1], P[j + 2], nx, ny, nz), 0.42, 1.04); if (k >= 0) K[k] = Math.max(1, Math.round(a * 240)); }
+        C[j] *= a; C[j + 1] *= a; C[j + 2] *= a;
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------------- the meshes
+  /** The soup in world units about the record's middle, turned to its placement. Its middle is taken off by hand (`mount`):
+   *  three r128's `translate` runs `applyMatrix4`, which writes every normal back at unit length — into bytes that is 0 or
+   *  1 of 127, a black face, and into floats it undoes the short normals of `Geo.plain`. */
+  function toWorld(r, G) {
+    const T = root.THREE, n = G.n, P = new Float32Array(n * 3), N = new Int8Array(n * 3), C = new Uint8Array(n * 3), hw = r.D.w * CELL / 2, hd = r.D.d * CELL / 2, th = r.turn ? -r.turn * Math.PI / 180 : r.rot * Math.PI / 2, c = r.turn ? Math.cos(th) : [1, 0, -1, 0][r.rot], s = r.turn ? Math.sin(th) : [0, 1, 0, -1][r.rot], gp = G.P, gn = G.N, gc = G.C;
+    for (let j = 0, e = n * 3; j < e; j += 3) {
+      const x = (gp[j] - hw) * U, z = (gp[j + 2] - hd) * U, a = gn[j], b = gn[j + 2];
+      P[j] = x * c - z * s; P[j + 1] = gp[j + 1] * U; P[j + 2] = x * s + z * c; N[j] = Math.round((a * c - b * s) * 127); N[j + 1] = Math.round(gn[j + 1] * 127); N[j + 2] = Math.round((a * s + b * c) * 127);
+      const q = gc[j] * 255, u = gc[j + 1] * 255, v = gc[j + 2] * 255; C[j] = q > 255 ? 255 : q; C[j + 1] = u > 255 ? 255 : u; C[j + 2] = v > 255 ? 255 : v;
+    }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); g.setAttribute('normal', new T.BufferAttribute(N, 3, true)); g.setAttribute('color', new T.BufferAttribute(C, 3, true));
+    g.setIndex(new T.BufferAttribute(n > 65535 ? G.I.slice(0, G.ni) : new Uint16Array(G.I.subarray(0, G.ni)), 1)); g.computeBoundingSphere(); return g;
+  }
+  /** A piece of a landmark at its levels (near, middling, far; a missing one is skipped) -> one THREE.LOD in the scene. */
+  function mount(g, r, lv, name) {
+    const T = root.THREE, mat = r.S.mat, lod = new T.LOD(); if (!lv[0].ni && !(lv[2] && lv[2].ni)) return null;
+    const g0 = toWorld(r, lv[0].ni ? lv[0] : lv[2]), c = g0.boundingSphere.center.clone(), R = g0.boundingSphere.radius, at = r.D.lodAt || L122.LOD_AT;
+    const mk = geo => { const P = geo.attributes.position.array; for (let i = 0; i < P.length; i += 3) { P[i] -= c.x; P[i + 1] -= c.y; P[i + 2] -= c.z; } geo.computeBoundingSphere(); const m = new T.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.name = 'landmark122:' + r.id + ':' + name; m.matrixAutoUpdate = false; m.raycast = function () {}; return m; };
+    lod.addLevel(mk(g0), 0); if (lv[0].ni) for (let k = 1; k < 3; k++) if (lv[k] && (lv[k].ni || k === 2)) lod.addLevel(lv[k].ni ? mk(toWorld(r, lv[k])) : new T.Object3D(), R + at[k]);
+    lod.position.set(r.mid[0] + c.x, r.baseY + c.y, r.mid[1] + c.z); lod.name = 'landmark122:' + r.id + ':' + name; lod.matrixAutoUpdate = false; lod.updateMatrix();
+    { const P = g0.attributes.position.array, b = lod.userData.box = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9], o = lod.position, q = [o.x, o.y, o.z]; for (let i = 0; i < P.length; i++) { const k = i % 3, v = P[i] + q[k]; if (v < b[k]) b[k] = v; if (v > b[k + 3]) b[k + 3] = v; } for (let k = 0; k < 6; k++) b[k] += k < 3 ? -0.8 : 0.8; }
+    if (!L122.group || L122.group.parent !== g.scene) { L122.group = new T.Group(); L122.group.name = 'landmarks122'; L122.group.matrixAutoUpdate = false; g.scene.add(L122.group); }   // (one root: `Landmarks122.group.visible = false` hides the lot, for an A/B)
+    L122.group.add(lod); lod.updateMatrixWorld(true); L122._meshes.push(lod); return lod;
+  }
+  L122.LOD_AT = [0, 14, 52];     // world units past a piece's own bound to where its middling and its far level take over
+
+  function drawAll(g, r) {
+    const D = r.D, S = r.S; if (D.seat) D.seat(r, S.terrain); r.tris = 0; r.trisLo = 0; r.draws = 0; r.chunks = {}; r.parts = []; r.vox = null;
+    const M = L122._ctx(r);
+    // everything's near level first, so the occlusion has all of it to look at
+    const parts = (D.parts ? D.parts(r, M) : []).map(p => { const hi = new Geo(8192), mid = new Geo(4096, 1), lo = new Geo(2048, 2); p[1](hi, 0); p[1](mid, 1); p[1](lo, 2); return { name: p[0], hi, mid, lo }; });
+    const keys = new Set(); if (D.plan && !r.drawOnly) for (let v = 0; v < D.d; v++) for (let u = 0; u < D.w; u++) { const c = roomOf(D, at(D, u, v)); if (!c || c.yard) continue; const q = cellOf(r, u, v); keys.add(((q[1] / 8) | 0) * S.NC + ((q[0] / 8) | 0)); }
+    r.one = D.w * D.d <= 72; const ch = []; for (const k of r.one ? [-1] : keys) { if (r.one && !keys.size) break; const hi = new Geo(8192), mid = new Geo(4096, 1), lo = new Geo(2048, 2); fabric(r, k, hi, 0, M); fabric(r, k, mid, 1, M); fabric(r, k, lo, 2, M); ch.push({ k, hi, mid, lo }); }
+    const all = parts.concat(ch), b0 = [0, 0, 0], b1 = [D.w * CELL, 12, D.d * CELL]; for (const p of all) for (let i = 0, P = p.hi.P, e = p.hi.n * 3; i < e; i += 3) for (let k = 0; k < 3; k++) { const v = P[i + k]; if (v < b0[k]) b0[k] = v; if (v > b1[k]) b1[k] = v; }
+    const V = r.vox = new Vox(b0[0], 0, b0[2], b1[0], b1[1], b1[2]); for (const p of all) V.add(p.hi);
+    V.cache = new Uint8Array(V.a.length * 6); if (!D.flat) for (const p of all) for (const k of ['hi', 'mid', 'lo']) if (p[k]) V.shade(p[k]); V.cache = null;
+    r.trisMid = 0;
+    for (const p of parts) { const m = mount(g, r, [p.hi, p.mid, p.lo], p.name); if (m) { r.parts.push(m); r.tris += p.hi.tris; r.trisMid += p.mid.tris; r.trisLo += p.lo.tris; r.draws++; } }
+    for (const c of ch) { const m = mount(g, r, [c.hi, c.mid, c.lo], 'c' + c.k); r.chunks[c.k] = m; r.tris += c.hi.tris; r.trisMid += c.mid.tris; r.trisLo += c.lo.tris; r.draws++; }
+    r.drawn = true;
+  }
+  /** A piece of the wall grid changed at (gx, gz): the walls it is drawn in are laid again, one piece a frame. */
+  L122._mark = function (S, gx, gz) {
+    for (const r of this.list) { if (r.S !== S || !r.drawn || !r.chunks || gx < r.x0 - 1 || gz < r.z0 - 1 || gx > r.x0 + r.w || gz > r.z0 + r.d) continue; const D = r.stale || (r.stale = new Set()); this._stale = true; if (r.one) { D.add(-1); continue; } for (const q of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (((gz + q[1]) / 8) | 0) * S.NC + (((gx + q[0]) / 8) | 0); if (k in r.chunks) D.add(k); } }
+  };
+  L122._remake = function (S, r, k) {
+    cosmetic(() => {
+      const M = L122._ctx(r), hi = new Geo(8192), mid = new Geo(4096, 1), lo = new Geo(2048, 2), g = S.game; fabric(r, k, hi, 0, M); fabric(r, k, mid, 1, M); fabric(r, k, lo, 2, M); r.vox.shade(hi); r.vox.shade(mid); r.vox.shade(lo);
+      const old = r.chunks[k]; if (old) { if (old.parent) old.parent.remove(old); old.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); const i = L122._meshes.indexOf(old); if (i >= 0) L122._meshes.splice(i, 1); }
+      r.chunks[k] = mount(g, r, [hi, mid, lo], 'c' + k);
+    });
+  };
+  /** The colours a definition draws in, once a record: `D.pal` over the defaults. */
+  L122._ctx = function (r) { return r.ctx || (r.ctx = Object.assign({ wall: COL.sand, inner: COL.render, trim: COL.sand, floor: COL.concD, roof: COL.slate, soot: 0, r, D: r.D, COL, kit, hsh: (a, b, c) => hsh(a, b, c, r.seed) }, typeof r.D.pal === 'function' ? r.D.pal(r) : r.D.pal || {})); };
+
+  // -------------------------------------------------------------------------------- the walls, off the wall grid
+  /** One chunk of a landmark's fabric: each wall panel, slab, flight and roof cell whose cell is in the chunk. A wall is
+   *  drawn once, from the cell that is inside (the north or west one of two rooms). */
+  function fabric(r, k, G, lod, M) {
+    const S = r.S, D = r.D, N = GRID, cx = k % S.NC, cz = (k / S.NC) | 0, all = k < 0;
+    for (let gz = all ? r.z0 : cz * 8, ze = all ? r.z0 + r.d : Math.min(N, cz * 8 + 8); gz < ze; gz++) for (let gx = all ? r.x0 : cx * 8, xe = all ? r.x0 + r.w : Math.min(N, cx * 8 + 8); gx < xe; gx++) {
+      if (gx < r.x0 || gz < r.z0 || gx >= r.x0 + r.w || gz >= r.z0 + r.d) continue;
+      const l = localOf(r, gx, gz), u = l[0], v = l[1], c = roomOf(D, at(D, u, v)); if (!c || c.yard) continue;
+      const X = u * CELL, Z = v * CELL;
+      for (let L = 0; L < 4; L++) {
+        const i = S.li(gx, gz, L), y = L * FL;
+        for (let e = 0; e < 4; e++) {
+          const e2 = edgeOf(r, e), m = S.wallM[i * 4 + e2], nu = u + ED[e][0], nv = v + ED[e][1], nc = roomOf(D, at(D, nu, nv)), room = nc && !nc.yard, was = L < c.n && (!nc || nc.c !== c.c);
+          if (room && (e === 1 || e === 2) && !(L >= nc.n)) continue;                    // two rooms' wall: its other cell draws it
+          if (!m && !was) continue;
+          const p = { u, v, e, L, m, kind: S.wallK[i * 4 + e2] & 7, holes: S.wallHole[i * 4 + e2], hp: S.wallH[i * 4 + e2] / 255, out: !(room && L < nc.n), c: c.c, nc: nc ? nc.c : '.', n: c.n, hall: c.k === 'H', y, seed: (hsh(u * 4 + e, v, L, r.seed) * 1e6) | 0, r };
+          p.up = L + 1 < 4 && !!S.wallM[S.li(gx, gz, L + 1) * 4 + e2]; p.down = L > 0 ? !!S.wallM[S.li(gx, gz, L - 1) * 4 + e2] : true; p.want = c.n; p.run = p.out ? runOf(D, u, v, e) : { i: 0, n: 1 };
+          p.roofed = !!S.roofM[S.li(gx, gz, c.n - 1)];
+          const d = ED[e]; p.cp = p.out && !vol(D, u + d[1], v - d[0], L) && !vol(D, u + d[1] + d[0], v - d[0] + d[1], L); p.cm = p.out && !vol(D, u - d[1], v + d[0], L) && !vol(D, u - d[1] + d[0], v + d[0] + d[1], L); G.frame([X + CELL / 2 + d[0] * CELL / 2, y, Z + CELL / 2 + d[1] * CELL / 2], [d[1], 0, -d[0]], [0, 1, 0], [d[0], 0, d[1]]);
+          // (x runs to the right of a man outside looking at the wall; z is out)
+          if (m) (p.out ? (D.skin || skin) : (D.inside || inside))(G, p, lod, M);
+          else if (D.gap) D.gap(G, p, lod, M); else gap(G, p, lod, M);
+          if (m && p.out && L === c.n - 1 && p.kind !== K_RUBBLE && D.above) D.above(G, p, lod, M);
+          G.pop();
+        }
+        if (S.floorM[i]) slab(G, r, u, v, L, X, y, Z, lod, M, S, gx, gz);
+        if (S.feat[i]) flight(G, S.feat[i], r, X + 3, y, Z + 3, M);
+        if (S.roofM[i] && (L > 0 || c.n === 1)) { if (D.roofCell) D.roofCell(G, { u, v, L, c: c.c, X, y: y + FL, Z, r, hp: S.roofH[i] / 255 }, lod, M); else flatRoof(G, r, u, v, X, y + FL, Z, lod, M, c); }
+      }
+      // the ground floor
+      const fc = D.ground ? D.ground(u, v, c.c, r) : M.ground || mulc(COL.concD, 0.8); if (fc) G.quad([X, 0.07, Z + CELL], [X + CELL, 0.07, Z + CELL], [X + CELL, 0.07, Z], [X, 0.07, Z], mulc(fc, 0.92 + hsh(u, v, 5, r.seed) * 0.12));
+      if (r.ruin > 0 && lod === 0 && D.debris !== false) debris(G, r, u, v, X, Z, M, c, S, gx, gz);
+    }
+  }
+  L122._fabric = fabric;
+  /** The two windows a panel of the wall grid has (a quarter of the bay each side), as wide and tall as a front wants to draw
+   *  them round the opening a round goes through (1.12 x 1.15 m, its sill 1.06 m up). */
+  const PAIR = (w, y0, y1, top) => [{ s: -1.5, w: w || 1.3, y0: y0 === undefined ? 0.95 : y0, y1: y1 || 2.4, top: top || 'flat' }, { s: 1.5, w: w || 1.3, y0: y0 === undefined ? 0.95 : y0, y1: y1 || 2.4, top: top || 'flat' }];
+  const DOOR = [{ s: 0, w: 1.0, y0: 0, y1: 2.12, top: 'flat', foot: 0 }], ARCH = [{ s: 0, w: 4.08, y0: 0, y1: 2.56, top: 'flat', foot: 0 }];
+  L122.PAIR = PAIR;
+  /** The openings of a panel by its kind. `o.win`, `o.door`, `o.arch` replace the plain ones. */
+  function opsOf(p, o) { return p.kind === K_WINDOW ? (o.win || PAIR()) : p.kind === K_DOOR ? (o.door || DOOR) : p.kind === K_ARCH ? (o.arch || ARCH) : null; }
+  /** THE PANEL: 6 m of wall, 3 m of it, from `t0` (inside) to `t1` (outside); its openings with their reveals; holed, the
+   *  strips between what is blown out; a ragged top where the wall over it has gone. */
+  function wall(G, p, o, lod) {
+    const t0 = o.t0 === undefined ? -0.16 : o.t0, t1 = o.t1 === undefined ? 0.34 : o.t1, H = o.H || FL, col = o.col, ic = o.ic || mulc(col, 0.9), y0 = o.y0 || 0;
+    if (p.kind === K_RUBBLE) { stub(G, p, o, lod); return; }
+    if (o.plain && o.plainIn === undefined) { const q = G.nk; G.nk = 0.5; wall(G, p, Object.assign({}, o, { plain: 0 }), lod); G.nk = q; return; }
+    const nk = G.nk, inn = () => { if (o.plainIn) G.nk = 0.5; }, out = () => { G.nk = nk; };
+    const ops = opsOf(p, o);
+    if (lod > 1) {  // far off: the two faces and a dark opening
+      face(G, -3, 3, y0, H, null, t1, col); inn(); G.quad([3, y0, t0], [-3, y0, t0], [-3, H, t0], [3, H, t0], ic); out();
+      if (ops) for (const q of ops) { const k = q.top === 'point' || q.top === 'round' ? 0.9 : 1; G.quad([q.s - q.w / 2, q.y0, t1 + 0.04], [q.s + q.w / 2, q.y0, t1 + 0.04], [q.s + q.w / 2, q.y0 + (q.y1 - q.y0) * k, t1 + 0.04], [q.s - q.w / 2, q.y0 + (q.y1 - q.y0) * k, t1 + 0.04], COL.dark); }
+    } else if (p.holes) strips(G, p, ops, t0, t1, H, col, ic);
+    else { face(G, -3, 3, y0, H, ops, t1, col, false, o.seg); inn(); face(G, -3, 3, y0, H, ops, t0, ic, true, o.seg); out(); if (ops) for (const q of ops) reveal(G, q, t0, t1, mulc(col, 0.82), o.seg); }
+    if (p.cp || p.cm) corner(G, p, y0, H, t1, col);
+    if (!p.up && (p.L < p.want - 1 || (!p.roofed && o.ragged !== false))) crest(G, p, t0, t1, H, col, lod);
+  }
+  /** The face of an outside corner's post, each front its own: from y0 to y1 at depth t. */
+  function corner(G, p, y0, y1, t, col) { if (p.cp) G.quad([3, y0, t], [3 + t, y0, t], [3 + t, y1, t], [3, y1, t], col); if (p.cm) G.quad([-3 - t, y0, t], [-3, y0, t], [-3, y1, t], [-3 - t, y1, t], col); }
+  /** The strips of a holed panel (as the building layer cuts them): every blown cell of the 4 x 2 grid, its edge ragged. */
+  function strips(G, p, ops, t0, t1, H, col, ic) {
+    const cut = []; for (const q of ops || []) cut.push([q.s - q.w / 2, q.s + q.w / 2, q.y0, q.y1]);
+    const flip = needFlip(p); for (let b = 0; b < 8; b++) if (p.holes & (1 << b)) { let c = b % 4; if (flip) c = 3 - c; const row = b >> 2, j = k => hsh(p.seed, b, k, 3) * 0.28; cut.push([-3 + c * 1.5 + 0.02 - j(0) * 0.7, -1.5 + c * 1.5 - 0.02 + j(1) * 0.7, row * 1.5 - (row ? j(2) : 0), row * 1.5 + 1.5 + (row ? -j(3) : j(3))]); }
+    const xs = [-3, 3]; for (const c of cut) xs.push(clamp(c[0], -3, 3), clamp(c[1], -3, 3)); xs.sort((a, b) => a - b); const bk = mulc(col, 0.72);
+    for (let i = 0; i < xs.length - 1; i++) { const a = xs[i], b = xs[i + 1]; if (b - a < 0.01) continue; const m = (a + b) / 2, seg = cut.filter(c => c[0] <= m && c[1] >= m).map(c => [Math.max(0, c[2]), Math.min(H, c[3])]).sort((q, s) => q[0] - s[0]); let y = 0;
+      for (let k = 0; k <= seg.length; k++) { const c0 = k < seg.length ? seg[k][0] : H; if (c0 > y + 0.01) { G.quad([a, y, t1], [b, y, t1], [b, c0, t1], [a, c0, t1], col); G.quad([b, y, t0], [a, y, t0], [a, c0, t0], [b, c0, t0], ic); if (y > 0.01) G.quad([a, y, t0], [b, y, t0], [b, y, t1], [a, y, t1], bk); if (c0 < H - 0.01) G.quad([a, c0, t1], [b, c0, t1], [b, c0, t0], [a, c0, t0], bk); } if (k < seg.length) y = Math.max(y, seg[k][1]); } }
+    // the broken sides of each hole
+    for (const c of cut) { const y0 = Math.max(0, c[2]), y1 = Math.min(H, c[3]); if (c[0] > -3) G.quad([c[0], y0, t1], [c[0], y0, t0], [c[0], y1, t0], [c[0], y1, t1], bk); if (c[1] < 3) G.quad([c[1], y0, t0], [c[1], y0, t1], [c[1], y1, t1], [c[1], y1, t0], bk); }
+    if ((p.holes & 15) && p.L === 0) heap(G, 0, 0, t1 + 0.9, 1.5, 0.45, mulc(col, 0.7), p.seed);
+  }
+  /** The hole grid's columns count from the edge's start in the WORLD; a panel's s runs to the right of a man outside. */
+  function needFlip(p) { const w = edgeOf(p.r, p.e); return w === 0 || w === 1; }
+  /** A ragged top: the masonry over a broken wall, off in steps of a few courses, up to a man's height. */
+  function crest(G, p, t0, t1, H, col, lod) {
+    const n = lod ? 3 : 8, d = 6 / n, h = i => { const c = hsh(p.seed, i >> 2, 17, 1) * 0.6 + hsh(p.seed, i >> 1, 18, 1) * 0.28 + hsh(p.seed, i, 19, 1) * 0.12; return Math.round(Math.pow(c, 1.5) * 10) * 0.16; };
+    for (let i = 0; i < n; i++) { const a = h(i); if (a > 0.05) G.box(-3 + i * d, H, t0, -3 + (i + 1) * d, H + a, t1, col, 1 | 2 | 16 | (i === 0 || a > h(i - 1) ? 8 : 0) | (i === n - 1 || a > h(i + 1) ? 4 : 0)); }
+  }
+  /** What is left of a panel that came down: the foot of the wall, broken off at the knee, and its spoil. */
+  function stub(G, p, o, lod) {
+    const t0 = o.t0 === undefined ? -0.16 : o.t0, t1 = o.t1 === undefined ? 0.34 : o.t1, n = lod ? 2 : 6, d = 6 / n, c = mulc(o.col, 0.86);
+    for (let i = 0; i < n; i++) { const a = -3 + i * d, h = 0.14 + hsh(p.seed, i, 21, 1) * 0.42; G.box(a, 0, t0, a + d, h, t1, c, 1 | 2 | 16 | 4 | 8); }
+    if (!p.L && !lod) { heap(G, -1.4, 0, 0.6, 1.7, 0.5, c, p.seed); heap(G, 1.5, 0, 0.1, 1.5, 0.4, c, p.seed + 1); }
+  }
+  /** Where a wall of the plan is gone entirely, storey over storey: nothing but the broken edge of the slab. */
+  function gap() {}
+  /** A heap of broken masonry: a slumped cone in two rings of facets, blocks and bricks lying over it, more at its foot. */
+  function heap(G, x, y, z, R, h, col, seed) { G.plain(() => (R > 1.1 && !G.lod ? mound : heap1)(G, x, y, z, R, h, col, seed)); }
+  /** WHAT A HEAP IS MADE OF, piece by piece, in the proportions of the city's own street debris (`CM.debris`, assets/maps/
+   *  citymap122.js): brick, plaster, stone. `col` is the building's rubble: a brick one gives half brick, a stone one its own
+   *  stone and a little brick. `w` chooses, `q` shades. */
+  function bit(col, w, q) {
+    const lum = (col[0] + col[1] + col[2]) / 3 || 0.3, red = !col.stone && (col[0] - col[2]) / (col[0] || 1) > 0.36, b = col.stone ? 0.02 : red ? 0.5 : 0.14, pl = red ? 0.8 : col.stone ? 0.12 : 0.36;
+    if (w < b) { const k = 0.8 + 0.42 * q; return [0.26 * k, 0.158 * k, 0.095 * k]; } if (w < pl) { const k = 0.26 + 0.14 * q; return [k, k * 0.95, k * 0.84]; }
+    if (red) { const k = 0.2 + 0.1 * q; return [k, k * 0.95, k * 0.87]; } const k = (0.23 + 0.12 * q) / lum; return [col[0] * k, col[1] * k, col[2] * k];
+  }
+  /** …and what lies on it: loose bricks, slabs of plaster, stones, splintered beams, one end up. `at(q)` the heap's height at q. */
+  function loose(G, x, y, z, R, col, seed, n, at) {
+    for (let i = 0; i < n; i++) {
+      const t = hsh(seed, i, 34, 1) * TAU, u = Math.sqrt(hsh(seed, i, 35, 1)) * 1.16, v = hsh(seed, i, 36, 1), w = hsh(seed, i, 37, 1), q = hsh(seed, i, 38, 1), a = hsh(seed, i, 39, 1), d = R * u, X = x + Math.cos(t) * d, Z = z + Math.sin(t) * d, Y = y + at(d), yaw = q * TAU, tilt = (a - 0.5) * 1.1, k = 0.09 + 0.17 * v * v, c = bit(col, w, a);
+      if (w > 0.93) { const L = 0.9 + 1.4 * q, up = 0.08 + 0.5 * v; G.bar([X - Math.cos(yaw) * L, Y - 0.12, Z - Math.sin(yaw) * L], [X + Math.cos(yaw) * L, Y - 0.12 + 2 * L * Math.sin(up), Z + Math.sin(yaw) * L], 0.15, 0.17, [0.085, 0.07, 0.055]); continue; }
+      const slab = w >= 0.5 && w < 0.8; G.obox([X, Y + k * (slab ? 0.3 : 0.45), Z], slab ? [k * (1.6 + q), k * 0.32, k * (1.0 + 0.7 * v)] : [k * (1.3 + q), k * (0.45 + 0.4 * u), k * (0.7 + 0.5 * v)], yaw, c, tilt, 31);
+    }
+  }
+  /** A heap seen from beside it: broken ground at half a metre, each facet its own stuff, and the loose of it on top. */
+  function mound(G, x, y, z, R, h, col, seed) {
+    const n = clamp(Math.round(R * 5), 9, 22), m = clamp(Math.round(R * 1.7), 3, 7), at = q => h * (1 - Math.pow(clamp(q / R, 0, 1), 1.35)), V = [];
+    for (let k = 0; k <= m; k++) V.push(Array.from({ length: n }, (_, i) => { const f = k / m, t = (i + (k & 1) * 0.5) / n * TAU, q = R * (1 - f) * (0.84 + hsh(seed, i, 31, k) * 0.32); return [x + Math.cos(t) * q, k ? y + at(q) * (0.78 + hsh(seed, i, 41, k) * 0.42) : y - 0.06, z + Math.sin(t) * q]; }));
+    const sh = (i, k) => bit(col, hsh(seed, i, 51, k), hsh(seed, i, 52, k) * 0.8);
+    for (let k = 0; k < m; k++) for (let i = 0; i < n; i++) { const j = (i + 1) % n, A = V[k], B = V[k + 1]; if (k & 1) { G.tri(A[j], A[i], B[j], sh(i, k)); G.tri(A[i], B[i], B[j], sh(i, k + 20)); } else { G.tri(A[j], A[i], B[i], sh(i, k)); G.tri(A[j], B[i], B[j], sh(i, k + 20)); } }
+    loose(G, x, y, z, R, col, seed, Math.min(56, Math.round(10 + R * R * 4.6)), at);
+  }
+  function heap1(G, x, y, z, R, h, col, seed) {
+    const n = R > 2.4 ? 11 : 7, ring = (f, hy, k) => Array.from({ length: n }, (_, i) => { const t = (i + (k & 1) * 0.5) / n * TAU, q = R * f * (0.74 + hsh(seed, i, 31 + k, 1) * 0.5); return [x + Math.cos(t) * q, y + h * hy * (k ? 0.7 + hsh(seed, i, 41 + k, 1) * 0.55 : 1) - (k ? 0 : 0.05), z + Math.sin(t) * q]; });
+    const A = ring(1, 0, 0), B = ring(0.62, 0.52, 1), C = R > 1.4 ? ring(0.28, 0.9, 2) : null, top = [x + (hsh(seed, 1, 2, 3) - 0.5) * R * 0.2, y + h, z + (hsh(seed, 1, 4, 3) - 0.5) * R * 0.2], sh = (i, k) => bit(col, hsh(seed, i, k, 1), hsh(seed, i, k, 2) * 0.8);
+    const band = (P, Q, k) => { for (let i = 0; i < n; i++) { const j = (i + 1) % n, c = sh(i, 50 + k), d = sh(i, 60 + k); if (k & 1) { G.tri(P[j], P[i], Q[i], c); G.tri(P[j], Q[i], Q[j], d); } else { G.tri(P[i], Q[(i + n - 1) % n], Q[i], c); G.tri(P[j], P[i], Q[i], d); } } };
+    band(A, B, 1); if (C) band(B, C, 2); const last = C || B; for (let i = 0; i < n; i++) G.tri(last[(i + 1) % n], last[i], top, sh(i, 70));
+    if (G.lod < 2) loose(G, x, y, z, R, col, seed, Math.min(G.lod ? 9 : 26, Math.round(4 + R * R * 1.5)), q => { const u = q / R; return h * (u < 0.62 ? lerp(1, 0.52, u / 0.62) : Math.max(0, lerp(0.52, 0, (u - 0.62) / 0.38))) * 0.92; });
+  }
+  L122.heap = heap;
+  /** The plain outside: a wall with its windows framed, a string course at each storey, a plinth. */
+  function skin(G, p, lod, M) {
+    const o = { col: M.wall, ic: M.inner, win: M.win, t1: M.t1 }; wall(G, p, o, lod); if (p.kind === K_RUBBLE) return; const t = o.t1 === undefined ? 0.34 : o.t1;
+    if (!lod && !p.holes && p.kind === K_WINDOW) for (const q of o.win || PAIR()) { G.box(q.s - q.w / 2 - 0.12, q.y0 - 0.16, t, q.s + q.w / 2 + 0.12, q.y0, t + 0.12, M.trim, 1 | 4 | 8 | 16 | 32); if (M.hood !== false) hood(G, q, 0.16, t, 0.06, M.trim); if (M.pane !== false) pane(G, q, t - 0.28, M, p); }
+    if (p.L === 0 && p.kind !== K_DOOR && p.kind !== K_ARCH && !(p.holes & 15)) G.box(-3, 0, t, 3, 0.7, t + 0.08, M.trim, 1 | 16);
+    if (!p.holes) G.box(-3, FL - 0.2, t, 3, FL, t + 0.1, M.trim, 1 | 16 | 32);
+  }
+  /** The plain inside wall between two rooms. */
+  function inside(G, p, lod, M) { if (lod > 1 && !(p.r.ruin > 0.15)) return; wall(G, p, { col: M.inner, ic: M.inner, t0: -0.14, t1: 0.14 }, lod); }
+  /** A window's joinery: whole, or what the blast and the fire left of it. */
+  function pane(G, o, t, M, p) {
+    const s = hsh(p.seed, (o.s * 8) | 0, 41, 1), a = o.s - o.w / 2, b = o.s + o.w / 2; if (M.panes === 0 || s > (M.panes === undefined ? 0.5 : M.panes)) return; const c = M.frame || COL.woodD;
+    G.box(a, o.y0, t, a + 0.08, o.y1, t + 0.07, c, 1 | 2 | 4); G.box(b - 0.08, o.y0, t, b, o.y1, t + 0.07, c, 1 | 2 | 8); G.box(a, o.y0, t, b, o.y0 + 0.08, t + 0.07, c, 1 | 2 | 16); G.box(o.s - 0.03, o.y0, t, o.s + 0.03, o.y1, t + 0.05, c, 1 | 2 | 4 | 8);
+    if (s < 0.3) G.box(a, lerp(o.y0, o.y1, 0.62), t, b, lerp(o.y0, o.y1, 0.62) + 0.05, t + 0.05, c, 1 | 2 | 16 | 32);
+  }
+  /** A slab of a storey: its top, its underside, and a broken lip where the next bay's is gone. */
+  function slab(G, r, u, v, L, X, y, Z, lod, M, S, gx, gz) {
+    const c = mulc(M.floor, 0.94 + hsh(u, v, L, r.seed) * 0.1), t = 0.26; let x0 = X, x1 = X + CELL, z0 = Z, z1 = Z + CELL;
+    G.quad([x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0], c); G.quad([x0, y - t, z0], [x1, y - t, z0], [x1, y - t, z1], [x0, y - t, z1], mulc(c, 0.9));
+    for (let e = 0; e < 4; e++) { const q = cellOf(r, u + ED[e][0], v + ED[e][1]); if (S.inb(q[0], q[1], L) && S.floorM[S.li(q[0], q[1], L)]) continue; const d = ED[e];
+      if (d[1]) { const z = d[1] > 0 ? z1 : z0; G.quad(d[1] > 0 ? [x0, y - t, z] : [x1, y - t, z], d[1] > 0 ? [x1, y - t, z] : [x0, y - t, z], d[1] > 0 ? [x1, y, z] : [x0, y, z], d[1] > 0 ? [x0, y, z] : [x1, y, z], c); }
+      else { const x = d[0] > 0 ? x1 : x0; G.quad(d[0] > 0 ? [x, y - t, z1] : [x, y - t, z0], d[0] > 0 ? [x, y - t, z0] : [x, y - t, z1], d[0] > 0 ? [x, y, z0] : [x, y, z1], d[0] > 0 ? [x, y, z1] : [x, y, z0], c); }
+      if (r.ruin > 0 && !lod && vol(r.D, u + ED[e][0], v + ED[e][1], L) && !S.wallM[S.li(gx, gz, L) * 4 + edgeOf(r, e)] && !S.feat[S.li(q[0], q[1], L - 1)]) for (let k = 0; k < 5; k++) { const s = hsh(u * 9 + k, v * 7 + e, L, r.seed), a = 0.5 + k * 1.25, g = 0.25 + s * 1.1; if (s < 0.25) continue; const P = d[1] ? [X + a, y - 0.13, d[1] > 0 ? z1 : z0] : [d[0] > 0 ? x1 : x0, y - 0.13, Z + a]; G.bar(P, [P[0] + d[0] * g, P[1] - g * (s - 0.2) * 0.5, P[2] + d[1] * g], 0.16, 0.18, M.joist || COL.woodD); }
+    }
+  }
+  function flatRoof(G, r, u, v, X, y, Z, lod, M, c) { const k = mulc(M.roof, 0.94 + hsh(u, v, 77, r.seed) * 0.1); G.quad([X, y + 0.3, Z + CELL], [X + CELL, y + 0.3, Z + CELL], [X + CELL, y + 0.3, Z], [X, y + 0.3, Z], k); if (!lod) G.quad([X, y, Z], [X + CELL, y, Z], [X + CELL, y, Z + CELL], [X, y, Z + CELL], mulc(M.inner, 0.9)); }
+  /** A flight (or a ladder), as the building layer has it: nine treads up the cell in the direction of the climb. */
+  function flight(G, f, r, x, y, z, M) {
+    const kind = f & 7, dir = ((f >> 3) & 3) - r.rot & 3, d = ED[dir], c = M.stair || COL.concD, W = root.Structures;
+    if (kind === W.F_LADDER) { const lx = x - d[0] * 2.4, lz = z - d[1] * 2.4, ax = d[1] ? 1 : 0, az = 1 - ax; for (const s of [-1, 1]) G.box(lx + ax * s * 0.3 - 0.04, y, lz + az * s * 0.3 - 0.04, lx + ax * s * 0.3 + 0.04, y + 3.4, lz + az * s * 0.3 + 0.04, COL.wood); for (let i = 0; i < 9; i++) G.box(lx - ax * 0.3 - az * 0.03, y + 0.3 + i * 0.34, lz - az * 0.3 - ax * 0.03, lx + ax * 0.3 + az * 0.03, y + 0.35 + i * 0.34, lz + az * 0.3 + ax * 0.03, COL.wood); return; }
+    const n = 12; for (let i = 0; i < n; i++) { const a = -3 + i * 0.5, h = (i + 1) * 0.25, w = 1.5; const p = (s, t) => d[0] ? [x + d[0] * s, z + t] : [x + t, z + d[1] * s]; const A = p(a, -w), B = p(a + 0.5, w), x0 = Math.min(A[0], B[0]), x1 = Math.max(A[0], B[0]), z0 = Math.min(A[1], B[1]), z1 = Math.max(A[1], B[1]); G.box(x0, y + Math.max(0, h - 0.45), z0, x1, y + h, z1, mulc(c, 0.92 + (i & 1) * 0.08)); }
+  }
+  /** What a burnt floor and a fallen roof left on the ground floor: plaster, brick and charred joists, low enough to walk. */
+  function debris(G, r, u, v, X, Z, M, c, S, gx, gz) {
+    if (S.feat[S.li(gx, gz, 0)]) return; const k = hsh(u, v, 51, r.seed); if (k > r.ruin * 0.9) return; const x = X + 1.2 + hsh(u, v, 52, r.seed) * 3.6, z = Z + 1.2 + hsh(u, v, 53, r.seed) * 3.6;
+    heap(G, x, 0.05, z, 1.2 + k * 1.6, 0.18 + hsh(u, v, 54, r.seed) * 0.28, mulc(M.rubble || mixc(M.wall, COL.dust, 0.5), 0.9), (u * 97 + v * 31 + r.seed) | 0);
+    if (hsh(u, v, 55, r.seed) < 0.5) { const t = hsh(u, v, 56, r.seed) * TAU; G.bar([x - Math.cos(t) * 1.6, 0.12, z - Math.sin(t) * 1.6], [x + Math.cos(t) * 1.6, 0.5 + hsh(u, v, 57, r.seed) * 0.8, z + Math.sin(t) * 1.6], 0.16, 0.2, COL.char); }
+  }
+  Object.assign(L122.geo, { wall, skin, inside, pane, strips, crest, heap, slab, flight, flatRoof, opsOf, PAIR, runOf });
+  // ==================================================================================================== THE GOTHIC KIT
+  /** Crockets climbing an edge from a to b: `n` knops of size s, leaning `out` of it. */
+  function crockets(G, a, b, n, s, col, out) { return G.plain(() => crockets1(G, a, b, n, s, col, out)); }
+  function crockets1(G, a, b, n, s, col, out) {
+    if (G.lit !== 1) col = mulc(col, G.lit);
+    const k = kit('crocket'); for (let i = 1; i <= n; i++) { const t = i / (n + 1), p = [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)], q = s * (1 - t * 0.35), ya = Math.atan2(out[0], out[2]);
+      if (k) { G.push(p[0], p[1], p[2], ya, q); G.piece(k, col); G.pop(); }
+      else { G.push(p[0], p[1], p[2], ya); G.tri([-q * 0.4, 0, 0], [q * 0.4, 0, 0], [0, q * 0.55, q], col); G.tri([q * 0.4, 0, 0], [0, q * 0.95, 0], [0, q * 0.55, q], col); G.tri([0, q * 0.95, 0], [-q * 0.4, 0, 0], [0, q * 0.55, q], col); G.pop(); } }
+    return G;
+  }
+  /** The cross-flower on a gable, a pinnacle or a spire: a stalk, two tiers of leaves, a bud. */
+  function finial(G, x, y, z, s, col, lod) { G.plain(() => finial1(G, x, y, z, s, col, lod)); }
+  function finial1(G, x, y, z, s, col, lod) {
+    if (G.lit !== 1) col = mulc(col, G.lit);
+    if (lod) { G.frustum(x, z, y, y + s * 1.5, s * 0.3, 0, 4, col, 0); return; } const k = kit('finial'); if (k) { G.push(x, y, z, 0, s); G.piece(k, col); G.pop(); return; }
+    G.frustum(x, z, y, y + s * 0.42, s * 0.12, s * 0.1, 3, col); G.frustum(x, z, y + s * 0.34, y + s * 0.52, s * 0.08, s * 0.42, 4, col, 0); G.frustum(x, z, y + s * 0.52, y + s * 1.55, s * 0.42, 0, 4, col, 0); G.frustum(x, z, y + s * 0.98, y + s * 1.12, s * 0.26, 0.02, 4, col, Math.PI / 4, 2);
+  }
+  /** A pinnacle: a square shaft with a gablet on each face, a crocketed spirelet, its finial. `h` from y to the tip. */
+  function fiale(G, x, y, z, w, h, col, lod) {
+    const a = h * 0.42, r = w / 2; if (lod) { G.box(x - r, y, z - r, x + r, y + a, z + r, col, 15); G.frustum(x, z, y + a, y + h, r * 1.3, 0, 4, col, Math.PI / 4); return; }
+    const k = kit('fiale'); if (k) { G.push(x, y, z, 0, w, h, w); G.piece(k, col); G.pop(); return; }
+    G.box(x - r, y, z - r, x + r, y + a, z + r, col, 15); const d = mulc(col, 0.55);
+    for (let i = 0; i < 4; i++) { G.push(x, y, z, i * Math.PI / 2); G.quad([-r * 0.45, h * 0.04, r + 0.01], [r * 0.45, h * 0.04, r + 0.01], [r * 0.45, a * 0.8, r + 0.01], [-r * 0.45, a * 0.8, r + 0.01], d); G.tri([-r * 1.15, a * 0.86, r * 1.12], [r * 1.15, a * 0.86, r * 1.12], [0, a * 1.32, r * 1.12], col); G.tri([r * 1.15, a * 0.86, r * 1.12], [r * 0.6, a * 1.1, 0], [0, a * 1.32, r * 1.12], col); G.tri([-r * 0.6, a * 1.1, 0], [-r * 1.15, a * 0.86, r * 1.12], [0, a * 1.32, r * 1.12], col); G.pop(); }
+    G.frustum(x, z, y + a, y + h * 0.96, r * 1.15, r * 0.1, 4, col, Math.PI / 4);
+    for (let i = 0; i < 4; i++) { const t = Math.PI / 4 + i * Math.PI / 2, c = Math.cos(t), s = Math.sin(t); crockets(G, [x + c * r * 1.15, y + a, z + s * r * 1.15], [x + c * r * 0.1, y + h * 0.96, z + s * r * 0.1], h > 8 ? 4 : 3, r * 0.45, col, [c, 0, s]); }
+    finial(G, x, y + h * 0.93, z, r * 0.9, col, 0);
+  }
+  /** A crocketed gable over an opening, in the frame's plane: feet at +-w/2, its point h over them, `d` thick. */
+  function wimperg(G, s, y, w, h, t, d, col, lod, solid) {
+    const a = [s - w / 2, y, t], b = [s + w / 2, y, t], c = [s, y + h, t], m = lod ? 0.5 : w * 0.055 + 0.12, back = mulc(col, solid ? 0.8 : 0.55), rim = mulc(col, G.lit);
+    G.tri(a, b, c, back); if (!lod) G.tri(b, a, c, back);
+    for (const q of [[a, 1], [b, -1]]) { const p = q[0], l = Math.hypot(w / 2, h), nx = -q[1] * h / l * m, ny = w / 2 / l * m; const A = [p[0], p[1], t + d], B = [c[0], c[1], t + d], A2 = [p[0] - nx, p[1] - ny, t + d], B2 = [c[0], c[1] - m * l / (w / 2), t + d];
+      if (q[1] > 0) { G.quad(A2, B2, B, A, rim); G.quad(A, B, [B[0], B[1], t - d * 0.3], [A[0], A[1], t - d * 0.3], col); } else { G.quad(B2, A2, A, B, rim); G.quad(B, A, [A[0], A[1], t - d * 0.3], [B[0], B[1], t - d * 0.3], col); }
+      if (!lod) crockets(G, A, B, Math.max(3, Math.round(l / 1.1)), Math.min(0.75, 0.25 + w * 0.05), col, [-q[1] * 0.9, 0, 0.35]); }
+    if (!lod && !solid) { const r = Math.min(w * 0.16, h * 0.17), cy = y + h * 0.34; circle(G, s, cy, r, 0.16 + w * 0.012, t + d * 0.7, rim, 12); for (const k of [-1, 1]) G.bar([s + k * r * 0.9, cy - r * 0.6, t + d * 0.6], [s + k * w * 0.36, y + 0.1, t + d * 0.6], 0.2, 0.2, rim, [0, 0, 1]); }
+    finial(G, s, y + h - 0.2, t + d * 0.4, Math.min(1.7, 0.7 + w * 0.12), col, lod);
+  }
+  /** A stone ring in the frame's plane. */
+  function circle(G, s, y, r, m, t, col, n) { for (let i = 0; i < n; i++) { const a = i / n * TAU, b = (i + 1) / n * TAU, p = (q, u) => [s + Math.cos(q) * u, y + Math.sin(q) * u, t]; G.quad(p(a, r - m), p(a, r + m), p(b, r + m), p(b, r - m), col); if (n > 9) { const i0 = p(a, r - m), i1 = p(b, r - m); G.quad(i1, [i1[0], i1[1], t - 0.25], [i0[0], i0[1], t - 0.25], i0, mulc(col, 0.7)); } } }
+  /** An arc of stone (a tracery rib): the pointed or round head of a light, w wide, springing at y. */
+  function headRib(G, s, y, w, m, t, col, n, k) { const h = w / 2, rise = w * 0.866 * (k || 1), R = (h * h + rise * rise) / (2 * h), t1 = Math.asin(clamp(rise / R, -1, 1)); for (const q of [-1, 1]) for (let i = 0; i < n; i++) { const a = i / n * t1, b = (i + 1) / n * t1, p = (u, v) => [s + q * (h - R + Math.cos(u) * (R + v)), y + Math.sin(u) * (R + v), t], P = [p(a, -m), p(a, m), p(b, m), p(b, -m)]; G.poly(q > 0 ? P : P.reverse(), col); } }
+  /** A TRACERIED WINDOW in the frame's plane: `lights` lights between mullions, each with its own pointed head, a rose over
+   *  them, the great head round all. The wall's face is at t, the tracery set back in the reveal. */
+  function tracery(G, o, lights, t, col, lod) { G.plain(() => tracery1(G, o, lights, t, col, lod)); }
+  function tracery1(G, o, lights, t, col, lod) {
+    col = mulc(col, G.lit === 1 ? 1.15 : G.lit);
+    const w = o.w, a = o.s - w / 2, rise = w * 0.866 * (o.k || 1), sp = o.y1 - rise, tr = t - 0.42, gl = t - 0.62, dk = COL.glass, n = lights;
+    G.quad([a, o.y0, gl], [a + w, o.y0, gl], [a + w, sp, gl], [a, sp, gl], dk);
+    const top = outline(o, lod ? 4 : 8).slice(2); for (let i = 0; i < top.length - 1; i++) G.tri([o.s, sp, gl], [top[i][0], top[i][1], gl], [top[i + 1][0], top[i + 1][1], gl], dk);
+    if (lod > 1) return; const lw = w / n, m = lod ? 0.16 : Math.max(0.13, w * 0.022), y1 = sp - lw * 0.15;
+    for (let i = 1; i < n; i++) { const s = a + i * lw, g = (n % 2 === 0 && i === n / 2) ? 1.5 : 1; G.box(s - m * g, o.y0, tr - 0.12, s + m * g, y1 + (g > 1 ? lw * 0.5 : 0), tr + 0.14, col, lod ? 1 : 13); }
+    if (lod) { circle(G, o.s, sp + rise * (n >= 4 ? 0.46 : 0.34), w * 0.19, m * 1.3, tr + 0.13, col, 6); return; }
+    for (let i = 0; i < n; i++) headRib(G, a + (i + 0.5) * lw, y1 - lw * 0.75, lw * 0.94, m * 0.8, tr + 0.1, col, 3);
+    if (n >= 4) for (const k of [-1, 1]) { headRib(G, o.s + k * w / 4, y1 - lw * 0.1, w / 2 * 0.96, m * 1.1, tr + 0.12, col, 4); circle(G, o.s + k * w / 4, y1 + w * 0.12, w * 0.085, m * 0.9, tr + 0.11, col, 8); }
+    const cr = w * (n >= 4 ? 0.19 : 0.2), cy = sp + rise * (n >= 4 ? 0.46 : 0.34); circle(G, o.s, cy, cr, m * 1.2, tr + 0.13, col, 12);
+    for (let i = 0; i < 4; i++) { const q = i * Math.PI / 2 + Math.PI / 4; circle(G, o.s + Math.cos(q) * cr * 0.5, cy + Math.sin(q) * cr * 0.5, cr * 0.4, m * 0.65, tr + 0.09, col, 6); }
+    for (let k = 1; k < Math.floor((y1 - o.y0) / 3.2); k++) G.box(a, o.y0 + k * 3.2, tr - 0.05, a + w, o.y0 + k * 3.2 + 0.07, tr + 0.05, COL.iron, 1);   // the saddle bars that held the glass
+  }
+  /** A pierced parapet from p to q (plan points) at height y, `h` high, facing left of the run. */
+  function parapet(G, p, q, y, h, col, lod) { G.plain(() => parapet1(G, p, q, y, h, col, lod)); }
+  function parapet1(G, p, q, y, h, col, lod) {
+    if (G.lit !== 1) col = mulc(col, G.lit);
+    const L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 0.1) return; const X = [(q[0] - p[0]) / L, 0, (q[1] - p[1]) / L], Z = [-X[2], 0, X[0]];
+    G.frame([p[0], y, p[1]], X, [0, 1, 0], [-Z[0], 0, -Z[2]].map(v => -v)); // z: out of the run's left
+    if (lod > 1) { G.quad([0, 0, 0], [L, 0, 0], [L, h, 0], [0, h, 0], mulc(col, 0.8)); }
+    else if (lod) { G.quad([0, 0, 0.1], [L, 0, 0.1], [L, h, 0.1], [0, h, 0.1], mulc(col, 0.8)); G.quad([L, 0, -0.1], [0, 0, -0.1], [0, h, -0.1], [L, h, -0.1], mulc(col, 0.8)); G.quad([0, h, 0.1], [L, h, 0.1], [L, h, -0.1], [0, h, -0.1], col); }
+    else { G.box(0, 0, -0.14, L, 0.2, 0.14, col, 1 | 2 | 16); G.box(0, h - 0.2, -0.16, L, h, 0.16, col, 63 & ~12); const n = Math.max(1, Math.round(L / 1.5)), d = L / n, y0 = h / 2, rx = d * 0.36, ry = h / 2 - 0.24, g = 0.11; for (let i = 0; i <= n; i++) G.box(i * d - 0.08, 0.2, -0.09, i * d + 0.08, h - 0.2, 0.09, col, 13); for (let i = 0; i < n; i++) { const c = (i + 0.5) * d, P = [[c + rx, y0], [c, y0 + ry], [c - rx, y0], [c, y0 - ry]]; for (let k = 0; k < 4; k++) { const a = P[k], b = P[(k + 1) & 3], q = v => [c + (v[0] - c) * (1 - g / rx), y0 + (v[1] - y0) * (1 - g / ry), 0]; G.sheet([[a[0], a[1], 0], [b[0], b[1], 0], q(b), q(a)], col); } } }
+    G.pop();
+  }
+  /** A flying buttress from the pier (z0, y0) to the vault wall (z1, y1), in the plane x: a raking coping and the arch under. */
+  function flyer(G, x, w, z0, y0, z1, y1, d, col, lod) {
+    const n = lod ? 2 : 6, q = []; for (let i = 0; i <= n; i++) { const t = i / n, z = lerp(z0, z1, t), y = lerp(y0, y1, t), sag = Math.sin(Math.min(1, t * 1.05) * Math.PI / 2); q.push([z, y, y - d - (1 - sag) * (y1 - y0) * 0.0 - Math.pow(1 - t, 2) * d * 2.4]); }
+    const s = Math.sign(z1 - z0); for (let i = 0; i < n; i++) { const a = q[i], b = q[i + 1], A = [[x - w / 2, a[1], a[0]], [x + w / 2, a[1], a[0]], [x + w / 2, b[1], b[0]], [x - w / 2, b[1], b[0]]]; G.poly(s < 0 ? A : A.slice().reverse(), mulc(col, 1.05));
+      const B = [[x - w / 2, a[2], a[0]], [x + w / 2, a[2], a[0]], [x + w / 2, b[2], b[0]], [x - w / 2, b[2], b[0]]]; G.poly(s < 0 ? B.reverse() : B, mulc(col, 0.8));
+      const F = [[x + w / 2, a[2], a[0]], [x + w / 2, b[2], b[0]], [x + w / 2, b[1], b[0]], [x + w / 2, a[1], a[0]]]; G.poly(s < 0 ? F : F.slice().reverse(), col); const H = F.map(p => [x - w / 2, p[1], p[2]]); G.poly(s < 0 ? H.reverse() : H, col); }
+    if (!lod) for (let i = 1; i < 5; i++) { const t = i / 5, c = [x, lerp(y0, y1, t), lerp(z0, z1, t)]; G.box(c[0] - 0.13, c[1], c[2] - 0.2, c[0] + 0.13, c[1] + 0.45, c[2] + 0.2, col, 31); }
+  }
+  /** Points of a regular polygon's corners from angle a0 to a1 (plan, about cx, cz). */
+  const arcPts = (cx, cz, r, a0, a1, n) => Array.from({ length: n + 1 }, (_, i) => { const t = lerp(a0, a1, i / n); return [cx + Math.cos(t) * r, cz + Math.sin(t) * r]; });
+  /** An upright wall between two plan points, facing right of the run a -> b: run it inside `on(G, a, b, y, f)` with x along,
+   *  y up, z out. */
+  function on(G, a, b, y, f) { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), X = [(b[0] - a[0]) / L, 0, (b[1] - a[1]) / L]; G.frame([(a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2], X, [0, 1, 0], [-X[2], 0, X[0]]); f(L); G.pop(); }
+  Object.assign(L122.geo, { crockets, finial, fiale, wimperg, circle, headRib, tracery, parapet, flyer, on, arcPts });
+  // ------------------------------------------------------------------------------------------- COLOGNE CATHEDRAL, drawn
+  // Metres in the plan's own frame: x 0 the west front .. 144 the apse, z 0 the north transept front .. 84 the south; the
+  // axis at z 42. Heights off the published figures: aisles 20, main eaves 45, ridge 61.1, transept gables 69.95, fleche
+  // 109, towers 157.4 (their storeys breaking at 20, 44.5, 70 and 100).
+  const DOM = { ax: 42, eave: 45, ridge: 61.1, aisle: 20, cx: 121, cr: 7.6 };
+  /** A buttress pier in the frame's plane: `w` wide, standing `d` out of the wall at t, setting back at each of `off` heights. */
+  function buttress(G, s, w, t, d, off, col, lod) {
+    let y = 0, q = d; for (let i = 0; i < off.length; i++) { const y1 = off[i], n = i === off.length - 1 ? 0 : 1, q1 = n ? q * 0.82 : q; G.box(s - w / 2, y, t - 0.2, s + w / 2, y1, t + q, col, 1 | 4 | 8);
+      if (!lod && y1 - y > 3) { G.quad([s - w * 0.28, y + 0.9, t + q + 0.012], [s + w * 0.28, y + 0.9, t + q + 0.012], [s + w * 0.28, y1 - 1.0, t + q + 0.012], [s - w * 0.28, y1 - 1.0, t + q + 0.012], mulc(col, 0.72)); G.box(s - 0.07, y + 0.9, t + q, s + 0.07, y1 - 1.0, t + q + 0.1, col, 1 | 4 | 8); }
+      if (n) { G.quad([s - w / 2 - 0.08, y1 - 0.05, t + q + 0.08], [s + w / 2 + 0.08, y1 - 0.05, t + q + 0.08], [s + w / 2, y1 + (q - q1) * 1.6, t + q1], [s - w / 2, y1 + (q - q1) * 1.6, t + q1], mulc(col, 1.1 * G.lit)); if (!lod) G.box(s - w / 2 - 0.08, y1 - 0.25, t, s + w / 2 + 0.08, y1 - 0.05, t + q + 0.08, col, 1 | 4 | 8 | 32); }
+      y = y1; q = q1; }
+    return q;
+  }
+  /** One bay of a high wall: its tracery window, jambs moulded, wall round it. */
+  function bay(G, w, y0, y1, o, lights, t, col, lod, back) {
+    if (lod > 1) { G.quad([-w / 2, y0, t], [w / 2, y0, t], [w / 2, y1, t], [-w / 2, y1, t], col); const r = o.w * 0.8; G.quad([-o.w / 2, o.y0, t + 0.05], [o.w / 2, o.y0, t + 0.05], [o.w / 2, o.y1 - r, t + 0.05], [-o.w / 2, o.y1 - r, t + 0.05], COL.glass); G.tri([-o.w / 2, o.y1 - r, t + 0.05], [o.w / 2, o.y1 - r, t + 0.05], [0, o.y1, t + 0.05], COL.glass); if (back) G.quad([w / 2, y0, t - 0.75], [-w / 2, y0, t - 0.75], [-w / 2, y1, t - 0.75], [w / 2, y1, t - 0.75], mulc(col, 0.7)); for (let i = 1; i < 3; i++) G.quad([-o.w / 2 + o.w * i / 3 - 0.13, o.y0, t + 0.08], [-o.w / 2 + o.w * i / 3 + 0.13, o.y0, t + 0.08], [-o.w / 2 + o.w * i / 3 + 0.13, o.y1 - r * 0.6, t + 0.08], [-o.w / 2 + o.w * i / 3 - 0.13, o.y1 - r * 0.6, t + 0.08], col); return; }
+    if (lod) { face(G, -w / 2, w / 2, y0, y1, [o], t, col, false, 4); reveal(G, o, t - 0.62, t, mulc(col, 0.78), 4); tracery(G, o, Math.min(4, lights), t, col, 1); if (back) face(G, -w / 2, w / 2, y0, y1, [o], t - 0.75, mulc(col, 0.85), true, 4); return; }
+    face(G, -w / 2, w / 2, y0, y1, [o], t, col, false, 8); reveal(G, o, t - 0.7, t, mulc(col, 0.78), 8); hood(G, o, 0.22, t, 0.16, mulc(col, 1.06), 8); tracery(G, o, lights, t, col, 0);
+    if (back) face(G, -w / 2, w / 2, y0, y1, [o], t - 0.75, mulc(col, 0.85), true, 8);
+  }
+  /** One face of a west tower, a storey of it: two bays between piers. x along -12..12, z out. */
+  function towerFace(G, st, col, lod, r, side) {
+    const T = [[0, 20, 0], [20, 44.5, 0.35], [44.5, 70, 0.9]][st], y0 = T[0], y1 = T[1], t = 0.35 - T[2];
+    for (const k of [-1, 1]) {
+      if (st === 0) { G.push(k * 3, 0, 0); bay(G, 6, 12, y1, { s: 0, w: 3.9, y0: 12.001, y1: 17.4, top: 'point' }, 4, t, col, lod, true); G.pop(); G.quad([k > 0 ? 6 : -12, 12, t], [k > 0 ? 12 : -6, 12, t], [k > 0 ? 12 : -6, y1, t], [k > 0 ? 6 : -12, y1, t], col); wimperg(G, k * 3, 15.6, 5.4, 7.4, t + 0.12, 0.3, col, lod); }
+      else { G.push(k * 3.35, 0, 0); bay(G, 6.7, y0, y1, { s: 0, w: st === 1 ? 4.7 : 4.1, y0: y0 + (st === 1 ? 2.2 : 3.4), y1: y1 - (st === 1 ? 3.4 : 4.2), top: 'point' }, 4, t, col, lod, true); G.pop(); const a = k > 0 ? 6.7 : T[2] - 12, b = k > 0 ? 12 - T[2] : -6.7; G.quad([a, y0, t], [b, y0, t], [b, y1, t], [a, y1, t], col); if (lod < 2) G.quad([b, y0, t - 0.75], [a, y0, t - 0.75], [a, y1, t - 0.75], [b, y1, t - 0.75], mulc(col, 0.85)); }
+      if (st > 0) wimperg(G, k * 3.35, y1 - (st === 1 ? 6.4 : 7), 6.0, st === 1 ? 8.6 : 9.2, t + 0.15, 0.35, col, lod);
+      // the corner pier: wide, stepped, its own pinnacles at the storey's head
+      const wp = 5.0 - st * 0.35, d = [2.0, 1.5, 1.0][st], q = 12 - T[2];
+      G.push(0, y0, 0); buttress(G, k * (q - wp / 2 + 0.6), wp, t - 0.1, d, st === 0 ? [7, 14, y1 - y0] : [(y1 - y0) * 0.45, y1 - y0], col, lod); G.pop();
+      if (!lod) for (const j of [-0.32, 0.32]) fialeWall(G, k * (q - wp / 2 + 0.6) + j * wp, y1 - 9.5, t + d * 0.72, wp * 0.3, 11, col);
+      fiale(G, k * (q - wp / 2 + 0.6), y1 - 1, t + d * 0.35, wp * 0.42, st === 2 ? 15 : 9.5, col, lod);
+    }
+    G.push(0, y0, 0); buttress(G, 0, 1.9, t - 0.1, [1.5, 1.2, 0.9][st], [(y1 - y0) * 0.5, y1 - y0], col, lod); G.pop(); fiale(G, 0, y1 - 1.5, t + 0.6, 1.05, 9, col, lod);
+    G.box(-12 + T[2], y1 - 0.5, t, 12 - T[2], y1, t + 0.45, mulc(col, 1.05), 1 | 16 | 32); parapet(G, [-12 + T[2], t + 0.3], [12 - T[2], t + 0.3], y1, 1.5, col, lod);
+  }
+  /** A slender blind pinnacle on a pier's face. */
+  function fialeWall(G, s, y, t, w, h, col) { G.box(s - w / 2, y, t - 0.1, s + w / 2, y + h * 0.55, t + w * 0.6, col, 1 | 4 | 8); G.tri([s - w * 0.7, y + h * 0.5, t + w * 0.66], [s + w * 0.7, y + h * 0.5, t + w * 0.66], [s, y + h * 0.72, t + w * 0.66], mulc(col, 1.05)); G.push(s, 0, t + w * 0.2); G.frustum(0, 0, y + h * 0.55, y + h, w * 0.6, 0, 4, col, Math.PI / 4); G.pop(); }
+  /** The octagon and the pierced spire of a west tower, about (x, z). */
+  function spire(G, x, z, tip, col, lod, r) {
+    const R0 = 9.6, y0 = 70, y1 = 100, c8 = Math.cos(Math.PI / 8), pt = (rad, i, y) => { const a = Math.PI / 8 + i * Math.PI / 4; return [x + Math.cos(a) * rad, y, z + Math.sin(a) * rad]; };
+    for (let i = 0; i < 8; i++) {
+      const a = pt(R0, i, 0), b = pt(R0, i + 1, 0);   // clockwise seen from above with z down: the outside is right of a -> b ... turned below
+      on(G, [b[0], b[2]], [a[0], a[2]], 0, L => { bay(G, L, y0, y1, { s: 0, w: 4.0, y0: y0 + 3, y1: y1 - 5, top: 'point' }, 2, 0, col, lod, true); wimperg(G, 0, y1 - 8, 5.6, 10.5, 0.15, 0.35, col, lod); if (!lod) G.box(-L / 2, y1 - 0.5, 0, L / 2, y1, 0.5, col, 1 | 16 | 32); parapet(G, [-L / 2, 0.3], [L / 2, 0.3], y1, 1.4, col, lod); });
+      const c = pt(R0 + 0.45, i, 0); G.push(c[0], 0, c[2], -Math.PI / 8 - i * Math.PI / 4 + Math.PI / 2); G.box(-0.6, y0, -0.6, 0.6, y1 - 3, 0.7, col, 15); G.pop(); fiale(G, c[0], y1 - 4, c[2], 1.1, 12, col, lod);
+    }
+    // the four corner towers that carry the square into the octagon
+    for (const k of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const X = x + k[0] * 9.2, Z = z + k[1] * 9.2; G.box(X - 1.5, y0 - 1, Z - 1.5, X + 1.5, y0 + 13, Z + 1.5, col, 15); if (!lod) for (let e = 0; e < 4; e++) { G.push(X, 0, Z, e * Math.PI / 2); G.quad([-0.8, y0 + 1.5, 1.52], [0.8, y0 + 1.5, 1.52], [0.8, y0 + 11, 1.52], [-0.8, y0 + 11, 1.52], mulc(col, 0.45)); G.box(-0.09, y0 + 1.5, 1.5, 0.09, y0 + 11, 1.66, col, 13); wimperg(G, 0, y0 + 10, 3.0, 5, 1.55, 0.2, col, 0); G.pop(); fiale(G, X + (e < 2 ? -1 : 1) * 1.5, y0 + 11.5, Z + (e % 3 ? 1 : -1) * 1.5, 0.7, 7, col, 0); } G.frustum(X, Z, y0 + 13, y0 + 27, 2.0, 0.12, 4, col, Math.PI / 4); if (!lod) for (let e = 0; e < 4; e++) { const t = Math.PI / 4 + e * Math.PI / 2; crockets(G, [X + Math.cos(t) * 2, y0 + 13, Z + Math.sin(t) * 2], [X, y0 + 27, Z], 7, 0.55, col, [Math.cos(t), 0, Math.sin(t)]); } finial(G, X, y0 + 26.3, Z, 1.2, col, lod); }
+    // the spire: eight crocketed ribs, rings, and tracery between them you can see the sky through
+    const sr = y => lerp(8.3, 0.75, (y - y1) / (tip - 8 - y1)), ys = tip - 8; if (lod > 1) { G.frustum(x, z, y1, ys, sr(y1), sr(ys), 8, mulc(col, 0.62), Math.PI / 8); finial(G, x, ys, z, 5.2, col, 1); return; }
+    const tiers = 9, yt = i => y1 + (ys - y1) * (1 - Math.pow(1 - i / tiers, 1.25));
+    for (let i = 0; i < 8; i++) { const A = pt(sr(y1), i, y1), B = pt(sr(ys), i, ys); G.bar(A, B, 0.62, 0.55, col, [Math.cos(Math.PI / 8 + i * Math.PI / 4), 0, Math.sin(Math.PI / 8 + i * Math.PI / 4)]); if (!lod) crockets(G, pt(sr(y1) + 0.25, i, y1), pt(sr(ys) + 0.2, i, ys), 24, 0.78, col, [Math.cos(Math.PI / 8 + i * Math.PI / 4), 0, Math.sin(Math.PI / 8 + i * Math.PI / 4)]); }
+    for (let k = 0; k < tiers; k++) { const ya = yt(k), yb = yt(k + 1); for (let i = 0; i < 8; i++) { const a = pt(sr(ya), i, ya), b = pt(sr(ya), i + 1, ya), c = pt(sr(yb), i + 1, yb), d = pt(sr(yb), i, yb), m = [(a[0] + b[0] + c[0] + d[0]) / 4, (ya + yb) / 2, (a[2] + b[2] + c[2] + d[2]) / 4];
+      G.bar(a, b, 0.32, 0.4, col); const w = Math.hypot(b[0] - a[0], b[2] - a[2]), X = [(b[0] - a[0]) / w, 0, (b[2] - a[2]) / w], up = [(d[0] + c[0] - a[0] - b[0]) / 2, yb - ya, (d[2] + c[2] - a[2] - b[2]) / 2], H = Math.hypot(up[0], up[1], up[2]), Y = up.map(v => v / H), Z = cross(X, Y);
+      G.frame(m, X, Y, Z); const w2 = lerp(sr(ya), sr(yb), 0.5) * 0.765, r0 = Math.min(w2, H) * 0.36, n = lod ? 6 : 8; for (let q = 0; q < n; q++) { const s = q / n * TAU, u = (q + 1) / n * TAU, g = 0.11 + w2 * 0.018; G.sheet([[Math.cos(s) * r0, Math.sin(s) * r0, 0], [Math.cos(s) * (r0 + g), Math.sin(s) * (r0 + g), 0], [Math.cos(u) * (r0 + g), Math.sin(u) * (r0 + g), 0], [Math.cos(u) * r0, Math.sin(u) * r0, 0]], col); }
+      const g2 = 0.08 + w2 * 0.012; for (const q of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const p0 = [q[0] * r0 * 0.74, q[1] * r0 * 0.74], p1 = [q[0] * w2 / 2 * (q[1] < 0 ? 1.06 : 0.94), q[1] * H / 2]; const l = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1, nx = -(p1[1] - p0[1]) / l * g2, ny = (p1[0] - p0[0]) / l * g2; G.sheet([[p0[0] - nx, p0[1] - ny, 0], [p0[0] + nx, p0[1] + ny, 0], [p1[0] + nx, p1[1] + ny, 0], [p1[0] - nx, p1[1] - ny, 0]], col); }
+      if (w2 > 2.4) { G.sheet([[-g2, -r0, 0], [g2, -r0, 0], [g2, r0, 0], [-g2, r0, 0]], col); G.sheet([[-r0, -g2, 0], [r0, -g2, 0], [r0, g2, 0], [-r0, g2, 0]], col); } G.pop(); } }
+    finial(G, x, ys - 0.4, z, 5.4, col, lod);
+  }
+  /** A portal: orders of archivolts stepping back into the wall, the tympanum, two leaves, saints in the jambs. */
+  function portal(G, s, w, h, t, d, col, lod, leaf, ks) {
+    ks = ks || 0.24; const n = lod ? 1 : 4, st = (w * ks) / n; for (let i = 0; i < n; i++) { const o = { s, w: w - i * 2 * st, y0: 0, y1: h - i * st * 1.3, top: 'point' }, o2 = { s, w: o.w - 2 * st, y0: 0, y1: o.y1 - st * 1.3, top: 'point' }, a = outline(o, 10), b = outline(o2, 10), t0 = t + d * (1 - i / n), t1 = t + d * (1 - (i + 1) / n), c = mulc(col, (0.98 - i * 0.06) * (G.lit === 1 ? 1 : 1.25));
+      for (let k = 1; k < a.length; k++) { const p = a[k], q = a[(k + 1) % a.length], u = b[k], v = b[(k + 1) % b.length]; if (k === a.length - 1) { continue; } G.quad([p[0], p[1], t0], [q[0], q[1], t0], [q[0], q[1], t1 + (t0 - t1) * 0.35], [p[0], p[1], t1 + (t0 - t1) * 0.35], mulc(c, 0.85)); G.quad([p[0], p[1], t1 + (t0 - t1) * 0.35], [q[0], q[1], t1 + (t0 - t1) * 0.35], [v[0], v[1], t1], [u[0], u[1], t1], c); } const L = a[a.length - 1], F = a[0], l2 = b[b.length - 1], f2 = b[0]; G.quad([L[0], L[1], t0], [F[0], F[1], t0], [F[0], F[1], t1], [L[0], L[1], t1], mulc(c, 0.85)); G.quad([L[0], L[1], t1], [F[0], F[1], t1], [f2[0], f2[1], t1], [l2[0], l2[1], t1], c); }
+    const wi = w - 2 * w * ks, hi = h - w * ks * 1.3, sp = hi - wi * 0.866, o = { s, w: wi, y0: 0, y1: hi, top: 'point' }, H = Math.min(sp, 4.6);
+    const top = outline(o, 8).slice(2); for (let i = 0; i < top.length - 1; i++) G.tri([s, H, t + 0.02], [top[i][0], Math.max(H, top[i][1]), t + 0.02], [top[i + 1][0], Math.max(H, top[i + 1][1]), t + 0.02], mulc(col, 0.8)); G.quad([s - wi / 2, H, t + 0.02], [s + wi / 2, H, t + 0.02], [s + wi / 2, Math.max(H, sp), t + 0.02], [s - wi / 2, Math.max(H, sp), t + 0.02], mulc(col, 0.8));
+    if (!lod) { for (let k = 1; k < 3; k++) { const y = lerp(H, hi, k / 3.1); G.box(s - wi * 0.42 * (1 - k * 0.22), y, t, s + wi * 0.42 * (1 - k * 0.22), y + 0.16, t + 0.22, col, 63); } if (leaf !== false) G.box(s - 0.35, 0, t - 0.1, s + 0.35, H, t + 0.45, col, 13); G.box(s - wi / 2, H - 0.35, t - 0.1, s + wi / 2, H, t + 0.3, mulc(col, 1.05), 1 | 16 | 32);
+      const sk = kit('saint'); for (const q of [-1, 1]) for (let i = 0; i < 4; i++) { const z = t + d * (0.14 + i * 0.22), x = s + q * (wi / 2 + w * ks * (0.12 + i * 0.22)); G.box(x - 0.3, 1.6, z - 0.3, x + 0.3, 2.3, z + 0.3, col, 63); if (sk) { G.push(x, 2.3, z, -q * 0.6, 1.15); G.piece(sk, mulc(col, 1.1)); G.pop(); } else { G.frustum(x, z, 2.3, 3.9, 0.3, 0.2, 6, mulc(col, 1.05)); G.frustum(x, z, 3.9, 4.3, 0.16, 0.1, 6, mulc(col, 1.05), 0, 1); } G.frustum(x, z, 4.7, 5.9, 0.36, 0.02, 4, col, Math.PI / 4, 2); } }
+  }
+  /** What the bombs left of a run of roof: `f(u, k)` says whether the panel at bay u, course k still lies there. */
+  function gable2(G, a, b, half, y0, y1, bays, courses, col, r, lod, axis, key, a2, b2) {
+    // a, b along the ridge; axis 'x' or 'z'; half the span; the panels of both slopes, the iron trusses under the gaps
+    const P = (s, q, k) => { const w = half * (1 - k / courses) * q, y = lerp(y0, y1, k / courses); return axis === 'x' ? [s, y, G._c + w] : [G._c + w, y, s]; };
+    const L = (b - a) / bays; for (let i = 0; i < bays; i++) for (const q of [-1, 1]) for (let k = 0; k < courses; k++) {
+      const gone = r.ruin > 0 && hsh(i + key, k * 2 + (q > 0 ? 1 : 0), key, r.seed) < r.ruin * 0.62 && !lod, s0 = a + i * L, s1 = s0 + L;
+      if (gone) continue; const p = [P(s0, q, k), P(s1, q, k), P(s1, q, k + 1), P(s0, q, k + 1)], c = mulc(col, 0.96 + hsh(i, k, q + key, 5) * 0.08), out = (axis === 'x') === (q > 0); G.poly(out ? p : p.slice().reverse(), c); if (!lod) G.poly(out ? p.slice().reverse() : p, mulc(c, 0.4)); }
+    if (!lod) { for (let i = 0; i <= bays; i++) { const s = a + i * L; for (const q of [-1, 1]) { G.push(0, -0.75, 0); G.bar(P(s, q * 0.96, 0), P(s, q * 0.96, courses), 0.22, 0.3, COL.iron); G.bar(P(s, q * 0.9, courses * 0.33), P(s, -q * 0.2, courses * 0.33), 0.12, 0.14, COL.iron); G.pop(); } } G.push(0, -0.5, 0); for (let k = 1; k < courses; k++) for (const q of [-1, 1]) G.bar(P(a, q * 0.96, k), P(b, q * 0.96, k), 0.14, 0.16, COL.iron); G.pop(); }
+    const rp = [P(a, 1, courses), P(b, 1, courses)]; G.bar([rp[0][0], y1 + 0.1, rp[0][2]], [rp[1][0], y1 + 0.1, rp[1][2]], 0.5, 0.5, mulc(col, 0.8));
+  }
+  /** A high wall of the main vessel (nave, choir, transept): bays of clerestory window and triforium, gablets, pinnacles. */
+  function highWall(G, a, b, bays, col, lod, r) {
+    on(G, a, b, 0, L => { const w = L / bays; for (let i = 0; i < bays; i++) { G.push(-L / 2 + (i + 0.5) * w, 0, 0); bay(G, w, 20.5, DOM.eave, { s: 0, w: w * 0.7, y0: 26.8, y1: 43.4, top: 'point' }, 4, 0, col, lod, true);
+        if (!lod) { for (let k = 0; k < 4; k++) { const s = (k - 1.5) * w * 0.175; G.quad([s - w * 0.07, 21.8, 0.02], [s + w * 0.07, 21.8, 0.02], [s + w * 0.07, 25.2, 0.02], [s - w * 0.07, 25.2, 0.02], COL.glass); headRib(G, s, 25.2, w * 0.15, 0.08, 0.06, col, 3); } G.box(-w / 2, 26, 0, w / 2, 26.3, 0.2, col, 1 | 16 | 32); }
+        wimperg(G, 0, 41.2, w * 0.84, 8.2, 0.15, 0.3, col, lod); G.pop(); if (i < bays) { fiale(G, -L / 2 + i * w, DOM.eave - 1, 0.35, 0.8, 7.5, col, lod); } }
+      G.box(-L / 2, DOM.eave - 0.55, 0, L / 2, DOM.eave, 0.5, mulc(col, 1.05), 1 | 16 | 32); parapet(G, [-L / 2, 0.35], [L / 2, 0.35], DOM.eave, 1.35, col, lod); });
+  }
+  /** The pier towers and the two tiers of flying buttresses at x along a wall run north-south (dz the way to the vessel). */
+  function flyers(G, x, zo, zi, zc, col, lod, w) {
+    // zo the outer pier (on the aisle wall), zi the pier between the aisles, zc the vessel's wall
+    const s = Math.sign(zc - zo), q = w || 1.3; const pier = (z, y0, y1, d, tip) => { G.box(x - q / 2, y0, z - d / 2, x + q / 2, y1, z + d / 2, col, 15); if (!lod) { for (const k of [-1, 1]) G.quad(k > 0 ? [x + q / 2 + 0.01, y0 + 1, z + d * 0.28] : [x - q / 2 - 0.01, y0 + 1, z - d * 0.28], k > 0 ? [x + q / 2 + 0.01, y0 + 1, z - d * 0.28] : [x - q / 2 - 0.01, y0 + 1, z + d * 0.28], k > 0 ? [x + q / 2 + 0.01, y1 - 2, z - d * 0.28] : [x - q / 2 - 0.01, y1 - 2, z + d * 0.28], k > 0 ? [x + q / 2 + 0.01, y1 - 2, z + d * 0.28] : [x - q / 2 - 0.01, y1 - 2, z - d * 0.28], mulc(col, 0.62)); fiale(G, x, y1 - 1.2, z - d * 0.28, q * 0.66, 6, col, 0); fiale(G, x, y1 - 1.2, z + d * 0.28, q * 0.66, 6, col, 0); } fiale(G, x, y1 - 0.4, z, q * 1.0, tip, col, lod); };
+    pier(zo, 17, 32.5, 2.6, 11); pier(zi, 20, 37, 2.6, 13);
+    flyer(G, x, 0.75, zo + s * 1.2, 26.2, zi - s * 1.2, 29.6, 1.0, col, lod); flyer(G, x, 0.75, zi + s * 1.2, 27.4, zc, 31.6, 1.05, col, lod); flyer(G, x, 0.75, zi + s * 1.2, 34.6, zc, 39.8, 1.05, col, lod); if (!lod) flyer(G, x, 0.7, zo + s * 1.2, 30.6, zi - s * 1.2, 33.8, 0.8, col, 0);
+  }
+  /** A low aisle roof between a wall head and the vessel. */
+  const leanTo = (G, x0, x1, z0, z1, y0, y1, c) => { const p = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z1], [x0, y1, z1]]; G.poly(z1 < z0 ? p : p.reverse(), c); };
+
+  const DOM_LIT = 1.6;
+  function domParts(r, M) { return domParts1(r, M).map(p => [p[0], (G, lod) => { G.lit = p[0] === 'within' ? 1.15 : DOM_LIT; p[1](G, lod); G.lit = 1; }]); }
+  function domParts1(r, M) {
+    const c = COL.trachyte, cd = mulc(c, 0.92), A = DOM, rf = COL.lead;
+    const west = (G, lod) => {
+      for (const Z of [24, 60]) { const north = Z < 42, tip = north ? 157.38 : 157.31;
+        for (let st = 0; st < 3; st++) {
+          on(G, [0, Z - 12], [0, Z + 12], 0, () => towerFace(G, st, c, lod, r, 'w'));
+          if (st || north) on(G, [24, Z - 12], [0, Z - 12], 0, () => towerFace(G, st, c, lod, r, 'n'));       // north
+          if (st || !north) on(G, [0, Z + 12], [24, Z + 12], 0, () => towerFace(G, st, c, lod, r, 's'));       // south
+          if (st) on(G, [24, Z + 12], [24, Z - 12], 0, () => towerFace(G, st, c, lod, r, 'e'));
+        }
+        G.quad([0, 70, Z + 12], [24, 70, Z + 12], [24, 70, Z - 12], [0, 70, Z - 12], cd); spire(G, 12, Z, tip, c, lod, r); }
+      // the middle of the front: the great portal, the west window, the gable between the towers
+      on(G, [0, 36], [0, 48], 0, () => { bay(G, 12, 20, 53, { s: 0, w: 8.6, y0: 23, y1: 48, top: 'point' }, 6, 0.25, c, lod, true); wimperg(G, 0, 51, 11.4, 17.5, 0.35, 0.5, c, lod, true); G.box(-6, 19.4, 0.2, 6, 20, 0.8, c, 1 | 16 | 32); parapet(G, [-6, 0.6], [6, 0.6], 20, 1.4, c, lod);
+        portal(G, 0, 11, 15.5, 0.36, 2.1, c, lod, true, 0.11); wimperg(G, 0, 12.4, 11.6, 15.2, 2.2, 0.4, c, lod); for (const k of [-1, 1]) { fiale(G, k * 5.9, 9, 2.0, 1.2, 14.5, c, lod); G.box(k * 5.9 - 0.7, 0, 0.3, k * 5.9 + 0.7, 9.4, 2.7, c, 13); } });
+      for (const q of [[33, 1], [51, -1]]) on(G, [0, q[0] - 3], [0, q[0] + 3], 0, () => { portal(G, 0, 5.2, 10.4, 0.36, 1.7, c, lod, false); wimperg(G, 0, 8.6, 5.8, 9.2, 1.75, 0.3, c, lod); });
+      // the brick plug in the north tower's pier, where a bomb of 3 November 1943 bit it (27,500 bricks)
+      on(G, [0, 12], [0, 16.6], 0, () => { for (let i = 0; i < (lod ? 1 : 6); i++) { const w = lod ? 2.5 : [2.0, 2.35, 2.3, 2.4, 2.1, 1.5][i], h = lod ? 9 : 1.6; G.box(-w, 5.5 + i * 1.6, 1.4, w * 0.92, 5.5 + i * 1.6 + h, 2.42, COL.brickP, 1 | 4 | 8 | 16 | 32); } });
+      // the roof between the towers
+      G.quad([0, 53, 48], [24, 53, 48], [24, 61, 42], [0, 61, 42], rf); G.quad([24, 53, 36], [0, 53, 36], [0, 61, 42], [24, 61, 42], rf);
+    };
+    const nave = (G, lod) => {
+      for (const q of [-1, 1]) { const zc = 42 + q * 7.4, zo = 42 + q * 24.6, zi = 42 + q * 15.8; highWall(G, q > 0 ? [24, zc] : [60, zc], q > 0 ? [60, zc] : [24, zc], 6, c, lod, r); for (let i = 1; i < 6; i++) flyers(G, 24 + i * 6, zo, zi, zc, c, lod); leanTo(G, 24, 60, 42 + q * 24, zi, 20.3, 22.4, rf); leanTo(G, 24, 60, zi, zc, 20.6, 22.8, rf); G.box(24, 20, zi - 0.4, 60, 22, zi + 0.4, cd, 3 | 16); }
+      G._c = 42; gable2(G, 24, 74, 7.7, 45.4, A.ridge, 8, 5, rf, r, lod, 'x', 3);
+    };
+    const choir = (G, lod) => {
+      for (const q of [-1, 1]) { const zc = 42 + q * 7.4, zo = 42 + q * 24.6, zi = 42 + q * 15.8; highWall(G, q > 0 ? [102, zc] : [120.6, zc], q > 0 ? [120.6, zc] : [102, zc], 3, c, lod, r); for (let i = 1; i < 4; i++) flyers(G, 102 + i * 6.1, zo, zi, zc, c, lod); leanTo(G, 102, 121, 42 + q * 24, zi, 20.3, 22.4, rf); leanTo(G, 102, 121, zi, zc, 20.6, 22.8, rf); G.box(102, 20, zi - 0.4, 121, 22, zi + 0.4, cd, 3 | 16); }
+      G._c = 42; gable2(G, 88, 121, 7.7, 45.4, A.ridge, 5, 5, rf, r, lod, 'x', 9);
+      // the apse: seven sides, its roof a half cone, the flyers standing round it like spokes
+      const X = A.cx, n = 7, pts = arcPts(X, 42, A.cr, -Math.PI / 2, Math.PI / 2, n);
+      for (let i = 0; i < n; i++) { const a = pts[i + 1], b = pts[i]; on(G, a, b, 0, L => { bay(G, L, 20.5, 45, { s: 0, w: L * 0.7, y0: 26.8, y1: 43.4, top: 'point' }, 2, 0, c, lod, true); wimperg(G, 0, 41.2, L * 0.86, 7.4, 0.15, 0.3, c, lod); G.box(-L / 2, 44.4, 0, L / 2, 45, 0.5, c, 1 | 16 | 32); parapet(G, [-L / 2, 0.35], [L / 2, 0.35], 45, 1.35, c, lod); }); G.tri([b[0] + (b[0] - X) * 0.03, 45.4, b[1] + (b[1] - 42) * 0.03], [X, A.ridge, 42], [a[0] + (a[0] - X) * 0.03, 45.4, a[1] + (a[1] - 42) * 0.03].map(v => v), mulc(rf, 0.92 + (i & 1) * 0.1)); }
+      finial(G, X, A.ridge - 0.3, 42, 3.2, COL.lead, lod);
+      for (let i = 1; i < n; i++) { const t = -Math.PI / 2 + i / n * Math.PI; G.push(X, 0, 42, -t + Math.PI / 2); /* local +z looks outward along t */ flyersR(G, 23.6, 15.8, A.cr, c, lod); G.pop(); fiale(G, pts[i][0], 44, pts[i][1], 0.8, 7, c, lod); }
+      for (const q of [-1, 1]) { const Z = 42 + q * 24; on(G, q > 0 ? [119.9, Z] : [123.4, Z], q > 0 ? [123.4, Z] : [119.9, Z], 0, L => { G.quad([-L / 2, 0, 0.3], [L / 2, 0, 0.3], [L / 2, 20, 0.3], [-L / 2, 20, 0.3], c); G.quad([L / 2, 0, -0.4], [-L / 2, 0, -0.4], [-L / 2, 20, -0.4], [L / 2, 20, -0.4], cd); }); }
+      // the crown of chapels
+      const m = 7; for (let i = 0; i < m; i++) { const t = -Math.PI / 2 + (i + 0.5) / m * Math.PI, px = X + Math.cos(t) * 17.4, pz = 42 + Math.sin(t) * 17.4; const q = arcPts(px, pz, 5.6, t - 1.75, t + 1.75, 5);
+        for (let k = 0; k < 5; k++) { const a = q[k + 1], b = q[k]; on(G, a, b, 0, L => { if (lod) { G.quad([-L / 2, 0, 0], [L / 2, 0, 0], [L / 2, 20, 0], [-L / 2, 20, 0], c); G.quad([-L * 0.3, 4.4, 0.05], [L * 0.3, 4.4, 0.05], [L * 0.3, 17, 0.05], [-L * 0.3, 17, 0.05], COL.glass); } else { bay(G, L, 0, 20, { s: 0, w: L * 0.62, y0: 4.2, y1: 17.6, top: 'point' }, 2, 0, c, 0, true); G.box(-L / 2, 0, 0, L / 2, 1.3, 0.25, c, 1 | 16); G.box(-L / 2, 19.5, 0, L / 2, 20, 0.4, c, 1 | 16 | 32); } parapet(G, [-L / 2, 0.25], [L / 2, 0.25], 20, 1.3, c, lod); });
+          if (k && !lod) { const p = q[k]; G.push(p[0], 0, p[1], -Math.atan2(p[1] - pz, p[0] - px) + Math.PI / 2); buttress(G, 0, 0.9, 0, 1.3, [6.5, 13, 19], c, 0); G.pop(); fiale(G, p[0] + (p[0] - px) * 0.1, 18.4, p[1] + (p[1] - pz) * 0.1, 0.7, 6, c, 0); }
+          G.tri([b[0], 20.4, b[1]], [px, 27, pz], [a[0], 20.4, a[1]], mulc(rf, 0.9 + (k & 1) * 0.12)); } G.poly([[q[0][0], 20.4, q[0][1]], [X + Math.cos(t) * 8, 22.8, 42 + Math.sin(t) * 8], [q[5][0], 20.4, q[5][1]]].reverse(), rf); }
+    };
+    const transept = (G, lod) => {
+      for (const q of [-1, 1]) for (const X of [73.6, 88.4]) { const west = X < 81, z0 = q < 0 ? 0.5 : 49.4, z1 = q < 0 ? 34.6 : 83.5; highWall(G, west ? [X, z0] : [X, z1], west ? [X, z1] : [X, z0], 5, c, lod, r); const xo = west ? 60 : 102, zs = q < 0 ? [6, 12] : [72, 78];
+        for (const z of zs) { G.push(0, 0, 0, west ? -Math.PI / 2 : Math.PI / 2); /* x -> z */ flyersT(G, X, xo, z, west, c, lod); G.pop(); } leanTo2(G, west ? xo : X, west ? X : xo, q < 0 ? 0.5 : 66, q < 0 ? 18 : 83.5, west ? 20.3 : 22.8, west ? 22.8 : 20.3, rf); }
+      G._c = 81; gable2(G, 0.8, 42, 7.7, 45.4, A.ridge, 7, 5, rf, r, lod, 'z', 21); gable2(G, 42, 83.2, 7.7, 45.4, A.ridge, 7, 5, rf, r, lod, 'z', 33);
+      for (const q of [[[102, 0], [60, 0]], [[60, 84], [102, 84]]]) on(G, q[0], q[1], 0, () => {
+        const t = 0.35; bay(G, 15, 20, 47, { s: 0, w: 10.4, y0: 22.5, y1: 43.5, top: 'point' }, 6, t, c, lod, true); wimperg(G, 0, 46, 15.6, 23.9, t + 0.1, 0.5, c, lod, true); if (!lod) { circle(G, 0, 54.5, 2.5, 0.3, t + 0.4, c, 18); circle(G, 0, 54.5, 1.2, 0.2, t + 0.38, c, 12); for (let k = -3; k <= 3; k++) G.box(k * 1.6 - 0.12, 46.4, t + 0.1, k * 1.6 + 0.12, 51 - Math.abs(k) * 1.1, t + 0.4, c, 13); }
+        portal(G, 0, 9.4, 14.4, t, 1.9, c, lod); wimperg(G, 0, 11.6, 10.4, 14.6, 2.0, 0.4, c, lod);
+        for (const k of [-1, 1]) { portal(G, k * 12, 6.2, 11, t, 1.6, c, lod); wimperg(G, k * 12, 9.2, 7, 9.8, 1.7, 0.3, c, lod);
+          for (const s of [[7.4, 2.2, 55], [16.4, 1.7, 33], [20.2, 2.0, 33]]) { G.push(k * s[0], 0, 0); buttress(G, 0, s[1], t - 0.1, 2.0, s[2] > 50 ? [12, 24, 36, 46] : [9, 20, 27], c, lod); fiale(G, 0, s[2] > 50 ? 44.5 : 25.5, 0.9, s[1] * 0.8, s[2] > 50 ? 20 : 13, c, lod); G.pop(); }
+          G.push(k * 12, 0, 0); bay(G, 7.4, 20, 27.2, { s: 0, w: 4, y0: 20.8, y1: 26.4, top: 'point' }, 3, t, c, lod, true); G.pop(); G.box(k * 14.4 - 6.9, 26.8, t - 0.4, k * 14.4 + 6.9, 27.2, t + 0.5, c, 49); parapet(G, k > 0 ? [7.5, t + 0.3] : [-21, t + 0.3], k > 0 ? [21, t + 0.3] : [-7.5, t + 0.3], 27.2, 1.4, c, lod); }
+        if (!lod) G.box(-21, 19.5, t, 21, 20, t + 0.5, c, 1 | 16 | 32); });
+      // the fleche over the crossing
+      const F = (y0, y1, a, b, col) => G.frustum(81, 42, y0, y1, a, b, 8, col, Math.PI / 8); F(57, 66, 4.7, 4.5, mulc(COL.lead, 0.9)); for (let i = 0; i < 8; i++) { const t = Math.PI / 8 + i * Math.PI / 4, X = 81 + Math.cos(t) * 4.1, Z = 42 + Math.sin(t) * 4.1; G.bar([X, 66, Z], [81 + Math.cos(t) * 3.6, 79, 42 + Math.sin(t) * 3.6], 0.55, 0.55, COL.lead); if (!lod) { fiale(G, 81 + Math.cos(t) * 4.6, 64, 42 + Math.sin(t) * 4.6, 0.5, 8, COL.lead, 0); fiale(G, 81 + Math.cos(t) * 3.9, 77.5, 42 + Math.sin(t) * 3.9, 0.45, 6.5, COL.lead, 0); const u = t + Math.PI / 4; G.push(81, 0, 42, -(t + u) / 2 + Math.PI / 2); wimperg(G, 0, 77.5, 2.9, 5, 3.45, 0.2, COL.lead, 0); G.pop(); } }
+      F(66, 66.3, 4.7, 4.7, COL.lead); F(78.6, 79.4, 4.0, 3.9, COL.lead); F(79.4, 104.5, 3.4, 0.22, COL.lead); if (!lod) for (let i = 0; i < 8; i++) { const t = Math.PI / 8 + i * Math.PI / 4; crockets(G, [81 + Math.cos(t) * 3.4, 79.4, 42 + Math.sin(t) * 3.4], [81, 104.5, 42], 15, 0.5, COL.lead, [Math.cos(t), 0, Math.sin(t)]); } finial(G, 81, 103.6, 42, 3.4, COL.lead, lod);
+    };
+    /** …flyers in a frame whose +z looks outward (the apse's spokes). */
+    function flyersR(G, zo, zi, zc, col, lod) { flyers(G, 0, zo, zi, zc, col, lod, 1.1); }
+    /** …and the transept's, across x: one pier on the arm's outer wall, two tiers to the vessel. */
+    function flyersT(G, xc, xo, z, west, col, lod) { // local frame: x' = +-z, z' = -+x
+      const q = west ? 1 : -1, X = q * z, zo = -q * (xo + (west ? 0.6 : -0.6)), zc = -q * xc, s = Math.sign(zc - zo); G.box(X - 0.65, 17, Math.min(zo, zo + s * 2.4), X + 0.65, 33, Math.max(zo, zo + s * 2.4), col, 15); fiale(G, X, 32.6, zo + s * 1.2, 1.3, 11, col, lod); if (!lod) { fiale(G, X, 31.4, zo + s * 0.4, 0.8, 6, col, 0); fiale(G, X, 31.4, zo + s * 2.0, 0.8, 6, col, 0); } flyer(G, X, 0.75, zo + s * 2.2, 26.6, zc, 31.8, 1.1, col, lod); flyer(G, X, 0.75, zo + s * 2.2, 31.8, zc, 39.8, 1.1, col, lod); }
+    function leanTo2(G, x0, x1, z0, z1, y0, y1, k) { G.quad([x0, y0, z1], [x1, y1, z1], [x1, y1, z0], [x0, y0, z0], k); }
+    /** Inside: the piers of five aisles, the arcades, the vaults (some bays down), seen from the floor. */
+    const within = (G, lod) => {
+      if (lod) return; const s = mulc(COL.sand, 0.9), v = mulc(COL.lime, 0.82), pier = (x, z, R, h) => { G.frustum(x, z, 0, 0.7, R * 1.35, R * 1.2, 8, s); G.frustum(x, z, 0.7, h - 1, R, R, 8, s); G.frustum(x, z, h - 1, h, R, R * 1.45, 8, s); for (let i = 0; i < 4; i++) { const t = i * Math.PI / 2; G.frustum(x + Math.cos(t) * R, z + Math.sin(t) * R, 0.7, h - 0.8, R * 0.3, R * 0.3, 5, mulc(s, 1.06)); } };
+      const arch = (x0, x1, z, y0, y1, w, axis) => { const n = 6, m = (x0 + x1) / 2, h = (x1 - x0) / 2; for (const q of [-1, 1]) for (let i = 0; i < n; i++) { const f = u => [m + q * h * (1 - Math.pow(u, 1.7)), lerp(y0, y1, Math.sin(u * Math.PI / 2))], a = f(i / n), b = f((i + 1) / n); for (const k of [-1, 1]) { const p = axis ? [[z + k * w, a[1], a[0]], [z + k * w, a[1] + 1, a[0]], [z + k * w, b[1] + 1, b[0]], [z + k * w, b[1], b[0]]] : [[a[0], a[1], z + k * w], [a[0], a[1] + 1, z + k * w], [b[0], b[1] + 1, z + k * w], [b[0], b[1], z + k * w]]; G.poly((q * k > 0) !== !!axis ? p.reverse() : p, s); } const p = axis ? [[z - w, a[1], a[0]], [z + w, a[1], a[0]], [z + w, b[1], b[0]], [z - w, b[1], b[0]]] : [[a[0], a[1], z + w], [a[0], a[1], z - w], [b[0], b[1], z - w], [b[0], b[1], z + w]]; G.poly(q > 0 ? p.reverse() : p, mulc(s, 0.85)); } };
+      for (const R of [[24, 60, 6], [102, 120, 3]]) for (let i = 0; i <= R[2]; i++) { const x = R[0] + i * (R[1] - R[0]) / R[2]; for (const q of [-1, 1]) { pier(x, 42 + q * 7, 1.05, 14); pier(x, 42 + q * 15.8, 0.8, 11.5); if (i < R[2]) { const x1 = x + (R[1] - R[0]) / R[2]; arch(x, x1, 42 + q * 7, 14, 19.4, 0.6); arch(x, x1, 42 + q * 15.8, 11.5, 16.4, 0.45);
+            // the vault of the vessel, bay by bay
+            const down = r.ruin > 0 && hsh(i, R[0], 71, r.seed) < r.ruin * 0.8; if (q > 0 && !down) for (let k = 0; k < 8; k++) { const f = u => { const w = -1 + 2 * u; return [42 + w * 6.9, 29 + 14.3 * Math.pow(1 - Math.pow(Math.abs(w), 2.1), 0.62)]; }, a = f(k / 8), b = f((k + 1) / 8); G.quad([x, a[1], a[0]], [x1, a[1], a[0]], [x1, b[1], b[0]], [x, b[1], b[0]], v); if (!(k & 1)) G.bar([x, a[1] - 0.1, a[0]], [x, f((k + 2) / 8)[1] - 0.1, f((k + 2) / 8)[0]], 0.4, 0.4, s); }
+            else if (q > 0) heap(G, (x + x1) / 2, 0, 42, 4.6, 1.15, mulc(s, 0.85), i * 31 + 7);
+            { const zA = 42 + Math.min(q * 15.8, q * 24), zB = 42 + Math.max(q * 15.8, q * 24); G.quad([x, 16.6, zA], [x1, 16.6, zA], [x1, 16.6, zB], [x, 16.6, zB], v); } G.quad(q > 0 ? [x, 19.3, 42 + q * 7] : [x1, 19.3, 42 + q * 7], q > 0 ? [x1, 19.3, 42 + q * 7] : [x, 19.3, 42 + q * 7], q > 0 ? [x1, 17.2, 42 + q * 15.8] : [x, 17.2, 42 + q * 15.8], q > 0 ? [x, 17.2, 42 + q * 15.8] : [x1, 17.2, 42 + q * 15.8], v); } } }
+      for (const X of [74, 88]) for (const q of [-1, 1]) for (let i = 1; i < 4; i++) pier(X, 42 + q * (7 + i * 8.3), 1.05, 14);
+      for (let i = 0; i < 7; i++) { const t = -Math.PI / 2 + (i + 0.5) / 7 * Math.PI; pier(121 + Math.cos(t) * 7.2, 42 + Math.sin(t) * 7.2, 0.75, 14); }
+      for (let i = 0; i < 7; i++) { const t = -Math.PI / 2 + (i + 0.5) / 7 * Math.PI, a = [121 + Math.cos(t - 0.225) * 21.2, 42 + Math.sin(t - 0.225) * 21.2], b = [121 + Math.cos(t + 0.225) * 21.2, 42 + Math.sin(t + 0.225) * 21.2]; on(G, a, b, 0, L => { face(G, -L / 2, L / 2, 0, 17, [{ s: 0, w: 2.6, y0: 4.2, y1: 15, top: 'point' }], 0, s, false, 6); }); G.poly([[121, 19, 42], [a[0], 17, a[1]], [b[0], 17, b[1]]], v); }
+      // the high altar's steps
+      G.box(112, 0.07, 37, 121, 0.45, 47, s, 31); G.box(115.5, 0.45, 40, 118.5, 1.5, 44, mulc(COL.renderW, 0.9), 31);
+    };
+    return [['west', west], ['nave', nave], ['choir', choir], ['transept', transept], ['within', within]];
+  }
+  /** A panel of the cathedral's lower wall (0-12 m), sliced out of the 20 m aisle bay. */
+  function domSkin(G, p, lod, M) { G.lit = DOM_LIT; domSkin1(G, p, lod, M); G.lit = 1; }
+  function domSkin1(G, p, lod, M) {
+    if (p.u >= 20) return;                                          // the crown of chapels is drawn whole (`choir`)
+    const c = M.wall, tower = p.u < 4, front = (p.e === 0 && p.v === 0) || (p.e === 2 && p.v === 13), t = 0.35, open = p.kind === K_WINDOW, ops = p.kind === K_DOOR ? [{ s: 0, w: 1.6, y0: 0, y1: 2.6, top: 'flat', foot: 0 }] : p.kind === K_ARCH ? [{ s: 0, w: 4.2, y0: 0, y1: 2.95, top: 'flat', foot: 0 }] : null;
+    if (p.holes || p.kind === K_RUBBLE) { wall(G, p, { col: c, ic: M.inner, t1: t, win: PAIR(1.3, 0.2, 2.8) }, lod); }
+    else if (open) { const w = tower ? 3.9 : 4.2, y0 = p.L === 1 ? 1.1 : 0, o = { s: 0, w, y0, y1: FL, top: 'flat' };
+      if (lod > 1) { G.quad([-3, 0, t], [3, 0, t], [3, FL, t], [-3, FL, t], c); G.quad([-w / 2, y0, t + 0.04], [w / 2, y0, t + 0.04], [w / 2, FL, t + 0.04], [-w / 2, FL, t + 0.04], COL.glass); }
+      else { G.quad([-3, 0, t], [-w / 2, 0, t], [-w / 2, FL, t], [-3, FL, t], c); G.quad([w / 2, 0, t], [3, 0, t], [3, FL, t], [w / 2, FL, t], c); if (y0) G.quad([-w / 2, 0, t], [w / 2, 0, t], [w / 2, y0, t], [-w / 2, y0, t], c); for (const k of [-1, 1]) { G.quad(k > 0 ? [w / 2, y0, t] : [-w / 2, y0, t - 0.7], k > 0 ? [w / 2, y0, t - 0.7] : [-w / 2, y0, t], k > 0 ? [w / 2, FL, t - 0.7] : [-w / 2, FL, t], k > 0 ? [w / 2, FL, t] : [-w / 2, FL, t - 0.7], mulc(c, 0.78)); G.box(k * (w / 2 + 0.11) - 0.11, y0, t, k * (w / 2 + 0.11) + 0.11, FL, t + 0.16, mulc(c, G.lit), 13); }
+        if (y0) { G.quad([-w / 2, y0, t], [w / 2, y0, t], [w / 2, y0 + 0.35, t - 0.5], [-w / 2, y0 + 0.35, t - 0.5], mulc(c, 1.05)); } for (let i = 1; i < 4; i++) { const s = -w / 2 + i * w / 4, m = i === 2 ? 0.17 : 0.11; G.box(s - m, y0, t - 0.55, s + m, FL, t - 0.28, mulc(c, G.lit), 15); } if (!lod) G.box(-w / 2, 1.5, t - 0.46, w / 2, 1.57, t - 0.4, COL.iron, 3);
+        if (!lod) for (let i = 0; i < 8; i++) if (hsh(p.seed, i, 3, 9) < 0.3) { const s = -w / 2 + (i % 4) * w / 4, yy = i > 3 ? 1.6 : Math.max(0.1, y0 + 0.4); G.sheet([[s + 0.15, yy, t - 0.43], [s + w / 4 - 0.15, yy, t - 0.43], [s + w / 4 - 0.15, yy + 1.2, t - 0.43], [s + 0.15, yy + 1.2, t - 0.43]], COL.glass); }
+        G.quad([-w / 2, y0, t - 0.71], [-3, y0, t - 0.71], [-3, FL, t - 0.71], [-w / 2, FL, t - 0.71], M.inner); G.quad([3, y0, t - 0.71], [w / 2, y0, t - 0.71], [w / 2, FL, t - 0.71], [3, FL, t - 0.71], M.inner); if (y0) G.quad([3, 0, t - 0.71], [-3, 0, t - 0.71], [-3, y0, t - 0.71], [3, y0, t - 0.71], M.inner); } }
+    else { face(G, -3, 3, 0, FL, lod > 1 ? null : ops, t, c); face(G, -3, 3, 0, FL, lod > 1 ? null : ops, t - 0.71, M.inner, true); if (ops) for (const o of ops) { if (lod > 1) G.quad([o.s - o.w / 2, 0, t + 0.03], [o.s + o.w / 2, 0, t + 0.03], [o.s + o.w / 2, o.y1, t + 0.03], [o.s - o.w / 2, o.y1, t + 0.03], COL.dark); else reveal(G, o, t - 0.7, t, mulc(c, 0.75)); } }
+    if (p.L === 0 && !ops && !(p.holes & 15) && !lod) { G.box(-3, 0, t, 3, 1.1, t + 0.3, c, 1); G.quad([-3, 1.1, t + 0.3], [3, 1.1, t + 0.3], [3, 1.4, t], [-3, 1.4, t], mulc(c, 1.08)); }
+    // the piers between the bays, half to each panel
+    if (!tower && !front) { const d = p.L < 2 ? 2.1 : 1.75, h = 0.8; for (const k of [-1, 1]) { G.box(k > 0 ? 3 - h : -3, 0, t, k > 0 ? 3 : -3 + h, FL, t + d, c, 1 | (k > 0 ? 8 : 4)); if (!lod && p.L === 1) G.quad([k > 0 ? 3 - h - 0.05 : -3, FL - 0.02, t + 2.18], [k > 0 ? 3 : -3 + h + 0.05, FL - 0.02, t + 2.18], [k > 0 ? 3 : -3 + h + 0.05, FL + 0.5, t + 1.74], [k > 0 ? 3 - h - 0.05 : -3, FL + 0.5, t + 1.74], mulc(c, 1.1)); } }
+  }
+  /** 12 m to the parapet of the aisles: the window's head, the piers up to the roof. */
+  function domAbove(G, p, lod, M) { G.lit = DOM_LIT; domAbove1(G, p, lod, M); G.lit = 1; }
+  function domAbove1(G, p, lod, M) {
+    if (p.u < 4 || p.u >= 20 || (p.e === 0 && p.v === 0) || (p.e === 2 && p.v === 13)) return; const c = M.wall, t = 0.35; G.push(0, FL, 0);
+    bay(G, 6, 0, 8, { s: 0, w: 4.2, y0: 0.001, y1: 6.2, top: 'point' }, 4, t, c, lod, true); for (const k of [-1, 1]) G.box(k > 0 ? 2.2 : -3, 0, t, k > 0 ? 3 : -2.2, 6.4, t + 1.45, c, 1 | 16 | (k > 0 ? 8 : 4)); if (!lod) { wimperg(G, 0, 4.2, 5.2, 6.8, t + 0.1, 0.25, c, 0); fiale(G, 3, 5.6, t + 0.8, 0.9, 6, c, 0); } G.box(-3, 7.5, t, 3, 8, t + 0.45, mulc(c, 1.05), 1 | 16 | 32); parapet(G, [-3, t + 0.3], [3, t + 0.3], 8, 1.3, c, lod); G.pop();
+  }
+  // ======================================================================================= FRONTS, SHEDS AND BROKEN WALLS
+  /** A STOREY OF A FRONT in the frame's plane, from -L/2 to L/2: `o.n` bays each with an opening { w, sill, head, top }.
+   *  o: th the wall's thickness, frame a surround (its width), key a keystone, sillD a sill's depth, mull mullions, tran a
+   *  transom's height, brick 0..1 how much of the opening was walled up (a firing slit left), gone(i) a bay fallen,
+   *  line a string course at its head, col2 the inside's colour. */
+  function storey(G, L, y0, y1, o, t, col, lod, r, key) {
+    const n = o.n || Math.max(1, Math.round(L / (o.bay || 3))), b = L / n, th = o.th || 0.7, ic = o.col2 || mulc(col, 0.85), sd = r ? r.seed : 5, rnd = (i, k) => hsh(i, k, key || 0, sd);
+    for (let i = 0; i < n; i++) {
+      if (o.gone && o.gone(i, n)) continue; const c = -L / 2 + (i + 0.5) * b, op = o.w ? { s: 0, w: o.w, y0: y0 + (o.sill || 0), y1: y0 + o.head, top: o.top || 'flat' } : null; if (op && !o.sill) op.foot = op.y0;
+      const blind = o.blind && o.blind(i, n); G.push(c, 0, 0);
+      if (lod > 1) { G.quad([-b / 2, y0, t], [b / 2, y0, t], [b / 2, y1, t], [-b / 2, y1, t], col); if (op && !blind) { const k = op.top === 'flat' ? op.y1 : op.y1 - op.w * 0.2; G.quad([-op.w / 2, op.y0, t + 0.05], [op.w / 2, op.y0, t + 0.05], [op.w / 2, k, t + 0.05], [-op.w / 2, k, t + 0.05], o.dark || COL.dark); } if (o.back !== false) G.quad([b / 2, y0, t - th], [-b / 2, y0, t - th], [-b / 2, y1, t - th], [b / 2, y1, t - th], ic); G.pop(); continue; }
+      const ops = op ? [op] : null, seg = lod ? 5 : 10; face(G, -b / 2, b / 2, y0, y1, ops, t, col, false, seg); if (o.back !== false) face(G, -b / 2, b / 2, y0, y1, ops, t - th, ic, true, seg); if (op) reveal(G, op, t - th, t, mulc(col, 0.8), seg);
+      if (blind) G.quad([-op.w / 2, op.y0, t - 0.25], [op.w / 2, op.y0, t - 0.25], [op.w / 2, op.y1 - (op.top === 'flat' ? 0 : op.w * 0.15), t - 0.25], [-op.w / 2, op.y1 - (op.top === 'flat' ? 0 : op.w * 0.15), t - 0.25], mulc(col, 0.9));
+      else if (op && !lod) {
+        const wall = o.brick && rnd(i, 3) < o.brick;
+        if (wall) { const bc = mulc(COL.brick, 0.95 + rnd(i, 4) * 0.2), ys = Math.min(op.y1 - 1.0, op.y0 + 1.25), h = op.top === 'flat' ? op.y1 : op.y1 - op.w * 0.32, q = Math.min(0.5, op.w * 0.2); G.box(-op.w / 2, op.y0, t - 0.5, op.w / 2, ys, t - 0.2, bc, 3 | 16); G.box(-op.w / 2, ys, t - 0.5, -q, ys + 0.7, t - 0.2, bc, 3 | 4); G.box(q, ys, t - 0.5, op.w / 2, ys + 0.7, t - 0.2, bc, 3 | 8); if (h > ys + 0.8) G.box(-op.w / 2, ys + 0.7, t - 0.5, op.w / 2, h, t - 0.2, bc, 3 | 32); }
+        else if (o.mull) { const m = o.mm || 0.09, d = t - Math.min(0.3, th * 0.5), gone = o.glassy === undefined ? 0.45 : o.glassy; if (rnd(i, 5) < gone) { const hY = op.top === 'flat' ? op.y1 : op.y1 - op.w * 0.3; for (let k = 1; k < o.mull; k++) { const s = -op.w / 2 + k * op.w / o.mull; G.box(s - m / 2, op.y0, d - 0.06, s + m / 2, hY, d + 0.06, o.join || COL.woodD, 15); } if (o.tran) G.box(-op.w / 2, y0 + o.tran, d - 0.07, op.w / 2, y0 + o.tran + 0.12, d + 0.07, o.join || COL.woodD, 1 | 2 | 16 | 32); } }
+        if (o.frame) hood(G, op, o.frame, t, o.proud || 0.12, o.trim || mulc(col, 1.12), seg);
+        if (o.sillD && o.sill) G.box(-op.w / 2 - 0.2, op.y0 - 0.18, t - 0.1, op.w / 2 + 0.2, op.y0, t + o.sillD, o.trim || mulc(col, 1.12), 1 | 4 | 8 | 16 | 32);
+        if (o.key) G.box(-0.2, op.y1 - 0.12, t, 0.2, op.y1 + 0.5, t + 0.24, o.trim || mulc(col, 1.12), 1 | 4 | 8 | 32);
+        if (o.ped) { const w = op.w * 0.5 + 0.45, y = op.y1 + 0.28; G.box(-w, y, t, w, y + 0.18, t + 0.34, o.trim || mulc(col, 1.12), 1 | 4 | 8 | 16 | 32); if (o.ped === 2 ? (i & 1) : true) { G.tri([-w, y + 0.18, t + 0.3], [w, y + 0.18, t + 0.3], [0, y + 0.18 + w * 0.42, t + 0.3], o.trim || mulc(col, 1.12)); G.quad([-w, y + 0.18, t + 0.3], [0, y + 0.18 + w * 0.42, t + 0.3], [0, y + 0.18 + w * 0.42, t], [-w, y + 0.18, t], mulc(col, 1.2)); G.quad([0, y + 0.18 + w * 0.42, t + 0.3], [w, y + 0.18, t + 0.3], [w, y + 0.18, t], [0, y + 0.18 + w * 0.42, t], mulc(col, 1.2)); } }
+      }
+      if (o.pil) G.box(b / 2 - o.pil / 2, y0, t, b / 2 + o.pil / 2, y1, t + (o.pilD || 0.22), o.pcol || mulc(col, 1.06), 1 | 4 | 8);
+      if (o.soot && !lod && op && rnd(i, 8) < o.soot) { const w = op.w * 0.42, y = op.y1 + (o.frame || 0) + 0.1; G.quad([-w, y, t + 0.012], [w, y, t + 0.012], [w * 0.6, Math.min(y1 - 0.05, y + 1.7), t + 0.012], [-w * 0.7, Math.min(y1 - 0.05, y + 1.5), t + 0.012], mulc(col, 0.42)); }
+      G.pop();
+    }
+    if (o.line && !(o.gone)) G.box(-L / 2, y1 - 0.28, t, L / 2, y1, t + (o.lineD || 0.2), o.trim || mulc(col, 1.12), 1 | 16 | 32);
+    else if (o.line) for (let i = 0; i < n; i++) if (!o.gone(i, n)) G.box(-L / 2 + i * b, y1 - 0.28, t, -L / 2 + (i + 1) * b, y1, t + (o.lineD || 0.2), o.trim || mulc(col, 1.12), 1 | 16 | 32 | 4 | 8);
+  }
+  /** A cornice on its brackets. */
+  function cornice(G, L, y, t, h, d, col, lod, brk) { G.box(-L / 2 - d * 0.6, y + h * 0.55, t - 0.2, L / 2 + d * 0.6, y + h, t + d, col, 63 & ~2); G.box(-L / 2, y, t, L / 2, y + h * 0.55, t + d * 0.45, mulc(col, 0.95), 1 | 4 | 8 | 32); if (!lod && brk) { const n = Math.round(L / brk); for (let i = 0; i <= n; i++) { const s = -L / 2 + i * L / n; G.box(s - 0.13, y + h * 0.1, t + d * 0.4, s + 0.13, y + h * 0.55, t + d * 0.9, col, 1 | 4 | 8 | 32); } } }
+  /** The top of a wall left standing: masonry broken off in steps, `hi` at most, falling away from where it holds. */
+  function broken(G, L, y, t, th, hi, col, lod, r, key, prof) {
+    const n = Math.max(2, Math.round(L / (lod ? 2.4 : 0.85))), d = L / n, H = i => { const u = clamp((i + 0.5) / n, 0, 1), a = prof ? prof(u) : 1; const c = hsh(Math.floor(i / 4), key, 3, r.seed) * 0.6 + hsh(Math.floor(i / 2), key, 4, r.seed) * 0.28 + hsh(i, key, 5, r.seed) * 0.12; return Math.max(0, a * hi * c); };
+    for (let i = 0; i < n; i++) { const h = H(i), a = -L / 2 + i * d; if (h < 0.05) continue; G.box(a, y, t - th, a + d, y + h, t, col, 1 | 2 | 16 | (h > H(i - 1) || i === 0 ? 8 : 0) | (h > H(i + 1) || i === n - 1 ? 4 : 0)); }
+  }
+  /** A run of burnt roof: the bare rafters and purlins of a pitched frame, some down. Along x, z0 eaves to zr ridge. */
+  function rafters(G, x0, x1, z0, y0, zr, y1, gap, col, r, key, w) { const n = Math.max(1, Math.round((x1 - x0) / gap)); for (let i = 0; i <= n; i++) { const h = hsh(i, key, 11, r.seed), x = x0 + (x1 - x0) * i / n; if (h < 0.28) continue; const k = h < 0.5 ? 0.35 + h : 1; G.bar([x, y0, z0], [x, lerp(y0, y1, k), lerp(z0, zr, k)], w || 0.18, (w || 0.18) * 1.3, col); } }
+  /** A long bank of rubble against or below something: overlapping heaps along a run. */
+  function bank(G, x0, x1, z, R, h, col, key) { const n = Math.max(1, Math.round((x1 - x0) / (R * 1.1))); for (let i = 0; i <= n; i++) heap(G, lerp(x0, x1, i / n) + (hsh(i, key, 61, 3) - 0.5) * R * 0.6, 0, z + (hsh(i, key, 62, 3) - 0.5) * R * 0.5, R * (0.75 + hsh(i, key, 63, 3) * 0.5), h * (0.55 + hsh(i, key, 64, 3) * 0.6), mulc(col, 0.85 + hsh(i, key, 65, 3) * 0.3), (key * 131 + i * 7) | 0); }
+  Object.assign(L122.geo, { storey, cornice, broken, rafters, bank });
+
+  // ------------------------------------------------------------------------------- COLOGNE MAIN STATION, March 1945
+  /** The trusses of the great hall, origin at the middle of the rails' level: 64 m span, 24 m to the crown, 30 two-hinged
+   *  lattice arches 8.5 m apart, the side halls (13.4 m) outside its columns; the glass gone, the iron standing. */
+  const HBF = { L: 255, S: 32, H: 24, side: 13.4, n: 30 };
+  const shedY = (u, S, H) => H * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u) / S, 2.55)), 0.6);
+  function shedArch(G, x, S, H, d, lod, col, z0) {
+    const n = lod > 1 ? 8 : lod ? 14 : 24, P = (i, k) => { const a = Math.PI * (1 - i / n), u = Math.cos(a), z = u * S; let y = shedY(z, S, H); const e = d * (0.75 + 0.55 * Math.abs(u)), nx = u * 0.9, ny = 0.45 + Math.sin(a) * 0.55, l = Math.hypot(nx, ny); return [x, y - k * e * ny / l + (k ? 0 : 0), (z0 || 0) + z - k * e * nx / l]; };
+    for (let i = 0; i < n; i++) { const a = P(i, 0), b = P(i + 1, 0), c = P(i, 1), e = P(i + 1, 1);
+      if (lod > 1) { G.sheet([a, b, e, c], col); continue; }
+      G.bar(a, b, 0.42, 0.16, col, [1, 0, 0]); G.bar(c, e, 0.36, 0.14, col, [1, 0, 0]); if (!lod) { G.bar(i & 1 ? a : c, i & 1 ? e : b, 0.13, 0.13, col, [1, 0, 0]); G.bar(a, c, 0.12, 0.12, col, [1, 0, 0]); } else G.sheet([a, i & 1 ? e : b, i & 1 ? e : b, c].slice(0, 2).concat([[x, (i & 1 ? e : b)[1] - 0.12, (i & 1 ? e : b)[2]], [x, a[1] - 0.12, a[2]]]), col); }
+  }
+  function shedPart(G, lod, k0, k1, r, front) {
+    const h = HBF, x = i => -h.L / 2 + i * h.L / h.n, c = COL.iron, c2 = mulc(COL.rust, 0.95), end = h.n;
+    for (let i = k0; i <= k1; i++) { const X = x(i); shedArch(G, X, h.S, h.H, 1.75, lod, i & 1 ? c : c2, 0);
+      if (i < k1 || i === end) for (const q of [-1, 1]) { const Z = q * (h.S + h.side / 2); shedArch(G, X, h.side / 2, 8.6, 0.6, lod ? 2 : 1, c, Z); G.box(X - 0.28, -0.1, q * h.S - 0.28, X + 0.28, 8.8, q * h.S + 0.28, c, lod > 1 ? 5 | 8 : 15); if (!lod) G.box(X - 0.45, 0, q * h.S - 0.45, X + 0.45, 0.9, q * h.S + 0.45, COL.sandD, 31); } }
+    // purlins and the glazing bars that held the glass, bay by bay; some sheets of the roof still up near the crown
+    const m = lod > 1 ? 7 : lod ? 11 : 17; for (let i = k0; i < k1; i++) { const a = x(i), b = x(i + 1); for (let j = 0; j <= m; j++) { const t = Math.PI * (1 - (j + 0.5) / (m + 1)), z = Math.cos(t) * h.S * 0.995, y = shedY(z, h.S, h.H) + 0.12; if (lod > 1) G.sheet([[a, y, z], [b, y, z], [b, y - 0.35, z], [a, y - 0.35, z]], c); else G.bar([a, y, z], [b, y, z], 0.16, 0.24, c, [0, 1, 0]);
+        const w = hsh(i, j, 7, r.seed), t2 = Math.PI * (1 - (j + 1.5) / (m + 1)), z2 = Math.cos(t2) * h.S * 0.995, y2 = shedY(z2, h.S, h.H) + 0.12; if (j < m && Math.abs(z + z2) / 2 < 25 && w < 0.13) { const g = mulc(COL.zinc, 0.55 + w * 2); G.sheet([[a, y + 0.1, z], [b, y + 0.1, z], [b, y2 + 0.1, z2], [a, y2 + 0.1, z2]], g); }
+        else if (j < m && !lod && w > 0.3) for (let g = 1; g < 4; g++) { const X = lerp(a, b, g / 4); G.bar([X, y + 0.05, z], [X, y2 + 0.05, z2], 0.07, 0.07, c2); } } }
+    // the ends: an apron of iron and glass hung under the first and last arch, its panes out
+    for (const e of [0, end]) if ((e === k0 && k0 === 0) || (e === k1 && k1 === end)) { const X = x(e) + (e ? 0.3 : -0.3), nn = lod > 1 ? 7 : lod ? 15 : 27; for (let i = 1; i < nn; i++) { const z = -h.S + 2 * h.S * i / nn, y = shedY(z, h.S, h.H) - 0.4, y0 = Math.max(7.2, y * 0.42); if (y > y0 + 0.4) G.bar([X, y0, z], [X, y, z], 0.14, 0.2, c, [1, 0, 0]); } for (const y of lod > 1 ? [7.2, 16] : [7.2, 10, 13, 16, 19]) { const z = h.S * Math.pow(1 - Math.pow((y + 0.4) / h.H, 1 / 0.6), 1 / 2.55); G.bar([X, y, -z], [X, y, z], 0.16, 0.24, c, [1, 0, 0]); } if (!lod) for (let i = 0; i < 40; i++) { const z = (hsh(i, e, 1, 7) - 0.5) * 2 * h.S * 0.9, y = 7.6 + hsh(i, e, 2, 7) * 12; if (y < shedY(z, h.S, h.H) - 2.5) G.sheet([[X, y, z], [X, y, z + 1.8], [X, y + 1.6 + hsh(i, e, 3, 7), z + 1.7], [X, y + 2.2, z + 0.2]], mulc(COL.zinc, 0.45)); } }
+    if (lod > 1) { G.quad([x(k0), 0.06, h.S + h.side], [x(k1), 0.06, h.S + h.side], [x(k1), 0.06, -h.S - h.side], [x(k0), 0.06, -h.S - h.side], mulc(COL.concD, 0.36)); return; }
+    platforms(G, x(k0), x(k1), lod, r, k0);
+  }
+  /** Platforms and rails at the rails' level, from x0 to x1: ten tracks between them, a truck or two burnt out on theirs. */
+  function platforms(G, x0, x1, lod, r, key) {
+    const W = HBF.S + HBF.side, P = [-41, -26.5, -12, 2.5, 17, 31.5, 43]; G.quad([x0, 0.05, W], [x1, 0.05, W], [x1, 0.05, -W], [x0, 0.05, -W], mulc(COL.dust, 0.32));
+    for (const z of P) { const w = Math.abs(z) > 40 ? 3.2 : 6.2; G.box(x0, 0.05, z - w / 2, x1, 0.42, z + w / 2, { c: mulc(COL.concD, 0.6), top: mulc(COL.concD, 0.42) }, 1 | 2 | 16); }
+    if (lod) return; for (let i = 0; i < P.length - 1; i++) { const a = P[i] + (Math.abs(P[i]) > 40 ? 1.6 : 3.1), b = P[i + 1] - (Math.abs(P[i + 1]) > 40 ? 1.6 : 3.1); for (const f of [0.28, 0.72]) { const z = lerp(a, b, f); if (hsh(i, f * 10, key, r.seed) < 0.12) continue; for (const q of [-0.72, 0.72]) G.box(x0, 0.05, z + q - 0.04, x1, 0.2, z + q + 0.04, COL.rust, 1 | 2 | 16); } }
+  }
+  /** The canopies beyond the hall's end, toward the bridge: a line of posts under two wings of bare purlins each platform. */
+  function canopies(G, lod, r) {
+    const x0 = -HBF.L / 2 - 105, x1 = -HBF.L / 2 - 1; for (const z of [-26.5, -12, 2.5, 17, 31.5]) { const a = x0 + hsh(z | 0, 1, 2, r.seed) * 24, n = Math.round((x1 - a) / 9); for (let i = 0; i <= n; i++) { const X = lerp(a, x1, i / n), h = hsh(i, z | 0, 5, r.seed); if (h < 0.12) continue; G.box(X - 0.16, 0.4, z - 0.16, X + 0.16, 4.3, z + 0.16, COL.iron, 15); if (lod < 2) for (const q of [-1, 1]) G.bar([X, 4.0, z], [X, 4.9, z + q * 3.9], 0.14, 0.26, COL.iron); if (i < n) for (const q of [-1, 1]) { const g = hsh(i, q + 3, z | 0, r.seed), X2 = lerp(a, x1, (i + 1) / n), p = [[X, 4.1, z], [X2, 4.1, z], [X2, 5.0, z + q * 4], [X, 5.0, z + q * 4]]; if (g < 0.42) G.sheet(p, mulc(COL.zinc, 0.7 + g * 0.5)); else if (lod < 2) for (const f of [0.33, 0.66, 1]) G.bar([X, lerp(4.1, 5, f), z + q * 4 * f], [X2, lerp(4.1, 5, f), z + q * 4 * f], 0.1, 0.14, COL.woodD); } } }
+    platforms(G, x0 - 4, -HBF.L / 2, lod, r, 77);
+  }
+  /** The station's front, Frentzen's sandstone: the entrance hall under its great arched window between two turrets, long
+   *  wings of arches, the clock tower; the roofs burnt off, one wing's end down. Faces -z; s runs to the right of a man
+   *  before it. */
+  function hbfFront(G, lod, r, xm, zf, depth) {
+    const c = COL.sand, ic = mulc(COL.brick, 0.95), tr = mulc(COL.sand, 1.16), th = 0.75;
+    // the wings: [middle, length]; the right one's end has come down
+    for (const w of [[-46, 52, 0], [46, 52, 1]]) {
+      const gone = (i, n) => w[2] === 1 && i > n - 3, gone2 = (i, n) => w[2] === 1 ? i > n - 5 : i < 1;
+      on(G, [xm - w[0] + w[1] / 2, zf], [xm - w[0] - w[1] / 2, zf], 0, L => {
+        storey(G, L, 0, 6.4, { n: 10, w: 3.3, head: 5.1, sill: w[2] ? 0.01 : 0.01, top: 'round', th, frame: 0.35, key: 1, trim: tr, line: 1, lineD: 0.35, col2: ic, mull: 3, tran: 3.2, soot: 0.6, gone }, 0, c, lod, r, 31 + w[2]);
+        storey(G, L, 6.4, 12.4, { n: 20, w: 1.35, sill: 1.35, head: 4.6, top: 'round', th: 0.6, frame: 0.22, sillD: 0.22, trim: tr, col2: ic, mull: 2, tran: 3.0, soot: 0.5, gone: (i, n) => gone2(i >> 1, n >> 1) }, 0, c, lod, r, 41 + w[2]);
+        const l0 = w[2] ? -L / 2 : -L / 2 + 5.2, l1 = w[2] ? L / 2 - 26 : L / 2; G.push((l0 + l1) / 2, 0, 0); cornice(G, l1 - l0, 12.4, 0, 1.1, 0.8, tr, lod, 1.3); broken(G, l1 - l0, 13.5, 0.1, 0.5, 1.6, c, lod, r, 51 + w[2]); G.pop(); if (w[2]) { G.push(L / 2 - 20.8, 0, 0); broken(G, 10.4, 6.4, 0, th, 5.6, c, lod, r, 57, u => 1.2 - u); G.pop(); } });
+      // the back wall toward the tracks and the cross walls
+      on(G, [xm - w[0] - w[1] / 2, zf + depth], [xm - w[0] + w[1] / 2, zf + depth], 0, L => { storey(G, L, 0, 12.4, { n: 10, w: 2.2, sill: 7.6, head: 11, top: 'seg', th: 0.6, col2: ic, gone: (i, n) => w[2] === 1 && i < 2 }, 0, ic, lod, r, 61); });
+      if (lod < 2) for (const e of [0.18, 0.42, 0.66, 0.9]) { const X = xm - w[0] + w[1] / 2 - w[1] * e; if (w[2] === 1 && e > 0.8) continue; on(G, [X, zf + 0.5], [X, zf + depth - 0.5], 0, L => { G.box(-L / 2, 0, -0.2, L / 2, 9 + hsh(e * 100, w[2], 4, r.seed) * 3, 0.2, ic, 1 | 2 | 16); }); }
+      if (!lod) { rafters(G, xm - w[0] - w[1] / 2 + 2, xm - w[0] + w[1] / 2 - 2, zf + 1, 12.6, zf + depth / 2, 19.5, 2.2, COL.char, r, 71 + w[2]); rafters(G, xm - w[0] - w[1] / 2 + 2, xm - w[0] + w[1] / 2 - 2, zf + depth - 1, 12.6, zf + depth / 2, 19.5, 2.2, COL.char, r, 73 + w[2]); }
+    }
+    bank(G, xm - 74, xm - 60, zf - 1.5, 3.4, 2.3, mulc(c, 0.85), 81); if (lod < 2) { bank(G, xm - 73, xm - 58, zf + 8, 4, 2.4, mixc(c, COL.brick, 0.35), 82); bank(G, xm - 56, xm + 60, zf - 1.2, 1.7, 0.7, mulc(c, 0.8), 83); }
+    // the entrance hall
+    on(G, [xm + 20, zf - 3], [xm - 20, zf - 3], 0, L => {
+      storey(G, 24, 0, 6.8, { n: 3, w: 4.6, sill: 0.01, head: 5.6, top: 'round', th: 1, frame: 0.5, key: 1, trim: tr, col2: ic }, 0, c, lod, r, 91); storey(G, 24, 6.8, 22, { n: 1, w: 17.5, sill: 1.6, head: 12.4, top: 'round', th: 1, frame: 0.8, key: 1, trim: tr, col2: ic, mull: 7, mm: 0.42, tran: 5.2, join: tr, glassy: 1 }, 0, c, lod, r, 92); G.box(-12, 6.5, 0, 12, 6.9, 0.5, tr, 49);
+      for (const k of [-1, 1]) { G.push(k * 16, 0, 0); storey(G, 8, 0, 6.8, { n: 1, w: 2.6, sill: 1.2, head: 5, top: 'round', th: 1, frame: 0.35, trim: tr, col2: ic }, 0.9, c, lod, r, 93); storey(G, 8, 6.8, 14, { n: 1, w: 2.4, sill: 1.6, head: 5.4, top: 'round', th: 1, frame: 0.35, trim: tr, col2: ic, sillD: 0.3 }, 0.9, c, lod, r, 94); storey(G, 8, 14, 22, { n: 2, w: 1.4, sill: 2, head: 5.6, top: 'round', th: 1, frame: 0.25, trim: tr, col2: ic }, 0.9, c, lod, r, 95); G.box(-4, 0, -7, 4, 25.5, 0.89, c, 4 | 8); G.box(-4, 22, -7, 4, 25.5, 0.89, c, 3); cornice(G, 8, 21.4, 0.9, 0.9, 0.6, tr, lod, 1); cornice(G, 8, 25, 0.9, 0.8, 0.6, tr, lod, 1);
+        // the turrets' helms: one stands, of one the ribs are left
+        const y = 25.8; if (k < 0) { G.push(0, 0, -3); G.frustum(0, 0, y, y + 8.5, 5.2, 0.4, 4, COL.slate, Math.PI / 4); finial(G, 0, y + 8.2, 0, 1.4, COL.copper, lod); G.pop(); } else if (lod < 2) for (let i = 0; i < 4; i++) { const t = Math.PI / 4 + i * Math.PI / 2; G.bar([Math.cos(t) * 5.1, y, -3 + Math.sin(t) * 5.1], [0, y + 8.5, -3], 0.26, 0.3, COL.char); } G.pop(); }
+      cornice(G, 24, 22, 0, 1.3, 0.9, tr, lod, 1.3); G.push(0, 0, 0); G.tri([-12, 23.3, 0.1], [12, 23.3, 0.1], [0, 29.2, 0.1], c); G.tri([12, 23.3, -0.8], [-12, 23.3, -0.8], [0, 29.2, -0.8], ic); G.pop(); });
+    on(G, [xm - 20, zf + depth], [xm + 20, zf + depth], 0, L => storey(G, L, 0, 20, { n: 5, w: 5, sill: 0.01, head: 7, top: 'round', th: 1, col2: ic }, 0, ic, lod, r, 96)); for (const k of [-1, 1]) on(G, k > 0 ? [xm + 20, zf + depth] : [xm - 20, zf - 3], k > 0 ? [xm + 20, zf - 3] : [xm - 20, zf + depth], 0, L => { G.quad([-L / 2, 12.4, 0], [L / 2, 12.4, 0], [L / 2, 21, 0], [-L / 2, 21, 0], c); G.quad([L / 2, 0, -0.8], [-L / 2, 0, -0.8], [-L / 2, 21, -0.8], [L / 2, 21, -0.8], ic); });
+    if (lod < 2) { for (let i = 0; i <= 8; i++) { const X = xm - 19 + i * 4.75; if (hsh(i, 5, 5, r.seed) < 0.2) continue; for (const q of [[zf - 2, 1], [zf + depth - 1, -1]]) G.bar([X, 21.5, q[0]], [X, 31.5, zf + depth / 2 - 1.5], 0.24, 0.34, COL.iron); } G.bar([xm - 19, 31.5, zf + depth / 2 - 1.5], [xm + 14, 31.5, zf + depth / 2 - 1.5], 0.3, 0.34, COL.iron); }
+    // the clock tower, by the entrance's left hand
+    const tx = xm + 25, tz = zf + 4.2, a = 4; for (let e = 0; e < 4; e++) { G.push(tx, 0, tz, e * Math.PI / 2); storey(G, 8, 0, 14, { n: 1, w: 1.5, sill: 8, head: 11.4, top: 'round', th: 0.8, frame: 0.25, trim: tr, back: false }, a, c, lod, r, 97 + e); storey(G, 8, 14, 27, { n: 1, w: 1.3, sill: 3, head: 9, top: 'round', th: 0.8, frame: 0.22, trim: tr, back: false }, a, c, lod, r, 101 + e); storey(G, 8, 27, 36, { n: 2, w: 1.6, sill: 5.2, head: 8.4, top: 'round', th: 0.8, frame: 0.2, trim: tr }, a, c, lod, r, 105 + e); G.push(0, 0, 0); cornice(G, 8, 13.4, a, 0.6, 0.35, tr, lod); cornice(G, 8, 26.6, a, 0.7, 0.5, tr, lod, 1); cornice(G, 8, 36, a, 1.0, 0.8, tr, lod, 1); circle(G, 0, 29.6, 1.62, 0.26, a + 0.16, tr, lod ? 10 : 20); G.pop(); if (lod < 2) { const n = 18; for (let i = 0; i < n; i++) { const p = i / n * TAU, q = (i + 1) / n * TAU; G.tri([0, 29.6, a + 0.08], [Math.cos(p) * 1.4, 29.6 + Math.sin(p) * 1.4, a + 0.08], [Math.cos(q) * 1.4, 29.6 + Math.sin(q) * 1.4, a + 0.08], COL.renderW); } if (!lod) { G.bar([0, 29.6, a + 0.14], [0.55, 30.2, a + 0.14], 0.12, 0.05, COL.dark, [0, 0, 1]); G.bar([0, 29.6, a + 0.14], [-0.2, 28.4, a + 0.14], 0.09, 0.05, COL.dark, [0, 0, 1]); } } G.pop(); }
+    if (lod < 2) for (let i = 0; i < 4; i++) { const t = Math.PI / 4 + i * Math.PI / 2; G.bar([tx + Math.cos(t) * 5.4, 37, tz + Math.sin(t) * 5.4], [tx, 48, tz], 0.24, 0.3, COL.char); if (!lod) for (const f of [0.35, 0.68]) { const u = t + Math.PI / 2, R = 5.4 * (1 - f); G.bar([tx + Math.cos(t) * R, lerp(37, 48, f), tz + Math.sin(t) * R], [tx + Math.cos(u) * R, lerp(37, 48, f), tz + Math.sin(u) * R], 0.16, 0.16, COL.char); } }
+  }
+  function hbfParts(r, M) {
+    const D = r.D, X = D.w * CELL / 2, Z = r.drawOnly ? D.d * CELL / 2 : 69, up = r.opts.tracks === undefined ? 6 : +r.opts.tracks, out = [];
+    for (let k = 0; k < 5; k++) out.push(['shed' + k, (G, lod) => { G.push(X, up, Z); shedPart(G, lod, k * 6, k * 6 + 6, r); G.pop(); }]);
+    if (r.drawOnly) { out.push(['canopies', (G, lod) => { G.push(X, up, Z); canopies(G, lod, r); G.pop(); }]); out.push(['front', (G, lod) => { G.push(X, 0, Z); hbfFront(G, lod, r, -20.7, -73, 26); G.pop(); }]); }
+    return out;
+  }
+  // --------------------------------------------------------------- THE HOHENZOLLERN BRIDGE, blown on 6 March 1945
+  // Three bridges side by side (two for the railway, one for the road and the trams), each of three trussed arches with
+  // their decks slung between them: 118.88, 167.75 and 122.56 m. y 0 is the water. The charges took the two river piers: the
+  // shore arches tipped into the Rhine nearly whole, the middle span lay in the stream a wreck (rheinische-industriekultur.de:
+  // "kippten die uferseitigen Boegen nur wenig beschaedigt in den Rhein"; they were lifted back for the bridge of 1948).
+  const HZ = { x0: 5.4, spans: [118.88, 167.75, 122.56], w: 7.6, off: [-10.4, 0, 10.4] };
+  /** The arch over one span, its feet at the deck's ends: heights over the deck of the lower and upper chord. */
+  const archLo = (t, L) => 4 * L * 0.148 * t * (1 - t) - 1.2, archHi = (t, L) => archLo(t, L) + 7.6 - 3.0 * Math.sin(t * Math.PI);
+  /** One of the three bridges over one span from t0 to t1 of it, in a frame: x along from the span's west end, y 0 the deck.
+   *  `torn` ends bristle. */
+  function archSpan(G, L, t0, t1, lod, col, r, key) {
+    const n = Math.max(2, Math.round((lod > 1 ? 9 : lod ? 14 : 22) * (t1 - t0) * L / 150)), w = HZ.w / 2, c2 = mulc(col, 0.8), rst = COL.rust;
+    for (const s of [-1, 1]) {
+      const z = s * w, P = (i, f) => { const t = lerp(t0, t1, i / n); return [t * L, f(t, L), z]; };
+      for (let i = 0; i < n; i++) { const a = P(i, archLo), b = P(i + 1, archLo), c = P(i, archHi), d = P(i + 1, archHi), k = mixc(col, rst, hsh(i, s + 3, key, r.seed) * 0.55);
+        if (lod > 1) { const S = (u, v, g) => G.sheet([[u[0], u[1] - g, z], [v[0], v[1] - g, z], [v[0], v[1] + g, z], [u[0], u[1] + g, z]], c2), V = (u, v, g) => G.sheet([[u[0] - g, u[1], z], [u[0] + g, u[1], z], [v[0] + g, v[1], z], [v[0] - g, v[1], z]], c2); S(a, b, 0.45); S(c, d, 0.42); V(a, c, 0.25); V(i & 1 ? a : c, i & 1 ? d : b, 0.22); G.sheet([[a[0], -1.3, z], [b[0], -1.3, z], [b[0], 0.3, z], [a[0], 0.3, z]], col); if (a[1] > 0.6) V([a[0], 0], a, 0.14); continue; }
+        G.bar(a, b, 0.62, 0.75, k, [0, 0, 1]); G.bar(c, d, 0.62, 0.7, k, [0, 0, 1]); G.bar(a, c, 0.34, 0.4, col, [0, 0, 1]); G.bar(i / n < 0.5 ? c : a, i / n < 0.5 ? b : d, 0.3, 0.4, col, [0, 0, 1]);
+        // the hangers and the deck's edge girder
+        if (a[1] > 0.6 && hsh(i, s, key + 9, r.seed) > 0.12) G.bar([a[0], 0, z], [a[0], a[1], z], 0.2, 0.26, c2, [0, 0, 1]); G.bar([a[0], -0.5, z], [b[0], -0.5, z], 0.36, 1.7, k);
+        if (!lod) for (const f of [0.33, 0.66]) { const X = lerp(a[0], b[0], f), ya = lerp(a[1], b[1], f), yb = lerp(c[1], d[1], f); G.bar([X, ya, z], [X, yb, z], 0.14, 0.16, c2, [0, 0, 1]); }
+      }
+    }
+    // the deck: cross girders, stringers, plating torn off in places; the bracing between the arches
+    for (let i = 0; i <= n; i++) { const t = lerp(t0, t1, i / n), X = t * L, h = hsh(i, 4, key, r.seed); if (lod < 2) G.bar([X, -0.6, -w], [X, -0.6, w], 0.35, 1.0, c2); if (lod < 2 && archHi(t, L) > 9 && (i & 1)) { G.bar([X, archHi(t, L), -w], [X, archHi(t, L), w], 0.4, 0.5, col); if (i + 2 <= n) { const t2 = lerp(t0, t1, (i + 2) / n); if (!lod) { G.bar([X, archHi(t, L), -w], [t2 * L, archHi(t2, L), w], 0.22, 0.26, c2); G.bar([X, archHi(t, L), w], [t2 * L, archHi(t2, L), -w], 0.22, 0.26, c2); } } }
+      if (i < n && h > (lod > 1 ? 0 : 0.22)) { const X2 = lerp(t0, t1, (i + 1) / n) * L; G.box(X, -0.25, -w + 0.3, X2, 0, w - 0.3, { c: c2, top: mulc(COL.concD, 0.55) }, 16 | 32 | (lod ? 0 : 3)); if (!lod) for (const q of [-2.2, -0.75, 0.75, 2.2]) G.box(X, 0, q - 0.06, X2, 0.2, q + 0.06, rst, 1 | 2 | 16); } }
+    if (!lod) for (const e of [[t0, -1], [t1, 1]]) if (e[0] > 0.02 && e[0] < 0.98) for (let i = 0; i < 9; i++) { const X = e[0] * L, s = i & 1 ? 1 : -1, y = i % 3 === 0 ? -0.5 : i % 3 === 1 ? archLo(e[0], L) : archHi(e[0], L); G.bar([X, y, s * w], [X + e[1] * (1 + hsh(i, 5, key, 3) * 3.5), y + (hsh(i, 6, key, 3) - 0.6) * 3.4, s * w + (hsh(i, 7, key, 3) - 0.5) * 2.6], 0.3, 0.12, rst); }
+  }
+  /** A piece of a span laid from one point to another: its deck's end at t0 at A, running toward B, rolled by `roll`. */
+  function lay3(G, L, t0, t1, A, B, roll, lod, col, r, key) {
+    const d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], l = Math.hypot(d[0], d[1], d[2]), X = d.map(v => v / l); let Z = cross(X, [0, 1, 0]); const zl = Math.hypot(Z[0], Z[1], Z[2]); Z = Z.map(v => v / zl); let Y = cross(Z, X); const c = Math.cos(roll), s = Math.sin(roll), Y2 = Y.map((v, i) => v * c + Z[i] * s), Z2 = Z.map((v, i) => v * c - Y[i] * s);
+    G.frame([A[0] - X[0] * t0 * L, A[1] - X[1] * t0 * L, A[2] - X[2] * t0 * L], X, Y2, Z2); archSpan(G, L, t0, t1, lod, col, r, key); G.pop();
+  }
+  /** A river pier: basalt and tuff, a cutwater up- and downstream, its head smashed by the charge. */
+  function pier(G, x, h, lod, r, key) {
+    const c = mulc(COL.tuff, 0.56), n = lod > 1 ? 4 : 8, hw = 5.2, z0 = 0.5, z1 = 35.5, ring = (k, y) => { const p = []; for (let i = 0; i <= n; i++) { const t = -Math.PI / 2 + i / n * Math.PI; p.push([x + Math.sin(t) * hw * k, y, z1 + Math.cos(t) * hw * 1.1 * k]); } for (let i = 0; i <= n; i++) { const t = Math.PI / 2 + i / n * Math.PI; p.push([x + Math.sin(t) * hw * k, y, z0 + Math.cos(t) * hw * 1.1 * k]); } return p; };
+    const lv = [[1.12, -6], [1.07, -0.1], [1.06, 1.0], [1, 1.4], [0.95, h - 1.4], [1.05, h - 1.1], [1.05, h]]; for (let i = 0; i < lv.length - 1; i++) { const a = ring(lv[i][0], lv[i][1]), b = ring(lv[i + 1][0], lv[i + 1][1]), m = a.length; for (let k = 0; k < m; k++) G.quad(a[k], a[(k + 1) % m], b[(k + 1) % m], b[k], i ? mulc(c, i === 5 ? 1.15 : i < 3 ? 0.62 : 1) : COL.deep); }
+    const t = ring(1.05, h); for (let k = 1; k < t.length - 1; k++) G.tri(t[0], t[k], t[k + 1], mulc(c, 0.8)); if (lod > 1) return;
+    for (let i = 0; i < 5; i++) heap(G, x + (hsh(i, key, 1, 3) - 0.5) * 6, h - 0.1, 3 + i * 7.5, 3.0, 1.8 + hsh(i, key, 2, 3) * 1.6, mulc(c, 0.9), key * 7 + i);
+  }
+  function hohenParts(r) {
+    const h = r.deck, S = HZ.spans, X0 = HZ.x0, X1 = X0 + S[0], X2 = X1 + S[1], X3 = X2 + S[2], c = COL.steel, mid = 18, out = [];
+    out.push(['west', (G, lod) => HZ.off.forEach((o, k) => { const j = q => hsh(k, q, 71, r.seed); lay3(G, S[0], 0, 0.93 + j(1) * 0.06, [X0, h - 0.4, mid + o], [X1 - 5 + j(2) * 3, -3.2 - j(3) * 4, mid + o + (j(4) - 0.5) * 5], (j(5) - 0.5) * 0.14, lod, c, r, 11 + k); })]);
+    // the middle span lay in the stream in pieces, its lattice twisted, some of it on its side, most of it under water
+    const wreck = (G, lod, a, b, key) => HZ.off.forEach((o, k) => { const L = S[1], n = 2; for (let i = 0; i < n; i++) { const j = q => hsh(k * 5 + i, q, key, r.seed), t0 = lerp(a, b, i / n) + 0.012, t1 = lerp(a, b, (i + 1) / n) - 0.012 - j(1) * 0.03, tm = (t0 + t1) / 2, y = -archLo(tm, L) + lerp(-5.5, 3.5, j(2)), p = (j(3) - 0.5) * 9, z = mid + o + (j(4) - 0.5) * 7; lay3(G, L, t0, t1, [X1 + t0 * L + (j(5) - 0.5) * 5, y + p, z + (j(6) - 0.5) * 7], [X1 + t1 * L + (j(5) - 0.5) * 5, y - p, z - (j(6) - 0.5) * 7], (j(7) - 0.5) * 1.5, lod, c, r, key + k * 3 + i); } });
+    out.push(['midw', (G, lod) => wreck(G, lod, 0.03, 0.5, 73)]); out.push(['mide', (G, lod) => wreck(G, lod, 0.5, 0.97, 79)]);
+    out.push(['east', (G, lod) => HZ.off.forEach((o, k) => { const j = q => hsh(k, q, 83, r.seed); lay3(G, S[2], 0.03 + j(1) * 0.05, 1, [X2 + 5.5 + j(2) * 3, -2.5 - j(3) * 5, mid + o + (j(4) - 0.5) * 5], [X3, h - 0.4, mid + o], (j(5) - 0.5) * 0.14, lod, c, r, 41 + k); })]);
+    out.push(['piers', (G, lod) => { pier(G, X1, 2.6, lod, r, 5); pier(G, X2, 3.4, lod, r, 6); }]);
+    for (const e of [0, 1]) out.push([e ? 'gatee' : 'gatew', (G, lod) => { G.push(e ? 420 : 0, 0, 0); gate(G, e ? -1 : 1, h, lod, r); G.pop(); }]);
+    return out;
+  }
+  /** The abutment and its gate at one end: `q` +1 at the west bank (the river to the east). x 0 the outer edge of the plan. */
+  function gate(G, q, h, lod, r) {
+    const c = COL.tuff, d = mulc(c, 0.86), X = v => q * v, bx = (a, b, y0, y1, z0, z1, k, f) => { const x0 = Math.min(X(a), X(b)), x1 = Math.max(X(a), X(b)); G.box(x0, y0, z0, x1, y1, z1, k, f); };
+    // the abutment, down to the bed, its face to the river; the deck's end broken off on it
+    bx(-1, 5.6, -7, h - 1.0, 0, 36, d, 63 & ~32); if (!lod) for (let i = 0; i < 6; i++) bx(5.6, 6.0, -7, h - 2.2, 1 + i * 6.4, 2.6 + i * 6.4, c, 63); bx(-1, 6.1, h - 1.0, h - 0.4, -0.4, 36.4, mulc(c, 1.12), 63);
+    // two arches over the tracks and one over the road, from tower to tower, a crenellated walk on them
+    const z0 = 0.2, z1 = 35.8, y1 = h + 13.4, t = 1.6, on2 = f => on(G, q > 0 ? [X(-6), z1] : [X(-6), z0], q > 0 ? [X(-6), z0] : [X(-6), z1], 0, f), ops = [-12, 0, 12].map(s => ({ s, w: 9.0, y0: h - 0.6, y1: h + 9.6, top: 'round', foot: h - 0.6 }));
+    for (const s of [0, 1]) { on(G, (q > 0) === !!s ? [X(-6 + (s ? t : -t) * 1), z0] : [X(-6 + (s ? t : -t)), z1], (q > 0) === !!s ? [X(-6 + (s ? t : -t)), z1] : [X(-6 + (s ? t : -t)), z0], 0, L => { if (lod > 1) { G.quad([-L / 2, h + 7, 0], [L / 2, h + 7, 0], [L / 2, y1, 0], [-L / 2, y1, 0], c); for (const o of [-18, -6, 6, 18]) G.quad([o - 1.6, h - 1, 0], [o + 1.6, h - 1, 0], [o + 1.6, h + 7, 0], [o - 1.6, h + 7, 0], c); } else { face(G, -L / 2, L / 2, h - 0.6, y1, ops, 0, c, false, 10); for (const o of ops) { hood(G, o, 0.7, 0, 0.22, mulc(c, 1.12), 10); reveal(G, o, -t, 0, d, 10); } G.box(-L / 2, y1 - 1.7, 0, L / 2, y1 - 1.35, 0.35, mulc(c, 1.12), 1 | 16 | 32); const m = 24; for (let i = 0; i < m; i++) if (!(i & 1)) G.box(-L / 2 + i * L / m, y1, -0.5, -L / 2 + (i + 1) * L / m, y1 + 1.0, 0, c, 31); } }); }
+    bx(-6 - t, -6 + t, y1 - 0.01, y1, z0, z1, mulc(c, 0.8), 16);
+    // the emperor on his horse, on a pedestal each side of the way out over the river
+    for (const z of [3.2, 32.8]) { bx(1.4, 5.0, h - 0.6, h + 4.6, z - 1.5, z + 1.5, c, 31); bx(1.1, 5.3, h + 4.2, h + 4.8, z - 1.8, z + 1.8, mulc(c, 1.12), 63); const k = kit('rider'); if (k) { G.push(X(3.2), h + 4.8, z, q > 0 ? Math.PI / 2 : -Math.PI / 2, 1.9); G.piece(k, COL.bronze); G.pop(); } else if (lod < 2) { G.box(X(3.2) - 1.6, h + 6.4, z - 0.45, X(3.2) + 1.6, h + 7.9, z + 0.45, COL.bronze, 63); for (const a of [-1.2, 1.2]) for (const b of [-0.3, 0.3]) G.box(X(3.2) + a - 0.15, h + 4.8, z + b - 0.15, X(3.2) + a + 0.15, h + 6.4, z + b + 0.15, COL.bronze, 15); G.box(X(3.2) - 0.35, h + 7.9, z - 0.35, X(3.2) + 0.35, h + 9.8, z + 0.35, COL.bronze, 31); } }
+  }
+  /** One of the four towers: a 12 m square of tuff four storeys high for the wall grid, eleven metres more over it, a parapet
+   *  on corbels and a steep slated roof, burnt off three of them. */
+  function towerSkin(G, p, lod, M) {
+    const o = { col: M.wall, ic: M.inner, t1: 0.4, win: PAIR(1.05, 0.9, 2.5, 'round') }; wall(G, p, o, lod); if (lod || p.kind === K_RUBBLE) return; const t = 0.4;
+    if (p.L === 0) { G.box(-3, 0, t, 3, 1.0, t + 0.25, M.trim, 1); G.quad([-3, 1.0, t + 0.25], [3, 1.0, t + 0.25], [3, 1.25, t], [-3, 1.25, t], M.trim); } if (p.kind === K_WINDOW && !p.holes) for (const q of o.win) hood(G, q, 0.22, t, 0.1, M.trim, 8);
+    const s = p.run.i === 0 ? -1 : 1; for (let i = 0; i < 3; i++) G.box(s > 0 ? 3.0 - (i & 1 ? 0.55 : 0.9) : -3.4, i * 1.0 + 0.04, t, s > 0 ? 3.4 : -3.0 + (i & 1 ? 0.55 : 0.9), i * 1.0 + 0.96, t + 0.14, mulc(M.trim, 0.96), 1 | 4 | 8 | 16 | 32);
+  }
+  function towerParts(r, M) {
+    const c = M.wall, k = Math.floor(hsh(r.x0, r.z0, 3, 1) * 4); return [['top', (G, lod) => {
+      for (let e = 0; e < 4; e++) { G.push(6, 0, 6, e * Math.PI / 2); storey(G, 12, 12, 17, { n: 4, w: 1.1, sill: 1.4, head: 3.4, top: 'round', th: 0.9, frame: 0.2, trim: M.trim, line: 1 }, 6.4, c, lod, r, 201 + e); storey(G, 12, 17, 21.4, { n: 6, w: 0.9, sill: 1.2, head: 3.2, top: 'round', th: 0.9, frame: 0.16, trim: M.trim }, 6.4, c, lod, r, 211 + e); if (!lod) { for (let i = 0; i < 12; i++) G.box(-5.9 + i * 1.07 - 0.2, 20.7, 6.4, -5.9 + i * 1.07 + 0.2, 21.6, 6.95, M.trim, 13 | 32); } G.box(-7, 21.5, 6.2, 7, 22.0, 7.0, M.trim, 1 | 16 | 32); G.box(-7, 22, 6.55, 7, 22.7, 7.0, c, 1 | 2 | 16); for (let i = 0; i < 7; i++) G.box(-7 + i * 2, 22.7, 6.55, -5.8 + i * 2, 23.6, 7.0, c, 31); G.pop(); }
+      G.quad([0, 21.6, 12], [12, 21.6, 12], [12, 21.6, 0], [0, 21.6, 0], mulc(COL.concD, 0.7));
+      if (r.ruin < 0.2 || k === 0) { G.frustum(6, 6, 22, 31.5, 8.2, 0.6, 4, COL.slate, Math.PI / 4); finial(G, 6, 31.2, 6, 1.6, COL.copper, lod); } else if (lod < 2) { for (let i = 0; i < 4; i++) { const t = Math.PI / 4 + i * Math.PI / 2, u = t + Math.PI / 2; G.bar([6 + Math.cos(t) * 8, 22, 6 + Math.sin(t) * 8], [6, 31.5, 6], 0.28, 0.34, COL.char); if (!lod) for (const f of [0.3, 0.6]) { const R = 8 * (1 - f); G.bar([6 + Math.cos(t) * R, lerp(22, 31.5, f), 6 + Math.sin(t) * R], [6 + Math.cos(u) * R, lerp(22, 31.5, f), 6 + Math.sin(u) * R], 0.18, 0.18, COL.char); } } }
+    }]];
+  }
+  // --------------------------------------------------------------------------------- GROSS ST. MARTIN, March 1945
+  // x 0 the west front .. 48 the east conch, z 0..36, the crossing 24-36 x 12-24. Its tower (75 m to the cross) had lost
+  // its helm in 1942; the raids of early 1945 brought down the nave's vaults, the south conch's front and two turrets.
+  /** A round of Romanesque wall from angle a0 to a1 about (cx, cz): blind arcade, windows, dwarf gallery, eaves. */
+  function conch(G, cx, cz, R, a0, a1, n, H, c, tr, lod, r, key, hurt) {
+    const pts = arcPts(cx, cz, R, a0, a1, n); for (let i = 0; i < n; i++) {
+      const u = (i + 0.5) / n, down = hurt ? hurt(u) : 1, top = H * down; if (top < 1) continue; const a = pts[i + 1], b = pts[i];
+      on(G, a, b, 0, L => { const th = 1.0, full = down > 0.999, o = { n: 1, th, col2: mulc(c, 0.8), trim: tr };
+        const y1 = Math.min(6.6, top); storey(G, L, 0, y1, Object.assign({}, o, y1 > 5.6 ? { w: L * 0.74, sill: 1.2, head: 5.6, top: 'round', blind: () => true, frame: 0.14 } : {}), 0, c, lod, r, key); G.box(-L / 2 - 0.02, 0, 0, L / 2 + 0.02, 0.9, 0.22, tr, 1 | 16);
+        if (top > 6.6) { const y2 = Math.min(13.6, top); storey(G, L, 6.6, y2, Object.assign({}, o, y2 > 13 ? { w: i & 1 ? L * 0.5 : L * 0.7, sill: 1.1, head: 5.7, top: 'round', blind: () => !(i & 1), frame: 0.2, mull: 2 } : {}), 0, c, lod, r, key + 1); G.box(-L / 2 - 0.03, 6.4, 0, L / 2 + 0.03, 6.8, 0.25, tr, 1 | 16 | 32); }
+        if (top > 16.8) { if (lod > 1) G.quad([-L / 2, 13.6, 0], [L / 2, 13.6, 0], [L / 2, 17, 0], [-L / 2, 17, 0], mulc(c, 0.75)); else { storey(G, L, 13.6, 17, { n: 3, w: L / 3 - 0.24, sill: 0.75, head: 2.7, top: 'round', th: 0.35, back: false }, 0, c, lod ? 1 : 0, r, key + 2); G.quad([-L / 2, 13.6, -1.1], [L / 2, 13.6, -1.1], [L / 2, 17, -1.1], [-L / 2, 17, -1.1], mulc(c, 0.35)); G.quad([L / 2, 13.6, -1.15], [-L / 2, 13.6, -1.15], [-L / 2, 17, -1.15], [L / 2, 17, -1.15], mulc(c, 0.7)); if (!lod) for (let k = 0; k < 3; k++) { const s = -L / 2 + (k + 0) * L / 3; G.push(s, 0, 0.02); G.frustum(0, 0, 14.4, 15.8, 0.11, 0.1, 6, tr); G.pop(); } } G.box(-L / 2 - 0.05, 13.4, 0, L / 2 + 0.05, 13.7, 0.25, tr, 1 | 16 | 32); G.box(-L / 2 - 0.08, 16.9, -1.1, L / 2 + 0.08, 17.5, 0.55, tr, 1 | 2 | 16 | 32); }
+        else broken(G, L, top, 0, th, 2.6, c, lod, r, key + 7 + i); });
+      const p = b, t = Math.atan2(p[1] - cz, p[0] - cx); if (i && lod < 2 && down > 0.4) { G.push(p[0], 0, p[1], -t + Math.PI / 2); G.box(-0.32, 0, -0.1, 0.32, Math.min(13.4, top), 0.3, tr, 1 | 4 | 8); G.pop(); }
+    }
+    return pts;
+  }
+  function martinParts(r, M) {
+    const c = COL.tuff, tr = mulc(COL.tuff, 1.16), bs = mulc(COL.tuff, 0.7), cx = 30, cz = 18, hf = 6.6;
+    const tower = (G, lod) => {
+      // the shaft over the crossing: three storeys of blind arcade and paired windows, then nothing but broken wall
+      const faces = [[0, 1], [1, 0.62], [2, 0.8], [3, 0.95]];
+      for (const f of faces) { G.push(cx, 0, cz, -f[0] * Math.PI / 2); const L = 2 * hf, z = hf, o = { th: 1.5, col2: mulc(c, 0.75), trim: tr };
+        storey(G, L, 16.5, 25, Object.assign({ n: 3, w: 2.9, sill: 1.2, head: 7.1, top: 'round', blind: () => true, frame: 0.2, line: 1, lineD: 0.3 }, o), z, c, lod, r, 301 + f[0]);
+        storey(G, L, 25, 33.5, Object.assign({ n: 3, w: 2.0, sill: 1.6, head: 6.6, top: 'round', frame: 0.28, mull: 2, line: 1, lineD: 0.3 }, o), z, c, lod, r, 311 + f[0]);
+        if (f[1] > 0.7) { storey(G, L, 33.5, 41.5, Object.assign({ n: 3, w: 2.0, sill: 1.4, head: 6.2, top: 'round', frame: 0.28, gone: (i, n) => f[1] < 0.9 && i === 2 }, o), z, c, lod, r, 321 + f[0]); if (f[1] > 0.9) broken(G, L, 41.5, z, 1.5, 6.5, c, lod, r, 331 + f[0]); else { G.push(-L / 6, 0, 0); broken(G, L * 0.667, 41.5, z, 1.5, 4, c, lod, r, 335, u => 1 - u * 0.8); G.pop(); G.push(L / 3, 0, 0); broken(G, L / 3, 33.5, z, 1.5, 5, c, lod, r, 336); G.pop(); } }
+        else broken(G, L, 33.5, z, 1.5, 7, c, lod, r, 341 + f[0]);
+        for (const k of [-1, 1]) G.box(k * (L / 2 - 0.6) - 0.6, 16.5, z, k * (L / 2 - 0.6) + 0.6, f[1] > 0.9 ? 41.5 : 33.5, z + 0.32, tr, 1 | 4 | 8); G.pop(); }
+      // the four stair turrets at its corners: two stand to their galleries, two are snapped
+      for (const t of [[-1, -1, 46, 1], [1, -1, 48.5, 1], [1, 1, 31, 0], [-1, 1, 37.5, 0]]) { const X = cx + t[0] * 7.4, Z = cz + t[1] * 7.4, R = 2.35, n = 8;
+        for (let i = 0; i < n; i++) { const a = arcPts(X, Z, R, (i + 1) / n * TAU, i / n * TAU, 1); on(G, a[0], a[1], 0, L => { let y = 0; for (const y1 of [17, 25, 33, 41, 49]) { const e = Math.min(y1, t[2]); if (e <= y) break; storey(G, L, y, e, e - y > 7 ? { n: 1, w: 0.55, sill: 3.4, head: 5.6, top: 'round', th: 0.55, blind: () => !!((i + y1) & 1), back: false } : { n: 1, th: 0.55, back: false }, 0, c, lod > 1 ? 2 : lod, r, 351); if (e === y1) G.box(-L / 2 - 0.05, e - 0.35, 0, L / 2 + 0.05, e, 0.18, tr, 1 | 16 | 32); y = e; } if (!t[3]) broken(G, L, t[2], 0, 0.55, 2.4, c, lod, r, 361 + i); }); }
+        if (t[3]) { G.ring(X, Z, t[2], t[2] + 0.6, R + 0.2, R + 0.35, 8, tr, 0); G.frustum(X, Z, t[2] + 0.6, t[2] + 1.4, R + 0.3, R - 0.2, 8, mulc(c, 0.8), 0, 1); if (lod < 2) for (let i = 0; i < 8; i++) { if (hsh(i, t[2], 1, r.seed) < 0.35) continue; const a = i / 8 * TAU; G.bar([X + Math.cos(a) * 2, t[2] + 1.2, Z + Math.sin(a) * 2], [X, t[2] + 8, Z], 0.16, 0.2, COL.char); } } else G.frustum(X, Z, t[2] - 3, t[2] - 2.9, R - 0.4, R - 0.4, 8, COL.dark, 0, 1); }
+      // the crossing's piers and the arches between them, seen from the nave
+      if (lod < 2) for (const k of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const X = cx + k[0] * 5.6, Z = cz + k[1] * 5.6; G.box(X - 1.3, 0, Z - 1.3, X + 1.3, 11.6, Z + 1.3, mulc(c, 0.85), 15); G.box(X - 1.5, 11.3, Z - 1.5, X + 1.5, 11.9, Z + 1.5, tr, 63); }
+      for (let e = 0; e < 4; e++) { G.push(cx, 0, cz, e * Math.PI / 2); for (const b of [0, 1]) face(G, -6.6, 6.6, 11.9, 17, [{ s: 0, w: 8.4, y0: 11.9, y1: 16.2, top: 'round' }], b ? 6.5 : 5.1, mulc(c, 0.85), !b, lod ? 4 : 10); reveal(G, { s: 0, w: 8.4, y0: 11.9, y1: 16.2, top: 'round', foot: 11.9 }, 5.1, 6.5, mulc(c, 0.75), lod ? 4 : 10); G.pop(); }
+    };
+    const arms = (G, lod) => {
+      const N = conch(G, cx, 9.4, 7.2, -Math.PI, 0, 8, 17.5, c, tr, lod, r, 401); const E = conch(G, 38.6, cz, 7.2, -Math.PI / 2, Math.PI / 2, 8, 17.5, c, tr, lod, r, 421, u => u > 0.72 ? 0.52 : 1);
+      conch(G, cx, 26.6, 7.2, 0, Math.PI, 8, 17.5, c, tr, lod, r, 441, u => u < 0.3 ? 0.86 : u < 0.62 ? 0.16 : u < 0.76 ? 0.4 : 0.7);
+      // the straight bays between the conches and the crossing
+      for (const q of [[[cx - 7.2, 9.4], [cx - 7.2, 12.4]].reverse(), [[cx + 7.2, 9.4], [cx + 7.2, 12.4]], [[cx + 7.2, 23.6], [cx + 7.2, 26.6]], [[cx - 7.2, 26.6], [cx - 7.2, 23.6]].reverse(), [[36.6, cz - 7.2], [38.6, cz - 7.2]].reverse(), [[36.6, cz + 7.2], [38.6, cz + 7.2]]]) { const f = q[0][0] === q[1][0] ? (q[0][0] < cx ? [q[0][1] < q[1][1] ? q[0] : q[1], q[0][1] < q[1][1] ? q[1] : q[0]] : [q[0][1] > q[1][1] ? q[0] : q[1], q[0][1] > q[1][1] ? q[1] : q[0]]) : (q[0][1] < cz ? [q[0][0] > q[1][0] ? q[0] : q[1], q[0][0] > q[1][0] ? q[1] : q[0]] : [q[0][0] < q[1][0] ? q[0] : q[1], q[0][0] < q[1][0] ? q[1] : q[0]]); on(G, f[0], f[1], 0, L => { storey(G, L, 0, 17.5, { n: 1, th: 1, col2: mulc(c, 0.8) }, 0, c, lod, r, 461); }); }
+      // the north conch keeps its half cone of slate; the east one the rafters
+      for (let i = 0; i < 8; i++) { const a = N[i], b = N[i + 1], k = q => [cx + (q[0] - cx) * 1.08, 17.5, 9.4 + (q[1] - 9.4) * 1.08], g = hsh(i, 3, 3, r.seed); if (g > 0.2) { G.tri(k(b), k(a), [cx, 23.5, 9.9], mulc(COL.slate, 0.9 + g * 0.2)); if (lod < 2) G.tri(k(a), k(b), [cx, 23.5, 9.9], COL.dark); } if (lod < 2) { const e = E[i], q = hsh(i, 5, 3, r.seed); if (q > 0.35 && i < 6) G.bar([e[0], 17.5, e[1]], [38, 23, cz], 0.18, 0.24, COL.char); } }
+      G.quad([cx - 7.6, 17.5, 12.6], [cx, 23.5, 12.6], [cx, 23.5, 9.9], [cx - 7.8, 17.5, 9.4], mulc(COL.slate, 0.9)); G.quad([cx, 23.5, 12.6], [cx + 7.6, 17.5, 12.6], [cx + 7.8, 17.5, 9.4], [cx, 23.5, 9.9], mulc(COL.slate, 0.95));
+      bank(G, cx - 5, cx + 6, 35.4, 3.0, 2.3, mulc(c, 0.9), 471); if (lod < 2) { bank(G, cx - 3, cx + 4, 30.5, 3.0, 1.0, mulc(c, 0.85), 472); bank(G, 45, 47, 24, 2.4, 1.5, mulc(c, 0.9), 473); }
+    };
+    const nave = (G, lod) => {
+      // the clerestory on its arcades: the north wall stands to the eaves, the south to the window sills and less
+      for (const q of [-1, 1]) { const Z = cz + q * 5.4, a = q < 0 ? [23.4, Z] : [0.4, Z], b = q < 0 ? [0.4, Z] : [23.4, Z]; on(G, a, b, 0, L => { const o = { n: 4, th: 0.9, col2: mulc(c, 0.85), trim: tr }; storey(G, L, 0, 8.2, Object.assign({ w: 3.7, sill: 0.01, head: 6.6, top: 'round' }, o), 0, mulc(c, 0.95), lod, r, 481 + q); storey(G, L, 8.2, 13, Object.assign({}, o, { gone: i => q > 0 && i > 1 }), 0, c, lod, r, 483 + q); if (q < 0) { storey(G, L, 13, 19.5, Object.assign({ w: 1.7, sill: 1.2, head: 5, top: 'round', frame: 0.24, mull: 2, line: 1 }, o), 0, c, lod, r, 485); broken(G, L, 19.5, 0, 0.9, 1.4, c, lod, r, 487); } else { G.push(-L / 4, 0, 0); broken(G, L / 2, 13, 0, 0.9, 5, c, lod, r, 489, u => 1 - u * 0.9); G.pop(); G.push(L / 4, 0, 0); broken(G, L / 2, 8.2, 0, 0.9, 4.4, c, lod, r, 491, u => 1 - u * 0.6); G.pop(); } }); }
+      // the west gable, split to its window
+      on(G, [0, 12], [0, 24], 0, L => { storey(G, L, 12, 19, { n: 1, w: 3.4, sill: 0.6, head: 6.2, top: 'round', th: 1, frame: 0.35, trim: tr, col2: mulc(c, 0.85), mull: 3 }, 0.4, c, lod, r, 495); const n = lod ? 4 : 12; for (let i = 0; i < n; i++) { const s = -L / 2 + (i + 0.5) * L / n, k = 1 - Math.abs(s) / (L / 2), h = 7.6 * k * (s > 1.5 ? 0.45 + hsh(i, 1, 1, 9) * 0.3 : 0.92 + hsh(i, 2, 1, 9) * 0.08); if (h > 0.2) G.box(s - L / n / 2, 19, -0.6, s + L / n / 2, 19 + h, 0.4, c, 31); } G.box(-L / 2, 11.8, 0.4, L / 2, 12.2, 0.7, tr, 1 | 16 | 32); });
+      // the aisles' roofs are gone but for their plates and a few rafters; the vaults lie on the floor
+      if (!lod) { for (const q of [-1, 1]) for (let i = 0; i < 9; i++) { if (hsh(i, q + 2, 4, r.seed) < 0.45) continue; const X = 1.5 + i * 2.6; G.bar([X, 12.1, cz + q * 11.6], [X, 14.6, cz + q * 6.2], 0.16, 0.22, COL.char); } bank(G, 4, 21, cz, 3.2, 1.2, mulc(c, 0.85), 501); bank(G, 3, 22, cz + 8.6, 2.2, 0.9, mulc(c, 0.85), 502); bank(G, 6, 20, cz - 8.8, 1.8, 0.6, mulc(c, 0.85), 503); }
+    };
+    return [['tower', tower], ['arms', arms], ['nave', nave]];
+  }
+  /** The aisles' walls and the west front, off the wall grid; the conches are drawn whole. */
+  function martinSkin(G, p, lod, M) {
+    if (p.u >= 4) return; const t = 0.35, arch = p.kind === K_ARCH, o = { col: M.wall, ic: M.inner, t1: t, t0: -0.35, win: p.L === 1 ? PAIR(1.25, 0.75, 2.95, 'round') : PAIR(0.7, 1.1, 2.3, 'round'), arch: [{ s: 0, w: 3.4, y0: 0, y1: 2.96, top: 'flat', foot: 0 }] };
+    wall(G, p, o, lod); if (p.kind === K_RUBBLE || lod) return; if (p.L === 0 && !arch) G.box(-3, 0, t, 3, 0.8, t + 0.2, M.trim, 1 | 16);
+    if (p.kind === K_WINDOW && !p.holes) for (const q of o.win) hood(G, q, 0.18, t, 0.1, M.trim, 8);
+    for (const s of [-3, 0]) if (p.L < 3 && (s || !arch)) G.box(s - (s ? 0 : 0.3), 0, t, s + (s ? 0.35 : 0.3), FL, t + 0.16, M.trim, 1 | 4 | 8); G.box(2.65, 0, t, 3, FL, t + 0.16, M.trim, 1 | 8);
+    if (p.L === 3) { for (let i = 0; i < 8; i++) { const s = -2.6 + i * 0.75; circleArc(G, s, 1.9, 0.33, 0.08, t + 0.16, M.trim); } G.box(-3, 2.3, t, 3, 2.75, t + 0.3, M.trim, 1 | 16 | 32); }
+    if (p.L === 2 || p.L === 0) G.box(-3, FL - 0.18, t, 3, FL, t + 0.22, M.trim, 1 | 16 | 32);
+  }
+  /** A round-arched frieze's little arch. */
+  function circleArc(G, s, y, r, m, t, col) { for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI, b = (i + 1) / 4 * Math.PI, p = (q, u) => [s + Math.cos(q) * u, y + Math.sin(q) * u, t]; G.quad(p(a, r - m), p(a, r + m), p(b, r + m), p(b, r - m), col); } G.quad([s - r - m, y, t], [s + r + m, y, t], [s + r + m, y - 0.02, t], [s - r - m, y - 0.02, t], col); }
+  // --------------------------------------------------------------------- THE BOMBED TENEMENT (block5), house by house
+  const RENDERS = [0x6e6450, 0x5f5a4d, 0x776e5b, 0x575345, 0x6f5f45, 0x625444, 0x5b6358, 0x6d5247, 0x59606a, 0x7a7160], ROOMS = [0x7d8a86, 0x8d8a6a, 0x9a8878, 0x7a7f8c, 0x9c9582, 0x86786a, 0x6f7f6d];
+  /** A house's own face, off its letter and the block's seed. */
+  const BRICKS = [0x5c2a17, 0x552818, 0x64321d, 0x4a2214, 0x601c0c, 0x5a3220];
+  function houseOf(r, c) {
+    const H = r.houses || (r.houses = {}); if (H[c]) return H[c]; const i = c.charCodeAt(0) - 65, q = k => hsh(i, k, 5, r.seed), os = r.opts.style, st = os === 'brick' ? 1 : os === 'stone' ? 2 : os === 'render' ? 0 : q(1) < 0.42 ? 0 : q(1) < 0.72 ? 1 : 2, fl = (r.D.high && r.D.high[c]) || r.D.storeys || 5, up = Math.max(0, fl - 4), col = st === 1 ? hex(BRICKS[(q(9) * BRICKS.length) | 0], 0.86 + q(2) * 0.26) : st === 2 ? mulc(q(9) < 0.5 ? COL.sand : COL.tuff, 0.72 + q(2) * 0.2) : hex(RENDERS[(q(2) * RENDERS.length) | 0], 0.9 + q(9) * 0.25);
+    return (H[c] = { i, st, col, trim: st === 1 ? mulc(COL.sand, 0.8 + q(3) * 0.2) : mulc(col, 1.2), fl, base: Math.min(4, fl) * FL, up: r.ruin > 0.15 ? (q(4) < r.ruin * 0.75 ? 0 : up) : up, upAll: up, ped: q(5) < 0.5 ? 1 : 2, orl: q(6) < 0.35, u0: 99, u1: -1, burnt: r.ruin > 0.15 && q(7) < 0.5 + r.ruin * 0.5, shop: q(8) < 0.6 });
+  }
+  /** Which way a panel of a block looks: 'f' a street, 'b' the yard, 'g' the blind end of a row. */
+  const blockSide = (D, u, v, e) => { const k = D.deep; if (!k) return e === 2 ? 'f' : e === 0 ? 'b' : 'g'; if (e === 2) return 'f'; if (e === 1) return 'f'; if (e === 3) return u === 0 && v >= D.d - k ? 'g' : 'b'; return v === 0 && u >= D.w - k ? 'g' : 'b'; };
+  function blockSkin(G, p, lod, M) {
+    const h = houseOf(p.r, p.c), sd = blockSide(p.r.D, p.u, p.v, p.e), front = sd === 'f', back = sd === 'b', col = front ? h.col : mulc(COL.brick, 0.9 + (h.i % 5) * 0.06), tr = h.trim, t = 0.34;
+    if (!front && !back) { wall(G, p, { col: mulc(COL.brick, 0.95), ic: roomTint(p), plainIn: 1, t1: 0.22, t0: -0.22 }, lod); return; }                                   // a gable end: bare brick
+    if (front && p.L === 0) {   // the street: shops under wide flat heads, or rusticated bays, the house door between
+      const shop = h.shop && p.kind === K_WINDOW && !p.holes, o = { col: mulc(h.st === 1 ? tr : col, 0.92), ic: roomTint(p), win: shop ? [{ s: -1.45, w: 2.2, y0: 0.55, y1: 2.62, top: 'flat' }, { s: 1.45, w: 2.2, y0: 0.55, y1: 2.62, top: 'flat' }] : PAIR(1.2, 0.85, 2.5, 'seg'), door: [{ s: 0, w: 1.5, y0: 0, y1: 2.55, top: 'round', foot: 0 }], t1: t, plain: h.st === 0 };
+      wall(G, p, o, lod); if (lod || p.kind === K_RUBBLE || p.holes) return; if (!shop) for (let k = 0; k < 5; k++) G.box(-3, 0.5 + k * 0.5, t, 3, 0.53 + k * 0.5, t + 0.012, mulc(o.col, 0.6), 1);
+      if (shop) { for (const w of o.win) { const g = hsh(p.seed, w.s > 0 ? 1 : 2, 3, 4); if (g < 0.5) for (let k = 0; k < 3; k++) if (hsh(p.seed, k, w.s > 0 ? 5 : 6, 4) < 0.6) G.box(w.s - 1.1, 0.6 + k * 0.62, t - 0.24, w.s + 1.1, 1.14 + k * 0.62, t - 0.18, mulc(COL.wood, 0.8 + g * 0.6), 3 | 16 | 32); G.box(w.s - 0.04, w.y0, t - 0.2, w.s + 0.04, w.y1, t - 0.1, COL.iron, 13); } G.box(-2.9, 2.62, t, 2.9, 2.94, t + 0.14, hsh(h.i, 3, 3, p.r.seed) < 0.5 ? mulc(COL.woodD, 0.9) : COL.zinc, 1 | 16 | 32); }
+      else for (const q of opsOf(p, o) || []) hood(G, q, 0.2, t, 0.1, tr, 8); G.box(-3, FL - 0.1, t, 3, FL + 0.12, t + 0.3, tr, 1 | 16 | 32 | (p.run.i === 0 ? 8 : 0) | (p.run.i === p.run.n - 1 ? 4 : 0)); return;
+    }
+    // an oriel over the door of some: three storeys of it, standing out over the pavement
+    const or = front && h.orl && p.L > 0 && p.run.i === Math.floor(p.run.n / 2) && !p.holes && p.kind === K_WINDOW, o = { col, plain: h.st === 0 && front, plainIn: h.st === 0 && front ? undefined : 1, ic: roomTint(p), t1: t, win: front ? PAIR(1.16, 0.7, 2.66, h.st === 2 ? 'seg' : 'flat') : PAIR(1.05, 0.8, 2.45, 'seg') };
+    wall(G, p, o, lod); if (p.kind === K_RUBBLE) return;
+    if (or) { const d = 0.95, y = p.y; G.poly([[-2.5, 0, t], [-1.9, 0, t + d], [-1.9, FL, t + d], [-2.5, FL, t]], col); G.poly([[1.9, 0, t + d], [2.5, 0, t], [2.5, FL, t], [1.9, FL, t + d]], col); if (lod > 1) { G.quad([-1.9, 0, t + d], [1.9, 0, t + d], [1.9, FL, t + d], [-1.9, FL, t + d], col); for (const s of [-0.95, 0.95]) G.quad([s - 0.5, 0.7, t + d + 0.03], [s + 0.5, 0.7, t + d + 0.03], [s + 0.5, 2.6, t + d + 0.03], [s - 0.5, 2.6, t + d + 0.03], COL.dark); } else { const w = [{ s: -0.95, w: 1.05, y0: 0.7, y1: 2.6, top: 'flat' }, { s: 0.95, w: 1.05, y0: 0.7, y1: 2.6, top: 'flat' }]; face(G, -1.9, 1.9, 0, FL, w, t + d, col); for (const q of w) { reveal(G, q, t + d - 0.3, t + d, mulc(col, 0.75)); hood(G, q, 0.13, t + d, 0.07, tr); } G.box(-2.0, FL - 0.18, t + d - 0.1, 2.0, FL, t + d + 0.1, tr, 63); } if (p.L === 1) G.poly([[-2.5, 0, t], [2.5, 0, t], [1.9, 0, t + d], [-1.9, 0, t + d]], mulc(col, 0.7)); if (p.L === 3) { G.poly([[-1.9, FL, t + d], [1.9, FL, t + d], [2.5, FL + 0.7, t], [-2.5, FL + 0.7, t]], COL.slate); } return; }
+    if (lod || p.holes) return;
+    if (p.kind === K_WINDOW) for (const q of o.win) { const s = hsh(p.seed, q.s > 0 ? 1 : 2, 41, 1);
+      if (front) { hood(G, q, 0.16, t, 0.09, tr, 8); G.box(q.s - 0.85, q.y0 - 0.16, t, q.s + 0.85, q.y0, t + 0.2, tr, 1 | 4 | 8 | 16 | 32); if (p.L < 3 && h.st === 0) { const pd = h.ped === 1 ? p.L === 1 : (p.run.i + (q.s > 0 ? 1 : 0)) & 1, y = q.y1 + 0.18; G.box(q.s - 0.86, y, t, q.s + 0.86, y + 0.1, t + 0.24, tr, 1 | 4 | 8 | 16 | 32); if (pd) { G.tri([q.s - 0.86, y + 0.1, t + 0.2], [q.s + 0.86, y + 0.1, t + 0.2], [q.s, y + 0.34, t + 0.2], tr); } } else if (h.st === 1) for (const k of [-1, 1]) for (let j = 0; j < 3; j++) G.box(q.s + k * 0.72 - 0.14, q.y0 + 0.25 + j * 0.62, t, q.s + k * 0.72 + 0.14, q.y0 + 0.52 + j * 0.62, t + 0.1, tr, 1 | 4 | 8 | 16 | 32); }
+      else G.box(q.s - 0.66, q.y0 - 0.1, t, q.s + 0.66, q.y0, t + 0.12, tr, 1 | 16 | 32);
+      if (s < (h.burnt ? 0.12 : 0.6)) pane(G, q, t - 0.26, { panes: 1, frame: mulc(COL.renderW, 0.8) }, p);
+      if (h.burnt && s > 0.35) { const y = q.y1 + 0.02; G.plain(() => G.poly([[q.s - 0.5, y, t + 0.1], [q.s + 0.5, y, t + 0.1], [q.s + 0.3, Math.min(FL, y + 0.55), t + 0.1], [q.s - 0.36, Math.min(FL, y + 0.5), t + 0.1]], mulc(col, 0.3))); } }
+    G.box(-3, FL - 0.16, t, 3, FL, t + (p.L === 0 || p.L === 3 ? 0.22 : 0.12), front ? tr : mulc(col, 0.9), 1 | 16 | 32);
+    if (front && (p.run.i === 0 || p.run.i === p.run.n - 1)) { const s = p.run.i === 0 ? -1 : 1; for (let i = 0; i < 4; i++) G.box(s > 0 ? 3 - (i & 1 ? 0.35 : 0.6) : -3, i * 0.75 + 0.03, t, s > 0 ? 3 : -3 + (i & 1 ? 0.35 : 0.6), i * 0.75 + 0.7, t + 0.07, tr, 1 | (s > 0 ? 8 : 4)); }
+  }
+  /** What colour the room behind a panel was: every flat had its own paint, and the shell shows them all. */
+  function roomTint(p) { const k = hsh(p.c.charCodeAt(0), p.L, (p.u * 3 + p.v) >> 1, p.r.seed), c = hex(ROOMS[(k * 7) | 0], 0.85); return p.r.ruin > 0.15 ? mulc(c, 0.42 + 0.5 * hsh(p.L, p.c.charCodeAt(0), 9, p.r.seed)) : c; }
+  /** Two houses' party wall, or a cross wall: brick, with each storey's plaster still on it and the flues' black. */
+  function blockInside(G, p, lod, M) {
+    const h = houseOf(p.r, p.c), a = roomTint(p), b = roomTint(Object.assign({}, p, { c: p.nc })); wall(G, p, { col: a, ic: b, plain: 1, t0: -0.2, t1: 0.2 }, lod); if (lod || p.kind === K_RUBBLE || p.holes) return;
+    for (const q of [1, -1]) { const k = hsh(p.seed, q + 2, 7, 1); if (k < 0.45) { G.push(0, 0, 0, q > 0 ? 0 : Math.PI); const s = -2 + k * 6; G.box(s - 0.5, 0, 0.2, s + 0.5, FL, 0.42, mulc(COL.brick, 0.9), 1 | 4 | 8); G.plain(() => G.quad([s - 0.28, 0.05, 0.43], [s + 0.28, 0.05, 0.43], [s + 0.22, 0.85, 0.43], [s - 0.22, 0.85, 0.43], COL.char)); G.pop(); } else if (p.r.ruin > 0.15) { G.push(0, 0, 0, q > 0 ? 0 : Math.PI); const x = -2.4 + k * 3, w = 1.2 + k * 2; G.poly([[x, 0.4, 0.206], [x + w, 0.2, 0.206], [x + w * 0.9, 1.9, 0.206], [x + w * 0.3, 2.5, 0.206]], mulc(COL.brick, 0.9)); G.pop(); } }
+  }
+  /** The storeys over the wall grid's fourth, on each front that still stands so high. */
+  function blockAbove(G, p, lod, M) {
+    const h = houseOf(p.r, p.c), sd = blockSide(p.r.D, p.u, p.v, p.e), front = sd === 'f'; if (sd === 'g') return; if (h.st === 0 && front) G.nk = 0.5; const col = front ? h.col : mulc(COL.brick, 0.9 + (h.i % 5) * 0.06), n = h.up, r = p.r; G.push(0, FL, 0);
+    for (let k = 0; k < n; k++) { storey(G, 6, k * FL, (k + 1) * FL, { n: 2, w: 1.1, sill: 0.75, head: 2.45, top: front ? 'round' : 'seg', th: 0.45, frame: front ? 0.14 : 0, trim: h.trim, col2: roomTint(Object.assign({}, p, { L: 4 + k })), sillD: 0.16, mull: 2, glassy: h.burnt ? 0.05 : 0.6, line: 1, lineD: 0.16, join: mulc(COL.renderW, 0.8) }, 0.34, col, lod, r, p.seed); }
+    if (n) corner(G, p, 0, n * FL, 0.34, col); G.nk = 1;
+    if (n === h.upAll && (front || !h.burnt)) cornice(G, 6, n * FL, 0.34, 0.6, front ? 0.55 : 0.25, h.trim, lod, front ? 1.0 : 0); else { if (h.st === 0 && front) G.nk = 0.5; broken(G, 6, n * FL, 0.34, 0.5, r.ruin > 0.15 ? 2.6 : 0.01, col, lod, r, p.seed); G.nk = 1; } G.pop();
+  }
+  /** The party walls over the wall grid with their chimneys, and the roofs, or their bones: row by row, each in a frame of
+   *  its own (x along the row, z out to the street). */
+  function blockParts(r, M) {
+    const D = r.D, k = D.deep, out = [], row = (G, lod, L, hs, dp, first, last) => hs.forEach((hh, i) => blockTop(G, lod, r, hh, dp, i === 0 && first, i === hs.length - 1 && last));
+    out.push(['roof', (G, lod) => {
+      if (!k) { row(G, lod, D.w * CELL, D.houses, D.d * CELL, true, true); return; }
+      const W = D.w * CELL, H = D.d * CELL, dp = k * CELL; G.push(0, 0, H - dp); row(G, lod, W - dp, D.south, dp, true, false); G.pop();
+      G.frame([W - dp, 0, H - dp], [0, 0, -1], [0, 1, 0], [1, 0, 0]); row(G, lod, H - dp, D.east, dp, false, true); G.pop(); cornerTop(G, lod, r, W, H, dp);
+    }]); return out;
+  }
+  function blockTop(G, lod, r, hh, dp, first, last) {
+    const c = hh[2], i = c.charCodeAt(0) - 65, h = houseOf(r, c), yb = h.base, x0 = hh[0] * CELL, x1 = x0 + hh[1] * CELL, y0 = yb + h.upAll * FL, sound = r.ruin <= 0.15 || (!h.burnt && h.up === h.upAll), yr = y0 + Math.min(6.2, dp * 0.33), zr = dp / 2, slate = hsh(i, 9, 9, r.seed) < 0.5 ? COL.slate : COL.tile;
+    // the party wall to the next house (and the row's free end): a gable of brick, its stacks over the ridge
+    for (const e of [0, 1]) { if (e && !last) continue; const X = e ? x1 : x0, n = lod ? 5 : 14, th = 0.24, top = z => y0 + (1 - Math.abs(z - zr) / zr) * (yr - y0) + 0.35; for (let k = 0; k < n; k++) { const a = dp * k / n, b = dp * (k + 1) / n, m = (a + b) / 2, f = r.ruin > 0.15 ? 1 - r.ruin * (0.15 + 0.75 * Math.pow(Math.abs(m - zr) / zr, 0.8)) * (0.45 + hsh(i * 2 + e, k >> 1, 5, r.seed) * 0.9) : 1, t = yb + (top(m) - yb) * clamp(f, 0.04, 1); G.box(X - th, yb, a, X + th, t, b, mulc(COL.brick, 0.92 + hsh(k, i, 6, r.seed) * 0.12), 4 | 8 | 16 | 1 | 2); }
+      for (const z of [zr - 1.7, zr + 2.4]) if (hsh(i, z | 0, 8 + e, r.seed) > r.ruin * 0.35) { const tY = yr + 1.5 + hsh(i, z | 0, 7, r.seed); G.box(X - 0.34, yb, z - 0.55, X + 0.34, tY, z + 0.55, mulc(COL.brick, 1.05), 31); if (!lod) { G.box(X - 0.42, tY - 0.35, z - 0.63, X + 0.42, tY - 0.12, z + 0.63, mulc(COL.brick, 1.15), 63); for (const q of [-0.3, 0.1]) G.frustum(X, z + q, tY, tY + 0.45, 0.13, 0.11, 6, COL.tile); } } }
+    const slope = (za, zb, col) => { const nn = Math.max(2, Math.round((x1 - x0) / 3)); for (let k = 0; k < nn; k++) for (let j = 0; j < 2; j++) { if (r.ruin > 0.15 && hsh(k + i * 7, j * 3 + (za > zb ? 1 : 0), 13, r.seed) < r.ruin * 0.5) continue; const a = x0 + (x1 - x0) * k / nn, b = x0 + (x1 - x0) * (k + 1) / nn, z0 = lerp(za, zb, j / 2), z1 = lerp(za, zb, (j + 1) / 2), q0 = lerp(y0, yr, j / 2), q1 = lerp(y0, yr, (j + 1) / 2), P = [[a, q0 + 0.25, z0], [b, q0 + 0.25, z0], [b, q1 + 0.25, z1], [a, q1 + 0.25, z1]]; G.poly(za > zb ? P : P.slice().reverse(), col); G.poly(za > zb ? P.slice().reverse() : P, COL.woodD); } };
+    if (sound) { slope(dp + 0.45, zr, slate); slope(-0.35, zr, slate); if (lod < 2) for (let k = 0; k < hh[1]; k++) { const X = x0 + 3 + k * CELL, z = dp - 1.4; if (hsh(k, i, 15, r.seed) < 0.3) continue; G.box(X - 0.75, y0 + 0.9, z - 3, X + 0.75, y0 + 2.7, z, { c: slate, top: slate }, 4 | 8); G.quad([X - 0.75, y0 + 0.9, z], [X + 0.75, y0 + 0.9, z], [X + 0.75, y0 + 2.7, z], [X - 0.75, y0 + 2.7, z], h.trim); G.quad([X - 0.45, y0 + 1.2, z + 0.02], [X + 0.45, y0 + 1.2, z + 0.02], [X + 0.45, y0 + 2.4, z + 0.02], [X - 0.45, y0 + 2.4, z + 0.02], COL.dark); G.quad([X - 0.95, y0 + 2.65, z + 0.2], [X + 0.95, y0 + 2.65, z + 0.2], [X + 0.95, y0 + 3.2, z - 3], [X - 0.95, y0 + 3.2, z - 3], slate); } }
+    if ((!sound || r.ruin > 0.15) && lod < 2 && h.up === h.upAll && hsh(i, 17, 1, r.seed) < 0.6) { rafters(G, x0 + 0.8, x1 - 0.8, dp - 0.2, y0, zr, yr, 1.5, COL.char, r, i * 3 + 200); rafters(G, x0 + 0.8, x1 - 0.8, 0.2, y0, zr, yr, 1.5, COL.char, r, i * 3 + 201); }
+    if (r.ruin > 0.15 && (h.up < h.upAll || h.burnt)) { bank(G, x0 + 1.5, x1 - 1.5, dp + 1.0, 1.7 + r.ruin * 0.8, 0.5 + r.ruin * 1.1 * hsh(i, 19, 1, r.seed), mulc(mixc(COL.brick, COL.dust, 0.62), 0.78), i * 5 + r.seed % 97); if (lod < 2) bank(G, x0 + 1.5, x1 - 1.5, -0.9, 1.6, 0.8, mulc(mixc(COL.brick, COL.dust, 0.62), 0.78), i * 5 + 3 + r.seed % 97); }
+  }
+  /** The corner house: a round turret hung on its corner from the first floor up, a helm on it, or what the fire left. */
+  function cornerTop(G, lod, r, W, H, dp) {
+    const h = houseOf(r, r.D.cornerH), y0 = h.base + h.upAll * FL, sound = r.ruin <= 0.15 || (!h.burnt && h.up === h.upAll), R = 2.0, X = W - 0.35, Z = H - 0.35, top = h.base + h.up * FL + (sound ? 2.2 : 0), n = lod > 1 ? 6 : 10, sl = hsh(3, 9, 9, r.seed) < 0.6 ? COL.slate : COL.copper, nk = G.nk; if (h.st === 0) G.nk = 0.5;
+    const pts = arcPts(X, Z, R, -Math.PI / 2 - 0.35, Math.PI + 0.35, n); for (let y = FL, k = 0; y < top - 0.5; y += FL, k++) { const y1 = Math.min(top, y + FL); for (let i = 0; i < n; i++) on(G, pts[i + 1], pts[i], 0, L => storey(G, L, y, y1, y1 - y > 2.5 && (i % 2 === 1) ? { n: 1, w: L * 0.62, sill: 0.75, head: 2.55, top: 'flat', th: 0.35, frame: 0.12, trim: h.trim, col2: hex(ROOMS[k % 7], 0.5) } : { n: 1, th: 0.35 }, 0, h.col, lod, r, 600 + k)); if (lod < 2) G.ring(X, Z, y1 - 0.16, y1, R + 0.16, R + 0.16, n + 4, h.trim); }
+    G.nk = nk; G.frustum(X, Z, FL - 1.5, FL, 0.4, R + 0.05, lod > 1 ? 6 : 12, h.trim); if (sound) { G.ring(X, Z, top, top + 0.4, R + 0.3, R + 0.3, 12, h.trim); G.frustum(X, Z, top + 0.4, top + 5.4, R + 0.35, 0.1, lod > 1 ? 6 : 12, sl); finial(G, X, top + 5.2, Z, 0.9, COL.copper, lod); } else if (lod < 2) for (let i = 0; i < n; i++) on(G, pts[i + 1], pts[i], 0, L => broken(G, L, top, 0, 0.35, 1.6, h.col, lod, r, 620 + i));
+    if (sound) { const a = W - dp - 0.3, b = W + 0.4, c = H - dp - 0.3, d = H + 0.4, P = [(a + b) / 2, y0 + 5.2, (c + d) / 2]; G.tri([a, y0 + 0.25, d], [b, y0 + 0.25, d], P, sl === COL.copper ? COL.slate : sl); G.tri([b, y0 + 0.25, d], [b, y0 + 0.25, c], P, COL.slate); G.tri([b, y0 + 0.25, c], [a, y0 + 0.25, c], P, COL.slate); G.tri([a, y0 + 0.25, c], [a, y0 + 0.25, d], P, COL.slate); }
+    else { bank(G, W - dp + 1, W - 1, H + 1.1, 2.0, 1.0, mulc(mixc(COL.brick, COL.dust, 0.62), 0.78), 631); if (lod < 2) for (let i = 0; i < 3; i++) heap(G, W + 1.2, 0, H - dp + 1.5 + i * dp / 3.2, 1.8, 0.9, mulc(mixc(COL.brick, COL.dust, 0.62), 0.78), 640 + i); }
+  }
+  // ============================================================================================ ARNHEM, September 1944
+  // THE ROAD BRIDGE (1935): a Langer arch of 120 m between side spans of 49.98 m, 23.2 m wide (structurae.net/john-frostbrug).
+  // Along z: 0 the north abutment (the town), 222 the south; x across, its middle at 12. y 0 is the water; the deck at h.
+  const ARN = { span: 120, side: 49.98, w: 23.2, rise: 17.4, ax: 6.7 };
+  function arnhemParts(r) {
+    const h = r.deck, c = mulc(COL.steel, 1.05), cd = mulc(COL.steel, 0.75), z1 = 1 + ARN.side, z2 = z1 + ARN.span, z3 = z2 + ARN.side, X = 12, W = ARN.w / 2, conc = mulc(COL.conc, 0.6);
+    const Y = r.lineY, dy = z => h + (Y ? Y(z) : 0);
+    const rail = (G, za, zb, lod) => { for (const s of [-1, 1]) { const x = X + s * (W - 0.15); if (lod > 1) { G.sheet([[x, h + 0.2, za], [x, h + 0.2, zb], [x, h + 1.15, zb], [x, h + 1.15, za]], cd); continue; } G.bar([x, h + 1.12, za], [x, h + 1.12, zb], 0.1, 0.09, c); G.bar([x, h + 0.65, za], [x, h + 0.65, zb], 0.05, 0.06, c); const n = Math.round((zb - za) / 2.0); for (let i = 0; i <= n; i++) { const z = lerp(za, zb, i / n); G.box(x - 0.05, h, z - 0.05, x + 0.05, h + 1.12, z + 0.05, c, 15); } if (!lod) for (let i = 0; i < n; i++) for (let k = 1; k < 6; k++) { const z = lerp(za, zb, (i + k / 6) / n); G.sheet([[x, h + 0.12, z - 0.012], [x, h + 0.12, z + 0.012], [x, h + 1.1, z + 0.012], [x, h + 1.1, z - 0.012]], cd); } } };
+    /** The deck from za to zb: the road between the arches, the cycle and foot paths outside them, the girders under it. */
+    const deck = (G, za, zb, dep, lod) => {
+      G.box(X - 5.9, h - 0.3, za, X + 5.9, h, zb, cd, 32); G.deck(() => G.quad([X - 5.9, h, zb], [X + 5.9, h, zb], [X + 5.9, h, za], [X - 5.9, h, za], mulc(COL.concD, 0.42))); for (const s of [-1, 1]) { const a = X + s * 7.4, b = X + s * W, x0 = Math.min(a, b), x1 = Math.max(a, b); G.box(x0, h - 0.2, za, x1, h + 0.16, zb, { c: cd, top: mulc(COL.brick, 0.8) }, 63 & ~3); G.box(X + s * ARN.ax - 0.35, h - dep, za, X + s * ARN.ax + 0.35, h + 0.55, zb, c, 63 & ~3); G.box(x0, h - 0.75, za, x1, h - 0.2, zb, cd, 4 | 8 | 32); }
+      if (lod > 1) return; const n = Math.round((zb - za) / 6); for (let i = 0; i <= n; i++) { const z = lerp(za, zb, i / n); G.box(X - W + 0.3, h - 1.25, z - 0.18, X + W - 0.3, h - 0.3, z + 0.18, cd, 3 | 32); if (!lod) for (const s of [-1, 1]) G.box(X + s * ARN.ax + s * 0.36 - 0.05, h - dep, z - 0.09, X + s * ARN.ax + s * 0.36 + 0.05, h + 0.5, z + 0.09, c, 63); }
+      if (!lod) for (const s of [-3.6, 0, 3.6]) G.box(X + s - 0.12, h - 0.9, za, X + s + 0.12, h - 0.3, zb, cd, 4 | 8 | 32); for (const s of [-1, 1]) if (!lod) G.box(X + s * 5.9 - 0.12, h, za, X + s * 5.9 + 0.12, h + 0.18, zb, conc, 63);
+    };
+    const arch = (G, lod) => {
+      deck(G, z1, z2, 2.4, lod); rail(G, z1, z2, lod); const n = lod > 1 ? 10 : lod ? 16 : 32, yA = t => h + 0.5 + 4 * ARN.rise * t * (1 - t);
+      for (const s of [-1, 1]) { const x = X + s * ARN.ax; for (let i = 0; i < n; i++) { const a = i / n, b = (i + 1) / n, p = [x, yA(a), lerp(z1, z2, a)], q = [x, yA(b), lerp(z1, z2, b)]; G.bar(p, q, 0.95, 1.15, c, [1, 0, 0]); }
+        for (let i = 1; i < 16; i++) { const t = i / 16, z = lerp(z1, z2, t); if (lod > 1 && (i & 1)) continue; G.bar([x, h + 0.5, z], [x, yA(t), z], lod > 1 ? 0.35 : 0.24, 0.3, c, [0, 0, 1]); } }
+      // the wind bracing over the road, where the arches leave it headroom
+      const m = 8; for (let i = 0; i <= m; i++) { const t = lerp(0.2, 0.8, i / m), z = lerp(z1, z2, t), y = yA(t); G.bar([X - ARN.ax, y, z], [X + ARN.ax, y, z], 0.5, 0.6, c); if (i < m && lod < 2) { const u = lerp(0.2, 0.8, (i + 1) / m), z4 = lerp(z1, z2, u), y4 = yA(u), M = [X, (y + y4) / 2, (z + z4) / 2]; for (const s of [-1, 1]) { G.bar([X + s * ARN.ax, y, z], M, 0.3, 0.34, cd); G.bar([X + s * ARN.ax, y4, z4], M, 0.3, 0.34, cd); } } }
+    };
+    const sides = (G, lod) => { for (const e of [[1, z1], [z2, z3]]) { deck(G, e[0], e[1], 2.0, lod); rail(G, e[0], e[1], lod); if (lod < 2) for (const s of [-1, 1]) { const x = X + s * ARN.ax, zp = e[0] < 10 ? e[1] : e[0], q = e[0] < 10 ? -1 : 1; for (let i = 0; i < 6; i++) { const a = i * 2.2, b = (i + 1) * 2.2, d = k => 2.0 + 1.9 * Math.pow(1 - k / 13.2, 2); G.quad(...[[x + 0.36, h - d(a), zp + q * a], [x + 0.36, h - d(b), zp + q * b], [x + 0.36, h - 2, zp + q * b], [x + 0.36, h - 2, zp + q * a]][q > 0 ? 'reverse' : 'slice'](), c); G.quad(...[[x - 0.36, h - d(a), zp + q * a], [x - 0.36, h - d(b), zp + q * b], [x - 0.36, h - 2, zp + q * b], [x - 0.36, h - 2, zp + q * a]][q > 0 ? 'slice' : 'reverse'](), c); G.quad(...[[x - 0.36, h - d(a), zp + q * a], [x + 0.36, h - d(a), zp + q * a], [x + 0.36, h - d(b), zp + q * b], [x - 0.36, h - d(b), zp + q * b]][q > 0 ? 'slice' : 'reverse'](), cd); } } } };
+    const piers = (G, lod) => {
+      for (const z of [z1, z2]) { const n = lod > 1 ? 4 : 10, hw = 2.6, ring = (k, y) => { const p = []; for (let i = 0; i <= n; i++) { const t = -Math.PI / 2 + i / n * Math.PI; p.push([X + 11 + Math.cos(t) * hw * k, y, z + Math.sin(t) * hw * k]); } for (let i = 0; i <= n; i++) { const t = Math.PI / 2 + i / n * Math.PI; p.push([X - 11 + Math.cos(t) * hw * k, y, z + Math.sin(t) * hw * k]); } return p; };
+        const lv = [[1.25, -7], [1.16, -0.1], [1.15, 1.2], [1, 1.5], [0.92, h - 5.4], [1.08, h - 4.9], [1.08, h - 4.1]]; for (let i = 0; i < lv.length - 1; i++) { const a = ring(...lv[i]), b = ring(...lv[i + 1]), m = a.length; for (let k = 0; k < m; k++) G.quad(a[(k + 1) % m], a[k], b[k], b[(k + 1) % m], i ? mulc(conc, i < 3 ? 0.7 : i > 3 ? 1.1 : 1) : COL.deep); } const t = ring(1.08, h - 4.1); for (let k = 1; k < t.length - 1; k++) G.tri(t[0], t[k + 1], t[k], conc); for (const s of [-1, 1]) G.box(X + s * ARN.ax - 0.8, h - 4.1, z - 0.8, X + s * ARN.ax + 0.8, h - 3.8, z + 0.8, cd, 31); }
+      // the abutments: concrete faced with stone, a squat pylon each side of the road with a lamp on it
+      for (const e of [[1, -1], [z3, 1]]) { const za = e[1] < 0 ? -5 : z3 - 2.5, zb = e[1] < 0 ? 3.5 : z3 + 5; G.box(-0.6, -7, za, 24.6, h - 0.32, zb, conc, 63 & ~32); for (const s of [-1, 1]) { const x = X + s * (W - 0.6); G.box(x - 1.3, h - 0.4, za + 0.6, x + 1.3, h + 3.6, zb - 0.6, conc, 31); G.box(x - 1.5, h + 3.3, za + 0.4, x + 1.5, h + 3.7, zb - 0.4, mulc(conc, 1.1), 63); if (lod < 2) { G.box(x - 0.09, h + 3.7, (za + zb) / 2 - 0.09, x + 0.09, h + 7.2, (za + zb) / 2 + 0.09, COL.iron, 15); G.frustum(x, (za + zb) / 2, h + 7.2, h + 7.9, 0.2, 0.34, 6, COL.zinc, 0, 3); } } if (!lod) for (let i = 0; i < 6; i++) { const y = 0.6 + i * 1.2; if (y > h - 1) break; const z = e[1] < 0 ? 3.52 : z3 - 2.52; G.box(-0.6, y, z - 0.03, 24.6, y + 0.06, z + 0.03, mulc(conc, 0.7), 3); } }
+      if (lod < 2) for (let i = 0; i < 10; i++) for (const s of [-1, 1]) { const z = 14 + i * 21.5, x = X + s * (W - 0.5); G.box(x - 0.07, h, z - 0.07, x + 0.07, h + 6.4, z + 0.07, COL.iron, 15); G.bar([x, h + 6.4, z], [x - s * 1.6, h + 6.9, z], 0.08, 0.08, COL.iron); }
+    };
+    return [['arch', arch], ['sides', sides], ['piers', piers]];
+  }
+  /** The deck in the simulation: the bridge layer's (assets/bridges120.js), under a kind of its own that draws nothing —
+   *  a road the search, the vehicles and the parapet cover know, the bed drawn under it and the water over that. */
+  /** The bridge layer taught two things: a deck whose drawing is somebody else's, and ground drawn lower than it is. */
+  function teachBridges(B) {
+    if (B.KINDS.landmark122) return; B.KINDS.landmark122 = { name: 'Road bridge', cls: 3, cells: 4, cover: 0.25, clear: 1, max: 600, surf: 'road', color: 0x4d5a55 };
+    const a0 = B._applyDrawn, b0 = B._build, w0 = B._walls; if (w0) B._walls = function (gm, rec, mat) { return rec.kind === 'landmark122' ? null : w0.call(this, gm, rec, mat); };
+    B._applyDrawn = function (gm) { a0.call(this, gm); let any = false; for (const rec of this.list) if (rec.land122) for (const q of rec.land122) { const H = gm.terrain.h; this.drawH[q[0]] = Math.min(H[q[0]], lerp(H[q[1]], H[q[2]], q[3])); this.wet[q[0]] = 0; any = true; } for (const q of L122.low || []) { this.drawH[q[0]] = q[1]; this.wet[q[0]] = q[2] ? 1 : 0; any = true; } if (any) touchLow(gm); };
+    // (its redraw drops every drawn height; with no bridge of its own on the map it would not come back for ours)
+    const rd = B.redraw; B.redraw = function (gm) { const q = rd.call(this, gm); if (!this.list.length && L122.low && L122.low.length && gm && gm.terrain) applyLow(gm); return q; };
+    B._build = function (gm, rec) { const P = root.BRIDGES120PACK; if (rec.kind === 'landmark122' && P && !P.kinds.landmark122) P.kinds.landmark122 = { meta: { mode: 'stretch', W: 24, S0: 60, pierW: 0, smax: 1e6, smin: 1 }, pieces: {} }; return b0.call(this, gm, rec); };
+  }
+  const touchLow = g => { const T = g.terrain, N = GRID, seen = new Set(); for (const q of (L122.low || []).concat(...root.Bridges120.list.map(r => r.land122 || []))) { const x = q[0] % N, z = (q[0] / N) | 0, k = (z >> 2) * N + (x >> 2); if (seen.has(k)) continue; seen.add(k); T._touch(x, z, 4); if (g.foliage && g.foliage._touch) g.foliage._touch(x, z); } T.heightsDirty = T.colorsDirty = true; if (T._hasWater && T._maskWater) { T._maskWater(); T._updateWaterColors(); } };
+  /** Cells [index, height units] whose ground is DRAWN at that height (the simulation's stays): under a viaduct. */
+  function lower(g, cells) {
+    const B = root.Bridges120, T = g.terrain; if (!B || !B._ensure || !T || !T._touch) return; teachBridges(B); L122.low = (L122.low || []).concat(cells);
+    if (B.list.length) { if (B._drawn) B._applyDrawn(g); return; }
+    applyLow(g);
+  }
+  function applyLow(g) { const B = root.Bridges120, T = g.terrain; B._ensure(g); B.drawH.fill(NaN); B.wet.fill(0); for (const q of L122.low) { B.drawH[q[0]] = q[1]; if (q[2]) B.wet[q[0]] = 1; } T._drawH120 = B.drawH; T._wet120 = B.wet; touchLow(g); }
+  /** The map's own roadway under a bridge drawn at an angle: every cell of it inside the bridge's outline is drawn at the
+   *  level of the first cell beside the roadway, river bed and water where that is the river. */
+  function turnedDeck(r) {
+    if (r._lowered) return; r._lowered = true; const T = r.S.terrain, N = GRID, D = r.D, th = -r.turn * Math.PI / 180, C = Math.cos(th), s = Math.sin(th), W = D.w * CELL, L = D.d * CELL, H = r.deckH, out = [], wt = typeof TYPE !== 'undefined' ? TYPE.water : -1;
+    const R = Math.ceil(Math.hypot(W, L) / 2 / CELL) + 2, mx = worldToCell(r.mid[0]), mz = worldToCell(r.mid[1]), side = (x, z, q) => { for (let k = 1; k < 9; k++) { const gx = worldToCell(cellCenter(x) + q * C * TILE * k * 0.9), gz = worldToCell(cellCenter(z) + q * s * TILE * k * 0.9); if (gx < 0 || gz < 0 || gx >= N || gz >= N) return null; const i = gz * N + gx; if (T.type[i] === wt || Math.abs(T.h[i] - H) > 0.5) return { h: T.h[i], w: T.type[i] === wt, k }; } return null; };
+    for (let z = mz - R; z <= mz + R; z++) for (let x = mx - R; x <= mx + R; x++) { if (x < 0 || z < 0 || x >= N || z >= N) continue; const i = z * N + x, dx = (cellCenter(x) - r.mid[0]) / U, dz = (cellCenter(z) - r.mid[1]) / U, a = dx * C + dz * s, b = dz * C - dx * s; if (Math.abs(a) > W / 2 + 6 || Math.abs(b) > L / 2 - 1.5 || T.type[i] === wt || Math.abs(T.h[i] - H) > 0.4) continue; const p = side(x, z, -1), q = side(x, z, 1), n = !p ? q : !q ? p : p.k <= q.k ? p : q; if (n) out.push([i, n.h, n.w ? 1 : 0]); }
+    if (out.length) lower(r.S.game, out);
+  }
+  /** The ground as it is DRAWN at a world point: under a deck the street's, not the road's (`T.heightAt` is the simulation's).
+   *  For whatever lies on the ground beside or beneath one: pavements, tram rails, grass (assets/foliage.js reads it while
+   *  `decks` is true, and plants by `T.heightAt` on every other map). */
+  L122.groundAt = function (T, x, z) { const B = root.Bridges120; return T._drawH120 && B && B._drawnY ? B._drawnY(T, x, z) : T.heightAt(x, z); };
+  function layDeck(S, r, u0, u1, v0, v1, along) {
+    const B = root.Bridges120, g = S.game, T = S.terrain, N = GRID; if (!B || !B.on || !B.on(g) || r.opts.deckSim === false) return; teachBridges(B);
+    const cs = []; for (let v = v0; v <= v1; v++) for (let u = u0; u <= u1; u++) cs.push(cellOf(r, u, v)); const xs = cs.map(c => c[0]), zs = cs.map(c => c[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), zA = Math.min(...zs), zB = Math.max(...zs), ax = (r.rot & 1) === (along === 'z' ? 1 : 0) ? 'x' : 'z';
+    // the deck runs level at its height over the water; its ends are the two banks
+    const surf = TYPE.road, land = []; for (let z = zA; z <= zB; z++) for (let x = x0; x <= x1; x++) { const i = z * N + x; if (T.type[i] !== TYPE.water) { const l = localOf(r, x, z), a = cellOf(r, u0 - 1, l[1]), b = cellOf(r, u1 + 1, l[1]), I2 = c => clamp(c[1], 0, N - 1) * N + clamp(c[0], 0, N - 1); land.push([i, I2(a), I2(b), (l[0] - u0 + 0.5) / (u1 - u0 + 1)]); } T.h[i] = r.deckH; T.type[i] = surf; if (g.obstacles && g.obstacles.at && g.obstacles.at(x, z)) g.obstacles.remove(x, z); }
+    const rec = ax === 'x' ? { kind: 'landmark122', ax, s0: x0, s1: x1, c0: zA, c1: zB, lo: zA, hi: zB, site: false } : { kind: 'landmark122', ax, s0: zA, s1: zB, c0: x0, c1: x1, lo: x0, hi: x1, site: false }; rec.land122 = land; B.register(g, rec); r.deckRec = rec;
+  }
+
+  // ------------------------------------------------------------------------------ THE NORTHERN RAMP AND ITS UNDERPASS
+  /** The viaduct that carries the road down into the town: along z, its south end at the bridge (v = d - 1), its walls
+   *  following the road the map laid (each side of a strip `w` cells wide), the street's underpass `at` metres from its
+   *  north end: a portal each side, ten metres wide, its slab and the dark under it. */
+  function rampParts(r) {
+    const D = r.D, W = D.w * CELL, L = D.d * CELL, T = r.S.terrain, N = GRID, c = mulc(COL.conc, 0.6), tr = mulc(COL.conc, 0.75), dk = mulc(COL.concD, 0.42), open = D.open || 0, at0 = open ? -1e4 : r.opts.under === undefined ? L * 0.62 : +r.opts.under, uw = 11;
+    const H = (u, v) => { const q = cellOf(r, clamp(u, -1, D.w), clamp(v, -1, D.d)); return T.h[clamp(q[1], 0, N - 1) * N + clamp(q[0], 0, N - 1)] * HSCALE / U - r.baseY / U; };
+    // the road's height along the ramp (its middle lanes), the street's beside it
+    const mid = (D.w - 1) / 2, road = z => { const v = z / CELL - 0.5, a = Math.floor(v), f = v - a, h = k => (H(Math.floor(mid), k) + H(Math.ceil(mid), k)) / 2; return lerp(h(a), h(a + 1), f); }, low = (s, z) => { const v = clamp(z / CELL - 0.5, 0, D.d - 1), a = Math.floor(v), f = v - a, h = k => H(s > 0 ? D.w : -1, k); return Math.min(road(z), lerp(h(a), h(a + 1), f)); };
+    if (!r._lowered) { r._lowered = true; const cells = []; for (let v = 1; v < D.d - 1; v++) for (let u = 0; u < D.w; u++) { const q = cellOf(r, u, v), g = (u + 0.5) / D.w, y = lerp(low(-1, (v + 0.5) * CELL), low(1, (v + 0.5) * CELL), g); if (road((v + 0.5) * CELL) - y > 0.8) cells.push([q[1] * N + q[0], (y * U + r.baseY) / HSCALE - 0.04]); } if (cells.length) lower(r.S.game, cells); }
+    return [['ramp', (G, lod) => {
+      const n = Math.round(L / (lod > 1 ? 12 : 3)), x0 = -0.2, x1 = W + 0.2, slab = 1.0, AB = 10; for (let i = 0; i < n; i++) {
+        const za = L * i / n, zb = L * (i + 1) / n, ya = road(za), yb = road(zb), m = (za + zb) / 2, hole = open ? m > AB && m < L - AB : Math.abs(m - at0) < uw / 2, up = road(m) - Math.min(low(-1, m), low(1, m)); if (up < 0.5) continue; const o = 0.05;
+        G.deck(() => G.quad([x0 + 1.9, yb + o, zb], [x1 - 1.9, yb + o, zb], [x1 - 1.9, ya + o, za], [x0 + 1.9, ya + o, za], dk)); for (const s of [-1, 1]) { const a = s < 0 ? x0 : x1 - 1.9, b = s < 0 ? x0 + 1.9 : x1; G.quad([a, yb + 0.2, zb], [b, yb + 0.2, zb], [b, ya + 0.2, za], [a, ya + 0.2, za], mulc(COL.brick, 0.8)); const k = s < 0 ? b : a; G.poly(s < 0 ? [[k, ya + o, za], [k, yb + o, zb], [k, yb + 0.2, zb], [k, ya + 0.2, za]].reverse() : [[k, ya + o, za], [k, yb + o, zb], [k, yb + 0.2, zb], [k, ya + 0.2, za]], tr); }
+        for (const s of [-1, 1]) { const x = s > 0 ? x1 : x0, fa = low(s, za) - 0.4, fb = low(s, zb) - 0.4, q = (P, k) => G.poly(s > 0 ? P.slice().reverse() : P, k); // the outer wall, or over the street the slab's edge
+          if (hole) { q([[x, ya - slab, za], [x, yb - slab, zb], [x, yb + 0.2, zb], [x, ya + 0.2, za]], c); } else if (yb + 0.2 - fb > 0.3) q([[x, fa, za], [x, fb, zb], [x, yb + 0.2, zb], [x, ya + 0.2, za]], mulc(c, 0.95 + hsh(i, s + 2, 1, 4) * 0.08));
+          // the parapet
+          const i0 = x - s * 0.34; q([[x, ya + 0.2, za], [x, yb + 0.2, zb], [x, yb + 1.15, zb], [x, ya + 1.15, za]], tr); G.poly(s > 0 ? [[i0, ya + 0.2, za], [i0, yb + 0.2, zb], [i0, yb + 1.15, zb], [i0, ya + 1.15, za]] : [[i0, ya + 0.2, za], [i0, yb + 0.2, zb], [i0, yb + 1.15, zb], [i0, ya + 1.15, za]].reverse(), tr); const a = Math.min(x, i0), b = Math.max(x, i0); G.quad([a, yb + 1.15, zb], [b, yb + 1.15, zb], [b, ya + 1.15, za], [a, ya + 1.15, za], mulc(tr, 1.12));
+          if (lod < 2 && i % 2 === 0 && !hole && ya - fa > 1.4) G.box(Math.min(x, x + s * 0.3), fa, za - 0.4, Math.max(x, x + s * 0.3), ya + 0.2, za + 0.4, tr, 1 | 2 | (s > 0 ? 4 : 8)); if (lod < 2 && !hole) q([[x + s * 0.06, ya - 0.55, za], [x + s * 0.06, yb - 0.55, zb], [x + s * 0.06, yb - 0.3, zb], [x + s * 0.06, ya - 0.3, za]], mulc(tr, 1.12)); }
+        if (hole) G.quad([x0, ya - slab, za], [x1, ya - slab, za], [x1, yb - slab, zb], [x0, yb - slab, zb], mulc(c, 0.7)); }
+      // open below: a row of columns under a cross beam every `open` metres, the slab's ribs from one to the next
+      if (open) { for (const q of [0, 1]) { const z = q ? L - AB : AB, y = road(z) - slab + 0.1, f = Math.min(low(-1, z), low(1, z)) - 0.5; if (y - f > 0.5) { G.box(x0, f, z - 0.5, x1, y, z + 0.5, c, 63 & ~48); G.box(x0 - 0.25, y - 0.7, z - 0.7, x1 + 0.25, y, z + 0.7, tr, 63); for (const s of [-1, 1]) { const x = s > 0 ? x1 : x0; G.box(x - 0.45, f, z - 0.6, x + 0.45, road(z) + 1.35, z + 0.6, tr, 31); } } }
+        const m = Math.max(1, Math.round((L - 2 * AB) / open)); for (let k = 1; k < m; k++) { const z = AB + (L - 2 * AB) * k / m, y = road(z) - slab, f = Math.min(low(-1, z), low(1, z)) - 0.4; if (y - f < 1.2) continue; G.box(x0 + 0.4, y - 1.1, z - 0.7, x1 - 0.4, y, z + 0.7, tr, 63); for (const u of lod > 1 ? [0.2, 0.8] : [0.12, 0.373, 0.627, 0.88]) { const x = lerp(x0, x1, u); G.box(x - 0.5, f, z - 0.55, x + 0.5, y - 1.1, z + 0.55, c, 15); G.box(x - 0.75, f, z - 0.8, x + 0.75, f + 0.9, z + 0.8, mulc(c, 0.85), 31); } } if (lod < 2) for (const u of [0.12, 0.373, 0.627, 0.88]) { const x = lerp(x0, x1, u); for (let i = 0; i < n; i++) { const za = L * i / n, zb = L * (i + 1) / n; if (road((za + zb) / 2) - Math.min(low(-1, za), low(1, za)) < 1.6) continue; G.bar1([x, road(za) - slab - 0.35, za], [x, road(zb) - slab - 0.35, zb], 0.45, 0.8, mulc(c, 0.85)); } } }
+      for (const z of [0, L]) { const y = road(z) + 0.02, f = Math.min(low(-1, z), low(1, z)) - 0.4; if (y - f > 0.6) G.box(x0, f, z - 0.3, x1, y, z + 0.3, c, 63 & ~32); }
+      // stairs from the street up both sides of its north end
+      const st = r.opts.stairs === undefined ? (open ? null : 5) : r.opts.stairs; if (st !== null && lod < 2) for (const s of [-1, 1]) { const x = s > 0 ? x1 : x0, yT = road(+st) + 0.2, y0 = low(s, +st + 4) - 0.2, h = yT - y0; if (h < 1 || h > 9) continue; const k = Math.ceil(h / 0.17), run = 0.3; for (let i = 0; i < k; i++) { const z = +st + (k - i) * run; G.box(Math.min(x, x + s * 2.2), y0 - 0.3, z - run, Math.max(x, x + s * 2.2), y0 + (i + 1) * h / k, z, { c: mulc(tr, 0.9), top: mulc(tr, 1.05) }, 1 | 16 | (s > 0 ? 4 : 8)); } G.box(Math.min(x, x + s * 2.2), y0 - 0.3, +st - 1.6, Math.max(x, x + s * 2.2), yT, +st, { c: tr, top: mulc(tr, 1.05) }, 31); G.box(Math.min(x + s * 2.2, x + s * 2.45), y0 - 0.3, +st - 1.6, Math.max(x + s * 2.2, x + s * 2.45), yT + 1, +st, tr, 31); }
+      // the street's passage through it: its two side walls, the beams across, the portals' posts
+      if (!open) for (const q of [-1, 1]) { const z = at0 + q * uw / 2, y = road(z) - slab, f = Math.min(low(-1, z), low(1, z)) - 0.4; if (y - f < 2) continue; if (q > 0) G.quad([x1, f, z], [x0, f, z], [x0, y, z], [x1, y, z], mulc(c, 0.85)); else G.quad([x0, f, z], [x1, f, z], [x1, y, z], [x0, y, z], mulc(c, 0.85)); for (const s of [-1, 1]) { const x = s > 0 ? x1 : x0; G.box(x - 0.5, f, z - 0.6, x + 0.5, road(z) + 1.3, z + 0.6, tr, 31); } }
+      if (lod < 2 && !open) for (let k = 1; k < 5; k++) { const x = lerp(x0, x1, k / 5), a = at0 - uw / 2, b = at0 + uw / 2, y = Math.min(road(a), road(b)) - slab; G.box(x - 0.25, y - 0.5, a, x + 0.25, y + 0.2, b, mulc(c, 0.8), 4 | 8 | 32); }
+    }]];
+  }
+
+  // ------------------------------------------------------------------------------------------------- ST. EUSEBIUS, ARNHEM
+  // x 0 the tower's west face .. 84 the choir's end, the axis at z 21. A late-Gothic cross basilica in tuff and brick; its
+  // tower stood 93 m. Burnt in the battle: the roofs and the tower's lantern are bare timber and iron.
+  function eusebiusParts(r, M) {
+    const c = M.wall, tr = M.trim, cz = 21, burnt = r.ruin > 0.25;
+    const tower = (G, lod) => { G.lit = 1.15;
+      for (let e = 0; e < 4; e++) { G.push(9, 0, cz, e * Math.PI / 2); const t = 8.0, L = 16; G.quad([-9.4, 11.95, 9.4], [9.4, 11.95, 9.4], [8, 13.2, 8.02], [-8, 13.2, 8.02], tr);
+        for (const st of [[12, 24, 4], [24, 40, 4], [40, 55, 2]]) { const y0 = st[0], y1 = st[1]; G.push(0, 0, 0); for (const k of [-1, 1]) { G.push(k * 3.3, 0, 0); bay(G, 6.6, y0, y1, { s: 0, w: 3.6, y0: y0 + 1.6, y1: y1 - 1.6, top: 'point' }, st[2] > 2 ? 2 : 2, t, c, lod, true); G.pop(); } for (const k of [-1, 1]) G.box(k * 7.3 - 0.7, y0, t - 0.2, k * 7.3 + 0.7, y1, t, c, 1); if (lod < 2) { G.box(-0.45, y0, t, 0.45, y1, t + 0.5, tr, 13); G.box(-L / 2, y1 - 0.5, t, L / 2, y1, t + 0.4, tr, 1 | 16 | 32); } G.pop(); }
+        for (const k of [-1, 1]) { G.push(k * 7.0, 0, 0); buttress(G, 0, 2.2, t, 2.0, [12, 24, 40, 53], c, lod); fiale(G, 0, 52, t + 0.7, 1.3, 9, c, lod); G.pop(); } parapet(G, [-L / 2, t + 0.2], [L / 2, t + 0.2], 55, 1.4, c, lod); G.pop(); }
+      G.quad([1, 55, cz + 8], [17, 55, cz + 8], [17, 55, cz - 8], [1, 55, cz - 8], mulc(c, 0.7));
+      // the octagon, then the lantern
+      const R = 6.3; for (let i = 0; i < 8; i++) { const a = arcPts(9, cz, R, (i + 1.5) / 8 * TAU, (i + 0.5) / 8 * TAU, 1); on(G, a[0], a[1], 0, L => { bay(G, L, 55, 71, { s: 0, w: L * 0.62, y0: 57, y1: 69, top: 'point' }, 2, 0, c, lod, true); parapet(G, [-L / 2, 0.2], [L / 2, 0.2], 71, 1.2, c, lod); }); if (lod < 2) fiale(G, a[1][0], 69, a[1][1], 0.8, 7, c, lod); }
+      if (!burnt) { G.ring(9, cz, 71, 76, 4.6, 4.2, 8, COL.lead); G.lathe(9, cz, [[4.8, 76], [5.1, 78], [4.2, 80.5], [2.4, 82], [2.0, 86], [2.6, 87.5], [1.2, 89.5], [0.2, 92]], 8, COL.lead); finial(G, 9, 91.4, cz, 1.2, COL.copper, lod); }
+      else if (lod < 2) for (let i = 0; i < 8; i++) { const t = i / 8 * TAU, C = Math.cos(t), s = Math.sin(t); G.bar([9 + C * 4.8, 71, cz + s * 4.8], [9 + C * 3.6, 81, cz + s * 3.6], 0.3, 0.34, COL.char); if (hsh(i, 3, 3, r.seed) > 0.3) G.bar([9 + C * 3.6, 81, cz + s * 3.6], [9 + C * 0.5, 90.5, cz + s * 0.5], 0.24, 0.28, COL.char); const u = (i + 1) / 8 * TAU; G.bar([9 + C * 3.6, 81, cz + s * 3.6], [9 + Math.cos(u) * 3.6, 81, cz + Math.sin(u) * 3.6], 0.24, 0.24, COL.char); }
+      G.lit = 1; };
+    const vessel = (G, lod) => { G.lit = 1.15; const eave = 24, ridge = 36, hw = 5.6, A = [18, 42], B = [54, 72];
+      const hi = (a, b, n) => on(G, a, b, 0, L => { const w = L / n; for (let i = 0; i < n; i++) { G.push(-L / 2 + (i + 0.5) * w, 0, 0); bay(G, w, 13, eave, { s: 0, w: w * 0.56, y0: 15.2, y1: 22.8, top: 'point' }, 3, 0, c, lod, true); G.pop(); } G.box(-L / 2, eave - 0.45, 0, L / 2, eave, 0.4, tr, 1 | 16 | 32); if (lod < 2) for (let i = 0; i <= n; i++) { G.box(-L / 2 + i * w - 0.35, 13, 0, -L / 2 + i * w + 0.35, eave, 0.6, c, 13); } });
+      for (const q of [-1, 1]) { const z = cz + q * hw; hi(q > 0 ? [A[0], z] : [A[1], z], q > 0 ? [A[1], z] : [A[0], z], 4); hi(q > 0 ? [B[0], z] : [B[1], z], q > 0 ? [B[1], z] : [B[0], z], 3); if (lod < 2) for (const R of [A, B]) for (let i = 1; i < (R === A ? 4 : 3); i++) { const X = lerp(R[0], R[1], i / (R === A ? 4 : 3)); flyer(G, X, 0.7, cz + q * 15.2, 14.6, z, 20.5, 0.9, c, lod); fiale(G, X, 11.5, cz + q * 15.4, 1.0, 6.5, c, lod); }
+        // the aisles' roofs: tiles, or the rafters
+        for (const R of [A, B]) { if (!burnt) leanTo(G, R[0], R[1], cz + q * 15, cz + q * hw, 12.4, 14.8, COL.slate); else if (!lod) for (let i = 0; i < 9; i++) { const X = lerp(R[0], R[1], (i + 0.5) / 9); if (hsh(i, q + 2, R[0], r.seed) < 0.4) continue; G.bar([X, 12.2, cz + q * 14.8], [X, 14.8, cz + q * hw], 0.16, 0.22, COL.char); } } }
+      // the transept: its two fronts and clerestory
+      for (const q of [-1, 1]) { const zf = cz + q * 21; on(G, q > 0 ? [42, zf] : [54, zf], q > 0 ? [54, zf] : [42, zf], 0, L => { bay(G, L, 12, eave + 1, { s: 0, w: 6.4, y0: 12.001, y1: 23, top: 'point' }, 4, 0.35, c, lod, true); wimperg(G, 0, eave + 1, L + 0.6, 12.4, 0.3, 0.4, c, lod, true); for (const k of [-1, 1]) { G.push(k * (L / 2 - 0.6), 0, 0); buttress(G, 0, 1.6, 0.3, 1.5, [10, 20], c, lod); fiale(G, 0, 19, 1.0, 1.1, 9, c, lod); G.pop(); } });
+        for (const X of [42, 54]) { const w = X === 42; hi(w ? [X, q > 0 ? cz + hw : zf] : [X, q > 0 ? zf : cz - hw], w ? [X, q > 0 ? zf : cz - hw] : [X, q > 0 ? cz + hw : zf], 2); } }
+      // the choir's end: five sides, high, and the ambulatory round it
+      const ap = arcPts(72, cz, hw, -Math.PI / 2, Math.PI / 2, 5); for (let i = 0; i < 5; i++) { const a = ap[i + 1], b = ap[i]; on(G, a, b, 0, L => { bay(G, L, 13, eave, { s: 0, w: L * 0.6, y0: 15.2, y1: 22.8, top: 'point' }, 2, 0, c, lod, true); G.box(-L / 2, eave - 0.45, 0, L / 2, eave, 0.4, tr, 1 | 16 | 32); }); if (!burnt) { G.tri([b[0], eave, b[1]], [72, ridge, cz], [a[0], eave, a[1]], COL.slate); if (lod < 2) G.tri([a[0], eave - 0.6, a[1]], [72, 23.4, cz], [b[0], eave - 0.6, b[1]], mulc(COL.renderW, 0.62)); } }
+      const am = arcPts(69, cz, 15, -Math.PI / 2, Math.PI / 2, 7); for (let i = 0; i < 7; i++) { const a = am[i + 1], b = am[i]; on(G, a, b, 0, L => { bay(G, L, 0, 12.4, { s: 0, w: L * 0.5, y0: 3.4, y1: 10.8, top: 'point' }, 3, 0, c, lod, true); G.box(-L / 2, 11.9, 0, L / 2, 12.4, 0.35, tr, 1 | 16 | 32); G.box(-L / 2, 0, 0, L / 2, 1.1, 0.22, tr, 1 | 16); }); if (lod < 2) { G.push(b[0], 0, b[1], -Math.atan2(b[1] - cz, b[0] - 69) + Math.PI / 2); buttress(G, 0, 1.0, 0, 1.3, [6, 12], c, lod); G.pop(); } if (!burnt) G.quad([b[0], 12.4, b[1]], [ap[Math.min(5, Math.round(i * 5 / 7))][0], 14.8, ap[Math.min(5, Math.round(i * 5 / 7))][1]], [ap[Math.min(5, Math.round((i + 1) * 5 / 7))][0], 14.8, ap[Math.min(5, Math.round((i + 1) * 5 / 7))][1]], [a[0], 12.4, a[1]], COL.slate); }
+      if (!burnt) { G._c = cz; gable2(G, 17, 72, hw + 0.3, eave, ridge, 9, 3, COL.slate, { ruin: 0, seed: 1 }, lod, 'x', 5); G._c = 48; gable2(G, 0.5, 41.5, hw + 0.7, eave, ridge, 7, 3, COL.slate, { ruin: 0, seed: 1 }, lod, 'z', 6); }
+      else { rafters(G, 18, 72, cz - hw, eave, cz, ridge, 2.0, COL.char, r, 701); rafters(G, 18, 72, cz + hw, eave, cz, ridge, 2.0, COL.char, r, 702); }
+      if (!burnt && lod < 2) { // the pointed vault of the high vessel and the aisles' ceilings, plaster, with their ribs
+        const pl = mulc(COL.renderW, 0.62), n = lod ? 6 : 10, V = k => { const t = -1 + 2 * k / n; return [cz + t * hw, 17.4 + 6.2 * Math.pow(1 - Math.pow(Math.abs(t), 1.7), 0.72)]; }; for (let i = 0; i < 9; i++) { const xa = 18 + i * 6, xb = xa + 6; for (let k = 0; k < n; k++) { const a = V(k), b = V(k + 1); G.quad([xa, a[1], a[0]], [xb, a[1], a[0]], [xb, b[1], b[0]], [xa, b[1], b[0]], mulc(pl, 0.94 + (k & 1) * 0.06)); if (!lod) G.bar([xa, a[1] - 0.1, a[0]], [xa, b[1] - 0.1, b[0]], 0.32, 0.36, tr); } }
+        for (const q of [-1, 1]) for (const R of [[18, 42], [54, 72]]) { const z0 = cz + q * hw, z1 = cz + q * 14.7, A = Math.min(z0, z1), B = Math.max(z0, z1); G.quad([R[0], 11.7, A], [R[1], 11.7, A], [R[1], 11.7, B], [R[0], 11.7, B], pl); } }
+      if (!lod) { for (const R of [[18, 42, 4], [54, 72, 3]]) for (let i = 0; i <= R[2]; i++) for (const q of [-1, 1]) { const X = lerp(R[0], R[1], i / R[2]), Z = cz + q * hw; G.frustum(X, Z, 0, 0.6, 1.0, 0.85, 8, tr); G.frustum(X, Z, 0.6, 9.4, 0.62, 0.62, 10, mulc(c, 1.05)); G.frustum(X, Z, 9.4, 10, 0.62, 0.95, 8, tr); } for (const R of [[18, 42, 4], [54, 72, 3]]) for (const q of [-1, 1]) for (const k of [0, 1]) { const Z = cz + q * hw + (k ? 0.4 : -0.4); on(G, k ? [R[0], Z] : [R[1], Z], k ? [R[1], Z] : [R[0], Z], 0, L => face(G, -L / 2, L / 2, 10, 13, Array.from({ length: R[2] }, (_, i) => ({ s: -L / 2 + (i + 0.5) * L / R[2], w: L / R[2] - 1.5, y0: 10, y1: 12.7, top: 'seg' })), 0, mulc(c, 0.95), false, 8)); }
+        if (burnt) { bank(G, 22, 40, cz, 3.0, 1.0, mulc(M.rubble, 0.8), 711); bank(G, 56, 70, cz, 2.8, 0.9, mulc(M.rubble, 0.8), 712); } }
+      G.lit = 1; };
+    return [['tower', tower], ['vessel', vessel]];
+  }
+  /** The aisles' and the tower's walls off the wall grid (0-12 m): pointed windows between buttresses. */
+  function eusebiusSkin(G, p, lod, M) {
+    if (p.u >= 12 || (p.u === 11 && p.e === 1)) return; /* the choir's end is drawn whole */ const c = M.wall, t = 0.35, tw = p.u < 3, ends = (p.v === 0 && p.e === 0) || (p.v === 6 && p.e === 2), ops = p.kind === K_DOOR ? [{ s: 0, w: 1.6, y0: 0, y1: 2.6, top: 'flat', foot: 0 }] : p.kind === K_ARCH ? [{ s: 0, w: 3.6, y0: 0, y1: 2.9, top: 'flat', foot: 0 }] : null;
+    if (p.holes || p.kind === K_RUBBLE) { wall(G, p, { col: c, ic: M.inner, t1: t, t0: -0.4, win: PAIR(1.2, 0.2, 2.8) }, lod); return; }
+    if (p.kind === K_WINDOW) { const w = 3.0, top = p.L === 3, y0 = p.L === 1 ? 0.7 : 0, o = { s: 0, w, y0: y0 || 0.0001, y1: top ? 2.2 : FL, top: top ? 'point' : 'flat', k: top ? 0.72 : 1 }; if (top && lod < 2) { bay(G, 6, 0, FL, o, 3, t, c, lod, false); face(G, -3, 3, 0, FL, null, t - 0.75, M.inner, true); } else { for (const k of [-1, 1]) G.quad([k > 0 ? w / 2 : -3, 0, t], [k > 0 ? 3 : -w / 2, 0, t], [k > 0 ? 3 : -w / 2, FL, t], [k > 0 ? w / 2 : -3, FL, t], c); if (lod > 1) G.quad([-w / 2, y0, t + 0.02], [w / 2, y0, t + 0.02], [w / 2, FL, t + 0.02], [-w / 2, FL, t + 0.02], COL.glass); else { for (const k of [-1, 1]) G.box(k * (w / 2 + 0.1) - 0.1, y0, t, k * (w / 2 + 0.1) + 0.1, FL, t + 0.14, M.trim, 13); for (const k of [-0.5, 0.5]) G.plain(() => G.box(k - 0.08, y0, t - 0.5, k + 0.08, FL, t - 0.26, M.trim, 15)); for (const k of [-1, 1]) G.quad(k > 0 ? [w / 2, y0, t] : [-w / 2, y0, t - 0.7], k > 0 ? [w / 2, y0, t - 0.7] : [-w / 2, y0, t], k > 0 ? [w / 2, FL, t - 0.7] : [-w / 2, FL, t], k > 0 ? [w / 2, FL, t] : [-w / 2, FL, t - 0.7], mulc(c, 0.78)); for (const k of [-1, 1]) G.quad([k > 0 ? 3 : -w / 2, 0, t - 0.75], [k > 0 ? w / 2 : -3, 0, t - 0.75], [k > 0 ? w / 2 : -3, FL, t - 0.75], [k > 0 ? 3 : -w / 2, FL, t - 0.75], M.inner); } if (y0) { G.quad([-w / 2, 0, t], [w / 2, 0, t], [w / 2, y0, t], [-w / 2, y0, t], c); G.quad([-w / 2, y0, t], [w / 2, y0, t], [w / 2, y0 + 0.3, t - 0.5], [-w / 2, y0 + 0.3, t - 0.5], M.trim); G.quad([w / 2, 0, t - 0.75], [-w / 2, 0, t - 0.75], [-w / 2, y0, t - 0.75], [w / 2, y0, t - 0.75], M.inner); } } }
+    else { face(G, -3, 3, 0, FL, lod > 1 ? null : ops, t, c); face(G, -3, 3, 0, FL, lod > 1 ? null : ops, t - 0.75, M.inner, true); if (ops) for (const o of ops) lod > 1 ? G.quad([-o.w / 2, 0, t + 0.03], [o.w / 2, 0, t + 0.03], [o.w / 2, o.y1, t + 0.03], [-o.w / 2, o.y1, t + 0.03], COL.dark) : reveal(G, o, t - 0.75, t, mulc(c, 0.75)); if (ops && !lod && p.kind === K_ARCH) { portal(G, 0, 5.4, 7.4, t + 0.01, 1.1, c, lod, false, 0.12); } }
+    if (p.L === 0 && !ops && !lod) { G.box(-3, 0, t, 3, 1.0, t + 0.24, M.trim, 1 | 16); } if (p.L === 3 && !tw) G.box(-3, FL - 0.35, t, 3, FL + 0.1, t + 0.35, M.trim, 1 | 16 | 32);
+    if (!tw && !ends) for (const k of [-1, 1]) G.box(k > 0 ? 2.45 : -3, 0, t, k > 0 ? 3 : -2.45, FL, t + (p.L < 2 ? 1.3 : 1.0), c, 1 | (k > 0 ? 8 : 4) | (p.L === 3 ? 16 : 0));
+  }
+  // ================================================================================================= BERLIN, April 1945
+  /** Where splinters and small shells have flaked a stone face: ragged pale patches, a dark pit in the middle of some. */
+  function scars(G, w, h, t, n, seed, col, y0, off) { G.plain(() => { for (let i = 0; i < n; i++) { let x = (hsh(seed, i, 201, 1) - 0.5) * w; if (off) x = Math.sign(x || 1) * (off + (Math.abs(x) / (w / 2)) * (3 - off - 0.12)); const y = (y0 || 0) + hsh(seed, i, 202, 1) * h, R = (off ? 0.75 : 1) * 0.1 + Math.pow(hsh(seed, i, 203, 1), 3) * 0.42, m = 6, a = []; for (let k = 0; k < m; k++) { const q = k / m * TAU + hsh(seed, i, k, 2), r = R * (0.6 + hsh(seed, i, k, 3) * 0.6); a.push([x + Math.cos(q) * r, y + Math.sin(q) * r * 0.9, t]); } for (let k = 1; k < m - 1; k++) G.tri(a[0], a[k], a[k + 1], col); if (R > 0.24) { const d = mulc(col, 0.5); for (let k = 1; k < m - 1; k++) G.tri(...[a[0], a[k], a[k + 1]].map(p => [x + (p[0] - x) * 0.45, y + (p[1] - y) * 0.45, t + 0.008]), d); } } }); }
+  /** Half a round column standing against a wall at s, its flat side the wall. */
+  const halfCol = (G, s, y0, y1, r, t, col, lod) => { const n = lod ? 3 : 7; for (let i = 0; i < n; i++) { const p = q => { const a = Math.PI - q / n * Math.PI; return [s + Math.cos(a) * r, t + Math.sin(a) * r]; }, A = p(i), B = p(i + 1); G.quad([A[0], y0, A[1]], [B[0], y0, B[1]], [B[0], y1, B[1]], [A[0], y1, A[1]], col); } };
+  /** A big window walled up in brick for the battle, but for the two loopholes the wall grid has. */
+  function walled(G, o, t, seed, lod, y0) { if (lod > 1) return; const c = mulc(hex(0x552818), 0.72 + hsh(seed, 1, 1, 7) * 0.2), w = o.w / 2, ops = [-1.5, 1.5].filter(s => Math.abs(s) + 0.45 < w).map(s => ({ s, w: 0.84, y0: Math.max(o.y0 + 0.1, 1.06), y1: Math.min(2.2, o.y1 - 0.1), top: 'flat' })); face(G, -w, w, o.y0, o.y1, ops, t - 0.42, c); face(G, -w, w, o.y0, o.y1, ops, t - 0.66, mulc(c, 0.8), true); for (const q of ops) reveal(G, q, t - 0.66, t - 0.42, mulc(c, 0.6)); }
+
+  // -------------------------------------------------------------------------------------------------- THE REICHSTAG
+  // x 6 the west front (the portico out to 0) .. 102 the east, z 0 the north end .. 138 the south. Cornice 24 m, corner
+  // towers 41, the dome's iron 75 to the tip of its lantern. Burnt out since 1933, its windows walled up with loopholes.
+  function reichSkin(G, p, lod, M) {
+    const c = M.wall, tr = M.trim, t = 0.45, court = p.nc === 'o' || p.nc === 'q', win = p.kind === K_WINDOW, base = p.L < 2;
+    if (p.kind === K_RUBBLE || p.holes) { wall(G, p, { col: c, ic: M.inner, t1: t, t0: -0.45, win: PAIR(1.1, 0.95, 2.3) }, lod); if (!lod) scars(G, 5.4, 2.8, t + 0.012, 5, p.seed, M.scar); return; }
+    const w = court ? 2.6 : p.L === 0 ? 4.0 : 4.2, o = p.L === 0 ? { s: 0, w, y0: 0.95, y1: 2.55, top: 'seg' } : p.L === 1 ? { s: 0, w, y0: 0.5, y1: 2.6, top: 'flat' } : p.L === 2 ? { s: 0, w, y0: 0.9, y1: FL - 0.0001, top: 'flat' } : { s: 0, w, y0: 0.0001, y1: FL - 0.0001, top: 'flat' };
+    const ops = win ? [o] : p.kind === K_DOOR ? [{ s: 0, w: 1.8, y0: 0, y1: 2.6, top: 'flat', foot: 0 }] : p.kind === K_ARCH ? [{ s: 0, w: 4.2, y0: 0, y1: 2.95, top: 'flat', foot: 0 }] : null;
+    if (lod > 1) { G.quad([-3, 0, t], [3, 0, t], [3, FL, t], [-3, FL, t], c); G.quad([3, 0, -0.45], [-3, 0, -0.45], [-3, FL, -0.45], [3, FL, -0.45], M.inner); if (ops) for (const q of ops) G.quad([-q.w / 2, q.y0, t + 0.04], [q.w / 2, q.y0, t + 0.04], [q.w / 2, q.y1, t + 0.04], [-q.w / 2, q.y1, t + 0.04], win ? mulc(COL.brick, 0.55) : COL.dark); }
+    else { face(G, -3, 3, 0, FL, ops, t, c, false, 8); face(G, -3, 3, 0, FL, ops, -0.45, M.inner, true, 8); if (ops) for (const q of ops) reveal(G, q, win ? t - 0.66 : -0.45, t, mulc(c, 0.75), 8); if (win) walled(G, o, t, p.seed, lod); if (lod) ; else if (base) { for (let k = 0; k < 5; k++) { const y = 0.6 * (k + 1); if (ops && y > ops[0].y0 && y < ops[0].y1) { for (const q of [-1, 1]) G.box(q > 0 ? ops[0].w / 2 : -3, y - 0.05, t, q > 0 ? 3 : -ops[0].w / 2, y, t + 0.012, mulc(c, 0.5), 1); } else G.box(-3, y - 0.05, t, 3, y, t + 0.012, mulc(c, 0.5), 1); } }
+      else if (!court) { for (const k of [-1, 1]) G.box(k * (w / 2 + 0.22) - 0.22, o.y0 - (p.L === 2 ? 0 : 0), t, k * (w / 2 + 0.22) + 0.22, FL, t + 0.16, tr, 13); if (p.L === 2) { G.box(-w / 2 - 0.5, 0.66, t, w / 2 + 0.5, 0.9, t + 0.4, tr, 63 & ~2); for (let i = 0; i < 9; i++) G.box(-1.9 + i * 0.46, 0.1, t, -1.78 + i * 0.46, 0.66, t + 0.24, tr, 13); } }
+      if (!lod) scars(G, 5.6, 2.8, t + 0.014, court ? 1 : 4, p.seed, M.scar, 0, win ? w / 2 + 0.1 : 0); }
+    corner(G, p, 0, FL, t, c); if (p.L === 1) G.box(-3, FL - 0.4, t, 3, FL + 0.05, t + 0.45, tr, 1 | 16 | 32); if (p.L === 0) G.box(-3, 0, t, 3, 0.55, t + 0.3, tr, 1 | 16);
+    if (!court && !base) { halfCol(G, -3, 0, FL, 0.8, t, tr, lod); if (p.run.i === p.run.n - 1) halfCol(G, 3, 0, FL, 0.8, t, tr, lod); }
+  }
+  /** 12 m to the balustrade: the arched head of the great window, the small windows over it, entablature, attic. */
+  function reichAbove(G, p, lod, M) {
+    const c = M.wall, tr = M.trim, t = 0.45, court = p.nc === 'o' || p.nc === 'q', r = p.r; G.push(0, FL, 0);
+    if (court) { storey(G, 6, 0, 12, { n: 1, w: 2.6, sill: 1.2, head: 5.5, top: 'round', th: 0.9, col2: M.inner, brick: 0.5 }, t, c, lod, r, p.seed); G.box(-3, 11.5, t, 3, 12, t + 0.4, tr, 1 | 16 | 32); G.pop(); return; }
+    const o = { s: 0, w: 4.2, y0: 0.0001, y1: 4.0, top: 'round' }; if (lod > 1) { G.quad([-3, 0, t], [3, 0, t], [3, 13.4, t], [-3, 13.4, t], c); G.quad([-2.1, 0, t + 0.04], [2.1, 0, t + 0.04], [1.6, 3.4, t + 0.04], [-1.6, 3.4, t + 0.04], mulc(COL.brick, 0.55)); G.quad([3, 0, t - 0.9], [-3, 0, t - 0.9], [-3, 13.4, t - 0.9], [3, 13.4, t - 0.9], M.inner); }
+    else { face(G, -3, 3, 0, 7.4, [o, { s: 0, w: 2.4, y0: 5.2, y1: 6.7, top: 'flat' }], t, c, false, lod ? 6 : 12); reveal(G, o, t - 0.66, t, mulc(c, 0.75), 12); if (!lod) reveal(G, { s: 0, w: 2.4, y0: 5.2, y1: 6.7, top: 'flat' }, t - 0.66, t, mulc(c, 0.75)); face(G, -3, 3, 0, 7.4, [o, { s: 0, w: 2.4, y0: 5.2, y1: 6.7, top: 'flat' }], t - 0.9, M.inner, true, 6); if (!lod) hood(G, o, 0.44, t, 0.16, tr, 12, false); G.box(-0.35, 3.7, t, 0.35, 4.7, t + 0.5, tr, 13 | 32); if (hsh(p.seed, 3, 3, 3) < 0.7) { const q = outline(o, 8).slice(2), sp = o.y1 - o.w / 2, bk = hex(0x552818, 0.82); G.quad([-o.w / 2, 0, t - 0.42], [o.w / 2, 0, t - 0.42], [o.w / 2, sp, t - 0.42], [-o.w / 2, sp, t - 0.42], bk); for (let i = 0; i < q.length - 1; i++) G.tri([0, sp, t - 0.42], [q[i][0], q[i][1], t - 0.42], [q[i + 1][0], q[i + 1][1], t - 0.42], bk); }
+      G.quad([-3, 7.4, t], [3, 7.4, t], [3, 13.4, t], [-3, 13.4, t], c); G.quad([3, 7.4, t - 0.9], [-3, 7.4, t - 0.9], [-3, 13.4, t - 0.9], [3, 13.4, t - 0.9], M.inner); if (!lod) scars(G, 5.6, 2.6, t + 0.014, 4, p.seed + 7, M.scar, 0, 2.6); if (!lod) scars(G, 5.4, 0.9, t + 0.815, 2, p.seed + 9, M.scar, 8.4); }
+    for (const s of p.run.i === p.run.n - 1 ? [-3, 3] : [-3]) { halfCol(G, s, 0, 6.5, 0.78, t, tr, lod); if (lod < 2) { for (const q of [[6.5, 6.75, 0.85], [6.75, 7.15, 1.0], [7.15, 7.5, 1.12]]) G.box(s - q[2], q[0], t, s + q[2], q[1], t + q[2], tr, 1 | 4 | 8 | 16 | 32); } }
+    G.box(-3, 7.5, t, 3, 8.3, t + 0.95, tr, 1 | 16 | 32); G.box(-3, 8.3, t, 3, 9.4, t + 0.8, c, 1); G.box(-3, 9.4, t, 3, 9.75, t + 1.15, tr, 1 | 16 | 32); G.box(-3, 9.75, t - 0.9, 3, 10.4, t + 1.6, tr, 1 | 16 | 32); if (!lod) for (let i = 0; i < 8; i++) G.box(-2.8 + i * 0.75, 9.4, t + 0.9, -2.5 + i * 0.75, 9.75, t + 1.45, tr, 13 | 32);
+    corner(G, p, 0, 10.4, t, c); // the balustrade of the attic, knocked about
+    if (hsh(p.seed, 5, 5, r.seed) > r.ruin * 0.5) { G.box(-3, 10.4, t - 0.2, 3, 10.8, t + 0.5, tr, 1 | 2 | 16); if (lod < 2) for (let i = 0; i < 9; i++) G.box(-2.86 + i * 0.68, 10.8, t, -2.62 + i * 0.68, 11.7, t + 0.26, tr, 15); G.box(-3, 11.7, t - 0.1, 3, 12.0, t + 0.42, tr, 63 & ~12); } G.pop();
+  }
+  const LET = { D: '0001 0161 6197 9793 9360 6000', E: '0001 0181 0565 0080', M: '0001 0154 5491 9190', U: '0102 0230 3060 6092 9291', T: '0191 5150', S: '8861 6121 2108 0826 2674 7482 8260 6020 2002', C: '9861 6131 3107 0703 0330 3060 6092', H: '0001 9091 0595', N: '0001 0190 9091', V: '0150 5091', O: '3161 6197 9793 9360 6030 3003 0307 0731', L: '0100 0080', K: '0001 0491 3690' };
+  /** Letters on a wall, `h` high, about s = 0: strokes on a ten by ten grid ("0161": from (0, 1.0) to (0.6, 1.0); a 1 is the top). */
+  function letters(G, text, y, t, h, step, col, keep) {
+    const g = c => c === '1' ? 1 : +c / 10; G.plain(() => { for (let i = 0; i < text.length; i++) { const q = LET[text[i]]; if (!q || (keep && !keep(i))) continue; const x = (i - (text.length - 1) / 2) * step - 0.42 * h; for (const k of q.split(' ')) G.bar1([x + g(k[0]) * h * 0.94, y + g(k[1]) * h, t], [x + g(k[2]) * h * 0.94, y + g(k[3]) * h, t], h * 0.16, 0.07, col, [0, 0, 1]); } });
+  }
+  function reichParts(r, M) {
+    const c = M.wall, tr = M.trim, ir = mulc(COL.iron, 1.2);
+    const towers = (k) => (G, lod) => { for (const T of k) { const X = T[0], Z = T[1]; // 24 m square
+      for (let e = 0; e < 4; e++) { G.push(X, 0, Z, e * Math.PI / 2); const t = 11.4; storey(G, 22.8, 24, 26.4, { n: 1, th: 1 }, t, c, lod, r, 801 + e); storey(G, 22.8, 26.4, 34.6, { n: 3, w: 3.4, sill: 1.6, head: 6.6, top: 'round', th: 1, frame: 0.36, key: 1, trim: tr, brick: 0.6, col2: M.inner, pil: 1.3, pilD: 0.5, pcol: tr }, t, c, lod, r, 805 + e); G.box(-11.4, 26.4, t, -9.6, 34.6, t + 0.5, tr, 1 | 4 | 8); G.box(9.6, 26.4, t, 11.4, 34.6, t + 0.5, tr, 1 | 4 | 8); cornice(G, 22.8, 34.6, t, 1.9, 1.5, tr, lod, 1.1); storey(G, 21.6, 36.5, 38.8, { n: 3, w: 2.6, sill: 0.5, head: 1.8, top: 'seg', th: 0.8, trim: tr }, t - 0.6, c, lod, r, 809 + e); G.box(-11, 38.8, t - 1.6, 11, 39.4, t + 0.1, tr, 1 | 2 | 16 | 32); if (!lod) scars(G, 21, 12, t + 0.013, 18, T[2] * 31 + e, M.scar, 24.5); G.pop(); }
+      for (let a = 0; a < 3; a++) for (let b = 0; b < 3; b++) { if (hsh(a, b, 33, T[2]) < r.ruin * 0.35) continue; const p = X - 10.5 + a * 7, q = Z - 10.5 + b * 7; G.quad([p, 38.9, q + 7], [p + 7, 38.9, q + 7], [p + 7, 38.9, q], [p, 38.9, q], mixc(mulc(COL.zinc, 0.5), COL.rust, hsh(a, b, 34, T[2]) * 0.6)); } const gk = kit('group'); for (let e = 0; e < 4; e++) { const sx = e === 0 || e === 3 ? -1 : 1, sz = e < 2 ? -1 : 1; if (hsh(T[2], e, 3, r.seed) < r.ruin * 0.4) continue; G.box(X + sx * 9.6 - 1.2, 38.8, Z + sz * 9.6 - 1.2, X + sx * 9.6 + 1.2, 40.0, Z + sz * 9.6 + 1.2, tr, 31); if (gk && lod < 2) { G.push(X + sx * 9.6, 40.0, Z + sz * 9.6, Math.atan2(sx, sz), 1.35); G.plain(() => G.piece(gk, mulc(tr, 0.9))); G.pop(); } } } };
+    const dome = (G, lod) => {
+      const X = 54, Z = 69, hx = 17.5, hz = 19, y0 = 33, y1 = 65, n = lod > 1 ? 5 : lod ? 7 : 12;
+      for (let e = 0; e < 4; e++) { G.push(X, 0, Z, e * Math.PI / 2); const L = e & 1 ? 2 * hz : 2 * hx, t = e & 1 ? hx : hz; storey(G, L, 23.5, 32, { n: 5, w: 4, sill: 1.6, head: 6.4, top: 'round', th: 0.9, frame: 0.3, trim: tr, col2: M.inner, pil: 1.1, pilD: 0.45, pcol: tr }, t, c, lod, r, 821 + e); cornice(G, L, 31.6, t, 1.5, 1.0, tr, lod, 1.2); G.pop(); }
+      // the ribs of the cloister vault, its rings, and the plates still hanging on them
+      const K = u => Math.pow(1 - Math.pow(u, 1.9), 0.62), P = (sx, sz, u) => { const k = lerp(0.2, 1, K(u)); return [X + sx * hx * k, lerp(y0, y1, u), Z + sz * hz * k]; };
+      const rib = (sx, sz, w) => { for (let i = 0; i < n; i++) if (lod > 1 && w < 0.5) { const a = P(sx, sz, i / n), b = P(sx, sz, (i + 1) / n), f = Math.abs(sx) === 1 ? [0, 0.28] : [0.28, 0]; G.sheet([[a[0] - f[0], a[1], a[2] - f[1]], [a[0] + f[0], a[1], a[2] + f[1]], [b[0] + f[0], b[1], b[2] + f[1]], [b[0] - f[0], b[1], b[2] - f[1]]], ir); } else G.bar(P(sx, sz, i / n), P(sx, sz, (i + 1) / n), w, w * 1.3, ir, [sx, 0, sz]); };
+      for (const s of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) rib(s[0], s[1], 0.85); for (let i = 1; i < 5; i++) { const q = -1 + i * 0.4; for (const f of [-1, 1]) { if (hsh(i, f + 2, 3, r.seed) > 0.12) rib(q, f, 0.42); if (hsh(i, f + 5, 3, r.seed) > 0.12) rib(f, q, 0.42); } }
+      for (let i = 1; i <= (lod > 1 ? 5 : 8); i++) { const u = i / (lod > 1 ? 5.2 : 8.2), a = P(-1, -1, u), b = P(1, -1, u), d = P(1, 1, u), e = P(-1, 1, u); for (const q of [[a, b], [b, d], [d, e], [e, a]]) if (hsh(i, q[0][0] | 0, q[0][2] | 0, r.seed) > 0.08) G.bar(q[0], q[1], 0.32, 0.4, ir); }
+      if (!lod) for (let i = 0; i < 26; i++) { const f = (hsh(i, 1, 5, r.seed) * 4) | 0, q = -1 + ((hsh(i, 2, 5, r.seed) * 5) | 0) * 0.4, u = ((hsh(i, 3, 5, r.seed) * 7) | 0) / 8.2, g = v => f < 2 ? P(v, f ? 1 : -1, u) : P(f === 2 ? -1 : 1, v, u), g2 = v => f < 2 ? P(v, f ? 1 : -1, u + 1 / 8.2) : P(f === 2 ? -1 : 1, v, u + 1 / 8.2); G.sheet([g(q), g(q + 0.4), g2(q + 0.4), g2(q)], mulc(COL.copper, 0.6 + hsh(i, 4, 5, 3) * 0.5)); }
+      // the lantern: columns, a ring, a crown of iron
+      G.ring(X, Z, y1 - 0.6, y1 + 0.6, 5.0, 5.0, 8, ir); for (let i = 0; i < 8; i++) { const t = i / 8 * TAU, p = (R, y) => [X + Math.cos(t) * R, y, Z + Math.sin(t) * R]; G.bar(p(3.6, y1 + 0.4), p(3.3, y1 + 5.4), 0.36, 0.36, ir); if (lod < 2) G.bar(p(3.4, y1 + 5.6), p(0.4, y1 + 9.2), 0.22, 0.26, ir); } G.ring(X, Z, y1 + 5.3, y1 + 5.9, 3.9, 3.9, 8, ir); G.frustum(X, Z, y1 + 8.6, 75, 0.5, 0.05, 6, ir);
+    };
+    const front = (G, lod) => {
+      // the portico: six columns, the frieze for its inscription, the pediment; the steps and the two ramps' walls
+      const z0 = 54, z1 = 84, xc = 1.6; for (let i = 0; i < 6; i++) { const z = 56.2 + i * 5.12, n = lod > 1 ? 6 : lod ? 9 : 14; G.box(xc - 1.15, 1.1, z - 1.15, xc + 1.15, 1.8, z + 1.15, tr, 31); G.lathe(xc, z, [[1.05, 1.8], [0.92, 2.3], [0.92, 8], [0.78, 16.4]], n, tr); if (lod < 2) { G.lathe(xc, z, [[0.8, 16.4], [0.95, 17.0], [1.1, 17.6], [1.3, 18.3]], n, tr); G.box(xc - 1.3, 18.3, z - 1.3, xc + 1.3, 18.7, z + 1.3, tr, 63); } else G.box(xc - 1.2, 16.4, z - 1.2, xc + 1.2, 18.7, z + 1.2, tr, 31); if (!lod) for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + (hsh(i, k, 9, 1) - 0.5) * 2.2, y = 3 + hsh(i, k, 10, 1) * 12; G.plain(() => G.obox([xc + Math.sin(a) * -0.86, y, z + Math.cos(a) * 0.0 + (hsh(i, k, 11, 1) - 0.5) * 0.9], [0.12, 0.2, 0.18], 0, M.scar)); } }
+      G.box(-0.2, 18.7, z0 + 0.4, 6.4, 20.9, z1 - 0.4, c, 63); G.box(-0.7, 20.9, z0, 6.4, 21.8, z1, tr, 63); on(G, [-0.2, z0 + 0.4], [-0.2, z1 - 0.4], 0, L => { const o = { w: L, h: 5.6 }; G.tri([-L / 2, 21.8, 0], [L / 2, 21.8, 0], [0, 21.8 + o.h, 0], mulc(c, 0.9)); for (const k of [-1, 1]) { const A = [k * L / 2, 21.8, 0.6], B = [0, 21.8 + o.h, 0.6]; G.bar1(A, B, 0.9, 0.7, tr, [0, 0, 1]); } if (!lod) { const g = kit('group'); if (g) for (const q of [[-5, 0.8], [0, 1.25], [5, 0.8]]) { G.push(q[0], 21.8, 0.35, 0, q[1]); G.plain(() => G.piece(g, mulc(tr, 0.95))); G.pop(); } letters(G, 'DEM DEUTSCHEN VOLKE', 19.45, 0.04, 0.62, 0.92, mulc(COL.bronze, 0.55), i => hsh(i, 3, 152, 7) > r.ruin * 0.12); scars(G, L * 0.9, 2, 0.02, 14, 77, M.scar, 18.8); } }); G.poly([[-0.5, 21.8, z0], [6.4, 21.8, z0], [6.4, 27.4, 69], [-0.5, 27.4, 69]].reverse(), COL.zinc); G.poly([[-0.5, 21.8, z1], [6.4, 21.8, z1], [6.4, 27.4, 69], [-0.5, 27.4, 69]], COL.zinc);
+      G.box(-1.0, 0, z0, 5.6, 1.1, z1, { c: tr, top: mulc(tr, 0.8) }, 31); for (let i = 0; i < (lod > 1 ? 3 : 7); i++) { const n = lod > 1 ? 3 : 7, h = 1.1 * (n - i) / (n + 1), x = -1.0 - i * 5 / n; G.box(x - 5 / n, 0, z0 + 2, x, h, z1 - 2, { c: tr, top: mulc(tr, 0.82) }, 8 | 16 | 3); } for (const z of [z0 - 0.4, z1 - 1.6]) G.box(-6.4, 0, z, -1, 1.9, z + 2, tr, 31);
+      if (lod < 2) { bank(G, -4, 4, z0 - 4, 2.6, 1.3, M.rubble, 841); bank(G, -3, 5, z1 + 4, 2.8, 1.5, M.rubble, 842); }
+      // the roofs behind the attic: flat, holed, their frames showing
+      const D = r.D; for (let v = 0; v < D.d; v++) for (let u = 0; u < D.w; u++) { const q = roomOf(D, at(D, u, v)); if (!q || q.yard || q.c === 'P') continue; const tw = (u < 5 || u > 12) && (v < 4 || v > 18); if (tw) continue; if (hsh(u >> 1, v >> 1, 31, r.seed) < r.ruin * 0.42) { if (!lod) for (let k = 0; k < 3; k++) G.bar([u * 6 + 1 + k * 2, 23.4, v * 6], [u * 6 + 1 + k * 2, 23.4 - hsh(u, v, k, 3), v * 6 + 6], 0.2, 0.34, ir); continue; } G.quad([u * 6, 23.6, v * 6 + 6], [u * 6 + 6, 23.6, v * 6 + 6], [u * 6 + 6, 23.6, v * 6], [u * 6, 23.6, v * 6], mixc(mulc(COL.zinc, 0.5), COL.rust, hsh(u >> 1, v >> 1, 6, 3) * 0.6)); if (!lod) G.quad([u * 6, 23.3, v * 6], [u * 6 + 6, 23.3, v * 6], [u * 6 + 6, 23.3, v * 6 + 6], [u * 6, 23.3, v * 6 + 6], COL.concD); }
+      // the plenary hall: its walls up to the dome
+      for (let e = 0; e < 4; e++) { G.push(54, 0, 69, e * Math.PI / 2); const t = -(e & 1 ? 18 : 15), L = e & 1 ? 30 : 36; G.push(0, 0, 0, Math.PI); storey(G, L, 12, 23.5, { n: 5, w: 3.6, sill: 1, head: 8, top: 'round', th: 0.5, back: false }, t, mulc(M.inner, 0.9), lod, r, 851 + e); G.pop(); G.pop(); }
+    };
+    return [['towersn', towers([[18, 12, 1], [90, 12, 2]])], ['towerss', towers([[18, 126, 3], [90, 126, 4]])], ['dome', dome], ['front', front]];
+  }
+  // ------------------------------------------------------------------------------- PUBLIC BUILDINGS ROUND A COURT
+  /** The plan of a block round a yard: rooms two cells deep on the street side, a corridor on the yard's, a staircase in each
+   *  corner. `cut` splits the yard with a cross wing. Returns { plan, rooms, stairs }. */
+  function ringPlan(w, d, o) {
+    o = o || {}; const g = Array.from({ length: d }, () => new Array(w).fill('.')), rooms = {}, stairs = [], L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijlmnpqrstuvxyz'; let li = 0; const next = () => { const c = L[li++ % L.length]; rooms[c] = 'F' + (o.floors || 4); return c; };
+    const deep = 3; for (let v = 0; v < d; v++) for (let u = 0; u < w; u++) { const m = Math.min(u, v, w - 1 - u, d - 1 - v); g[v][u] = m < deep - 1 ? '?' : m === deep - 1 ? 'k' : 'o'; } rooms.k = 'F' + (o.floors || 4); rooms.o = 'O';
+    if (o.cut) { const u0 = w > d ? (w >> 1) - 1 : deep, u1 = w > d ? u0 + 1 : w - deep - 1, v0 = w > d ? deep : (d >> 1) - 1, v1 = w > d ? d - deep - 1 : v0 + 1; const c = next(); rooms[c] = 'F' + (o.floors || 4); for (let v = v0; v <= v1; v++) for (let u = u0; u <= u1; u++) g[v][u] = c; }
+    // the rooms: corners first, then runs of three or four along each side
+    const fill = (u0, v0, u1, v1) => { const c = next(); for (let v = v0; v <= v1; v++) for (let u = u0; u <= u1; u++) if (g[v][u] === '?') g[v][u] = c; };
+    fill(0, 0, 1, 1); fill(w - 2, 0, w - 1, 1); fill(w - 2, d - 2, w - 1, d - 1); fill(0, d - 2, 1, d - 1);
+    const runs = (n, f) => { let a = 2; while (a < n - 2) { let k = Math.min(n - 2 - a, hsh(a, n, o.seed | 0, 3) < 0.5 ? 3 : 4); if (n - 2 - a - k === 1) k++; f(a, a + k - 1); a += k; } };
+    runs(w, (a, b) => fill(a, 0, b, 1)); runs(w, (a, b) => fill(a, d - 2, b, d - 1)); runs(d, (a, b) => fill(0, a, 1, b)); runs(d, (a, b) => fill(w - 2, a, w - 1, b));
+    stairs.push([2, 3, 2], [w - 3, d - 4, 0]); if (w > 9) stairs.push([w - 4, 2, 3], [3, d - 3, 1]); return { plan: g.map(r => r.join('')), rooms, stairs };
+  }
+  /** THE FRONT OF A PUBLIC BUILDING, by its style: `D.style` { ground, col, trim, win, top, order, frame, ped, brick, storeys,
+   *  cor }. Four storeys off the wall grid, `storeys` - 4 more over them, a cornice, what is left of a roof. */
+  function publicSkin(G, p, lod, M) {
+    const s = p.r.D.style, court = p.nc === 'o' || p.nc === 'q', t = 0.4, g = p.L < (s.base || 1), col = court ? M.court || mulc(M.wall, 0.9) : g ? M.base || M.wall : M.wall, W2 = court ? PAIR(1.1, 0.8, 2.45, 'seg') : s.one && !g ? [{ s: 0, w: s.w || 3.9, y0: 0.7, y1: 2.72, top: 'flat' }] : PAIR(s.w2 || 1.2, 0.75, 2.62, g ? 'seg' : s.top || 'flat');
+    const o = { col, ic: M.inner, plainIn: 1, plain: !court && s.plain && !g ? 1 : 0, t1: t, t0: -0.35, win: W2, arch: [{ s: 0, w: 4.0, y0: 0, y1: 2.9, top: 'seg', foot: 0 }], door: [{ s: 0, w: 1.6, y0: 0, y1: 2.6, top: 'flat', foot: 0 }] }; if (!o.plain) delete o.plain; wall(G, p, o, lod); if (p.kind === K_RUBBLE) return; if (!lod && !court) { const m = s.scars === undefined ? 4 : s.scars; if (p.kind === K_WINDOW) scars(G, 5.6, 0.6, t + 0.014, m, p.seed, M.scar || mulc(col, 1.35), 0.02); else scars(G, 5.6, 2.8, t + 0.014, m + 2, p.seed, M.scar || mulc(col, 1.35)); } if (p.holes) return;
+    if (p.kind === K_WINDOW && !lod) for (const q of W2) { const h = hsh(p.seed, q.s > 0 ? 1 : 2, 41, 1); if (s.brick && h < s.brick * p.r.ruin * 1.4) { if (q.w > 3) walled(G, q, t, p.seed, 0); else { G.box(q.s - q.w / 2, q.y0, t - 0.5, q.s + q.w / 2, 1.05, t - 0.22, mulc(COL.brick, 1.1), 3 | 16); G.box(q.s - q.w / 2, 2.22, t - 0.5, q.s + q.w / 2, q.y1, t - 0.22, mulc(COL.brick, 1.1), 3 | 32); } } else if (!s.bare && h > 0.55 + p.r.ruin * 0.35) pane(G, q, t - 0.26, { panes: 1, frame: mulc(COL.renderW, 0.7) }, p); if (!court) { if (!g) hood(G, q, 0.18, t, 0.1, M.trim, 8); G.box(q.s - q.w / 2 - 0.18, q.y0 - 0.16, t, q.s + q.w / 2 + 0.18, q.y0, t + 0.2, M.trim, 1 | 4 | 8 | 16 | 32); if (s.ped && p.L === (s.base || 1)) { const y = q.y1 + 0.2; G.box(q.s - q.w / 2 - 0.3, y, t, q.s + q.w / 2 + 0.3, y + 0.1, t + 0.28, M.trim, 1 | 4 | 8 | 16 | 32); G.tri([q.s - q.w / 2 - 0.3, y + 0.1, t + 0.24], [q.s + q.w / 2 + 0.3, y + 0.1, t + 0.24], [q.s, y + 0.46, t + 0.24], M.trim); } }
+        if (p.r.ruin > 0.4 && h > 0.3 && !s.nosoot) G.plain(() => G.poly([[q.s - q.w * 0.42, q.y1 + 0.03, t + 0.105], [q.s + q.w * 0.42, q.y1 + 0.03, t + 0.105], [q.s + q.w * 0.25, Math.min(FL - 0.02, q.y1 + 0.5), t + 0.105], [q.s - q.w * 0.3, Math.min(FL - 0.02, q.y1 + 0.45), t + 0.105]], mulc(col, 0.35))); }
+    if (court) { if (p.L === 3 || p.L === 0) G.box(-3, FL - 0.16, t, 3, FL, t + 0.12, M.trim, 1 | 16 | 32); return; }
+    if (g && !lod) for (let k = 1; k < 5; k++) { const y = k * 0.6; if (p.kind === K_WINDOW && y > 0.7 && y < 2.64) { const a = W2[0].w / 2; for (const q of [[-3, -1.5 - a], [-1.5 + a, 1.5 - a], [1.5 + a, 3]]) G.box(q[0], y - 0.05, t, q[1], y, t + 0.012, mulc(col, 0.5), 1); } else if (p.kind === K_SOLID) G.box(-3, y - 0.05, t, 3, y, t + 0.012, mulc(col, 0.5), 1); }
+    if (p.L === (s.base || 1) - 1) G.box(-3, FL - 0.24, t, 3, FL + 0.05, t + 0.34, M.trim, 1 | 16 | 32); else if (s.line && !g) G.box(-3, FL - 0.14, t, 3, FL, t + 0.12, M.trim, 1 | 16 | 32); if (p.L === 0) G.box(-3, 0, t, 3, 0.6, t + 0.2, M.trim, 1 | 16);
+    if (s.order && !g) for (const q of p.run.i === p.run.n - 1 ? [-3, 3] : [-3]) G.box(q - 0.42, 0, t, q + 0.42, FL, t + 0.26, M.trim, 13);
+  }
+  function publicAbove(G, p, lod, M) {
+    const s = p.r.D.style, court = p.nc === 'o' || p.nc === 'q', r = p.r, n = s.up && s.up[p.c] !== undefined ? s.up[p.c] : Math.max(0, (s.storeys || 5) - 4), blind = !!(s.blind && s.blind.indexOf(p.c) >= 0), t = 0.4, col = blind ? mulc(COL.brick, 1.05) : court ? M.court || mulc(M.wall, 0.9) : M.wall, nk = G.nk; G.push(0, FL, 0);
+    const bay2 = Math.floor((p.u + p.v) / 2), gone = r.ruin > 0.15 && hsh(bay2, p.e, 61, r.seed) < r.ruin * (s.fall === undefined ? 0.45 : s.fall); let k = 0; if (!court && s.plain) G.nk = 0.5;
+    for (; k < n; k++) { if (gone && hsh(bay2, p.e, 62 + k, r.seed) < 0.6) break; storey(G, 6, k * FL, (k + 1) * FL, blind ? { n: 1, th: 0.75, col2: M.inner } : { n: s.one && !court ? 1 : 2, w: s.one && !court ? s.w || 3.9 : court ? 1.05 : s.w2 || 1.2, sill: 0.75, head: 2.6, top: s.topU || s.top || 'flat', th: 0.75, frame: court ? 0 : 0.18, trim: M.trim, col2: M.inner, brick: s.brick ? s.brick * r.ruin * 0.6 : 0, sillD: 0.2, mull: 2, glassy: s.bare ? 0 : r.ruin > 0.3 ? 0.08 : 0.8, soot: r.ruin > 0.4 ? 0.6 : 0, line: s.line ? 1 : 0, lineD: 0.12 }, t, col, lod, r, p.seed + k); if (s.order && !court) for (const q of p.run.i === p.run.n - 1 ? [-3, 3] : [-3]) G.box(q - 0.42, k * FL, t, q + 0.42, (k + 1) * FL, t + 0.26, M.trim, 13); }
+    if (k) corner(G, p, 0, k * FL, t, col); G.nk = nk; const y = k * FL; if (blind && k === n) { G.pop(); return; } if (k === n && !gone) { cornice(G, 6, y, t, court ? 0.5 : s.cor || 1.1, court ? 0.3 : (s.cor || 1.1) * 0.8, M.trim, lod, court ? 0 : 1.0); if (s.attic && !court) { storey(G, 6, y + (s.cor || 1.1), y + (s.cor || 1.1) + s.attic, { n: 1, th: 0.5 }, t - 0.1, col, lod, r, 5); G.box(-3, y + (s.cor || 1.1) + s.attic - 0.25, t - 0.6, 3, y + (s.cor || 1.1) + s.attic, t + 0.1, M.trim, 1 | 2 | 16 | 32); } } else broken(G, 6, y, t, 0.75, 2.8, col, lod, r, p.seed); G.pop();
+  }
+  /** Its roofs, over the drawn eaves: slopes toward street and yard, whole, holed or rafters only. */
+  function publicRoof(r, M) {
+    const D = r.D, s = D.style, e = (Math.max(4, s.storeys || 5)) * FL + (s.cor || 1.1), rise = s.rise === undefined ? 5.2 : s.rise; return ['roof', (G, lod) => {
+      const flat = rise < 0.6, one = (O, X, L, dp, key) => { G.frame(O, X, [0, 1, 0], [-X[2], 0, X[0]]); // x along the wing, z from its yard side out to the street
+        const n = Math.round(L / 6); for (let i = 0; i < n; i++) for (const q of [0, 1]) { const x0 = L * i / n, x1 = L * (i + 1) / n, gone = r.ruin > 0.15 && hsh(i >> 1, q + key, 71, r.seed) < r.ruin * 0.85, z0 = q ? dp + 0.5 : -0.4, zr = dp / 2, P = [[x0, e, z0], [x1, e, z0], [x1, e + rise, zr], [x0, e + rise, zr]]; if (gone) { if (!lod && !flat) rafters(G, x0, x1, z0, e, zr, e + rise, 1.5, COL.char, r, key * 7 + i * 2 + q); continue; } const c = mulc(s.roof || COL.slate, 0.92 + hsh(i, q, key, 3) * 0.14); G.poly(q ? P : P.slice().reverse(), c); if (lod < 2) G.poly(q ? P.slice().reverse() : P, COL.woodD); if (!lod && !flat && s.dormer && q && hsh(i, key, 73, r.seed) < 0.7) { const X2 = (x0 + x1) / 2, z = dp - 1.2, y = e + 0.9; G.box(X2 - 0.8, y, z - 2.6, X2 + 0.8, y + 1.9, z, { c: s.roof || COL.slate }, 4 | 8); G.quad([X2 - 0.8, y, z], [X2 + 0.8, y, z], [X2 + 0.8, y + 1.9, z], [X2 - 0.8, y + 1.9, z], M.trim); G.quad([X2 - 0.5, y + 0.3, z + 0.02], [X2 + 0.5, y + 0.3, z + 0.02], [X2 + 0.5, y + 1.6, z + 0.02], [X2 - 0.5, y + 1.6, z + 0.02], COL.dark); G.quad([X2 - 1, y + 1.85, z + 0.2], [X2 + 1, y + 1.85, z + 0.2], [X2 + 1, y + 2.4, z - 2.6], [X2 - 1, y + 2.4, z - 2.6], s.roof || COL.slate); } } G.pop(); };
+      const W = D.w * CELL, H = D.d * CELL, dp = 18; one([0, 0, H - dp], [1, 0, 0], W, dp, 1); one([W, 0, dp], [-1, 0, 0], W, dp, 2); one([W - dp, 0, H - dp], [0, 0, -1], H - 2 * dp, dp, 3); one([dp, 0, dp], [0, 0, 1], H - 2 * dp, dp, 4);
+      if (r.ruin > 0.2) for (let i = 0; i < 14; i++) { const k = hsh(i, 1, 81, r.seed), sd = i & 3, a = k * ((sd & 1) ? H : W); if (hsh(i, 2, 81, r.seed) > r.ruin) continue; const p = sd === 0 ? [a, -1.4] : sd === 1 ? [W + 1.4, a] : sd === 2 ? [a, H + 1.4] : [-1.4, a]; heap(G, p[0], 0, p[1], 1.6 + k * 1.6, 0.7 + hsh(i, 3, 81, r.seed) * 1.3, M.rubble, 900 + i); }
+    }];
+  }
+  // ------------------------------------------------------------------------------------- THE KROLL OPERA, THE MOLTKE BRIDGE
+  /** The Kroll Opera over the wall grid: the stage house (30 m), the auditorium's bare walls, the porch on the square. */
+  function krollParts(r, M) {
+    const c = M.wall, tr = M.trim; return [['stage', (G, lod) => {
+      // the stage tower's top: ragged, its grid iron hanging in it
+      for (let e = 0; e < 4; e++) { G.push(21, 0, 39, e * Math.PI / 2); const L = e & 1 ? 42 : 30, t = e & 1 ? 15.3 : 21.3; storey(G, L, 12, 24, { n: Math.round(L / 6), th: 0.8, col2: M.inner, pil: 0.9, pilD: 0.25 }, t, mulc(COL.brick, 1.05), lod, r, 1031 + e); storey(G, L, 24, 28.5, { n: Math.round(L / 6), w: 1.6, sill: 1.2, head: 3.2, top: 'round', th: 0.8, line: 1, col2: M.inner, trim: tr, gone: i => hsh(i, e, 91, r.seed) < r.ruin * 0.35 }, t, mulc(COL.brick, 1.05), lod, r, 1001 + e); G.pop(); }
+      if (lod < 2) for (let i = 0; i < 7; i++) { const z = 20 + i * 6.2; G.bar([3, 25, z], [33, 25 - hsh(i, 1, 1, r.seed) * 7, z + (hsh(i, 2, 1, r.seed) - 0.5) * 5], 0.4, 0.6, COL.iron); } bank(G, 6, 30, 39, 4.2, 1.6, M.rubble, 1011); bank(G, 40, 68, 39, 4, 1.3, M.rubble, 1012);
+      if (lod < 2) for (let i = 0; i < 9; i++) { const X = 38 + i * 4; if (hsh(i, 7, 1, r.seed) < r.ruin * 0.6) { G.bar([X, 16.5, 19], [X + 1, 3 + hsh(i, 8, 1, r.seed) * 8, 30 + hsh(i, 9, 1, r.seed) * 16], 0.3, 0.5, COL.iron); continue; } G.bar([X, 17, 18.5], [X, 21, 39], 0.3, 0.5, COL.iron); G.bar([X, 21, 39], [X, 17, 59.5], 0.3, 0.5, COL.iron); }
+    }], ['porch', (G, lod) => {
+      // the carriage porch before the foyer, toward the Koenigsplatz: three arches, a balcony on them
+      const x0 = 96, x1 = 101.6; on(G, [x1, 51], [x1, 27], 0, L => { storey(G, L, 0, 5.4, { n: 4, w: 4.2, sill: 0.001, head: 4.6, top: 'round', th: 0.9, frame: 0.35, key: 1, trim: tr }, 0, c, lod, r, 1021); G.box(-L / 2 - 0.3, 5.2, -5.6, L / 2 + 0.3, 5.7, 0.5, tr, 63); if (lod < 2) for (let i = 0; i <= 30; i++) if (hsh(i, 1, 2, r.seed) > r.ruin * 0.4) G.box(-L / 2 + i * L / 30 - 0.1, 5.7, 0, -L / 2 + i * L / 30 + 0.1, 6.6, 0.25, tr, 15); G.box(-L / 2, 6.55, -0.1, L / 2, 6.8, 0.35, tr, 63); }); for (const z of [27, 51]) on(G, z === 27 ? [x1, z] : [x0, z], z === 27 ? [x0, z] : [x1, z], 0, L => storey(G, L, 0, 5.4, { n: 1, w: 3.6, sill: 0.001, head: 4.4, top: 'round', th: 0.9, trim: tr, frame: 0.3 }, 0, c, lod, r, 1025));
+    }], publicRoof2(r, M, [[[96, 0, 0], 18, 24], [[96, 0, 18], 42, 24, undefined, 17.0, 4.2], [[96, 0, 60], 18, 24], [[0, 0, 0], 72, 18, 'n'], [[0, 0, 60], 72, 18, 's']])];
+  }
+  /** The opera's front to the Koenigsplatz: over the porch seven arched windows six metres high between giant pilasters, square
+   *  windows over them; everywhere else a public building's wall. */
+  function krollSkin(G, p, lod, M) {
+    if (p.c !== 'F' || p.e !== 1 || !p.L || p.holes || p.kind === K_RUBBLE) { publicSkin(G, p, lod, M); return; } const c = M.wall, tr = M.trim, t = 0.4, w = 3.3, o = p.L === 1 ? { s: 0, w, y0: 0.7, y1: FL - 0.0001, top: 'flat' } : p.L === 2 ? { s: 0, w, y0: 0.0001, y1: 2.55, top: 'round' } : null, ops = o ? [o] : [{ s: -1.05, w: 1.15, y0: 0.95, y1: 2.1, top: 'flat' }, { s: 1.05, w: 1.15, y0: 0.95, y1: 2.1, top: 'flat' }];
+    if (lod > 1) { G.quad([-3, 0, t], [3, 0, t], [3, FL, t], [-3, FL, t], c); G.quad([3, 0, -0.35], [-3, 0, -0.35], [-3, FL, -0.35], [3, FL, -0.35], M.inner); for (const q of ops) G.quad([q.s - q.w / 2, q.y0, t + 0.04], [q.s + q.w / 2, q.y0, t + 0.04], [q.s + q.w / 2, q.y1, t + 0.04], [q.s - q.w / 2, q.y1, t + 0.04], COL.dark); }
+    else { const sg = lod ? 6 : 12; face(G, -3, 3, 0, FL, ops, t, c, false, sg); face(G, -3, 3, 0, FL, ops, -0.35, M.inner, true, sg); for (const q of ops) reveal(G, q, -0.35, t, mulc(c, 0.75), sg); if (o) { for (const k of [-1, 1]) G.box(k * (w / 2 + 0.2) - 0.2, o.y0, t, k * (w / 2 + 0.2) + 0.2, p.L === 1 ? FL : 0.9, t + 0.14, tr, 13); if (p.L === 2) { hood(G, o, 0.42, t, 0.16, tr, sg, false); G.box(-0.25, 2.5, t, 0.25, FL, t + 0.34, tr, 13); } if (!lod) { const gone = hsh(p.v, 5, 5, p.r.seed) < p.r.ruin * 0.8; if (!gone) for (const s of [-0.55, 0.55]) G.plain(() => G.box(s - 0.06, o.y0, 0.02, s + 0.06, p.L === 1 ? FL : 2.0, 0.16, COL.woodD, 15)); } if (p.L === 1) G.box(-w / 2 - 0.6, 0.45, t, w / 2 + 0.6, 0.72, t + 0.4, tr, 63 & ~2); } else if (!lod) for (const q of ops) hood(G, q, 0.18, t, 0.1, tr, 4); if (!lod) scars(G, 5.4, 0.5, t + 0.014, 4, p.seed, M.scar, 0.02); }
+    for (const q of p.run.i === p.run.n - 1 ? [-3, 3] : [-3]) { G.box(q - 0.5, 0, t, q + 0.5, FL, t + 0.34, tr, 13); if (p.L === 3 && lod < 2) { G.box(q - 0.66, 2.35, t, q + 0.66, 2.6, t + 0.46, tr, 63 & ~2); G.box(q - 0.58, 1.7, t, q + 0.58, 2.35, t + 0.42, mulc(tr, 0.92), 13); } }
+    if (p.L === 3) G.box(-3, FL - 0.35, t, 3, FL, t + 0.5, tr, 1 | 16 | 32); if (p.L === 2) G.box(-3, FL - 0.1, t, 3, FL + 0.12, t + 0.14, tr, 1 | 16 | 32);
+  }
+  /** Roofs over single wings: `[corner, length, depth, along]`; 'e' (left out) a wing north-south, 'n'/'s' east-west. */
+  function publicRoof2(r, M, wings) { const s = r.D.style, e = Math.max(4, s.storeys || 5) * FL + (s.cor || 1.1); return ['wings', (G, lod) => { wings.forEach((w, k) => { const L = w[1], dp = w[2], y = w[4] === undefined ? e : w[4], rise = w[5] === undefined ? 4.6 : w[5], ns = !w[3]; G.frame(w[0], ns ? [0, 0, 1] : [1, 0, 0], [0, 1, 0], ns ? [-1, 0, 0] : [0, 0, 1]); const n = Math.max(1, Math.round(L / 6)); for (let i = 0; i < n; i++) for (const q of [0, 1]) { const x0 = L * i / n, x1 = L * (i + 1) / n, z0 = q ? dp + 0.4 : -0.4, zr = dp / 2, P = [[x0, y, z0], [x1, y, z0], [x1, y + rise, zr], [x0, y + rise, zr]]; if (r.ruin > 0.15 && hsh(i, q + k * 3, 95, r.seed) < r.ruin * (s.burn || 0.95)) { if (!lod && hsh(i, q + k * 3, 96, r.seed) > (s.burn || 0) * 0.3) rafters(G, x0, x1, z0, y, zr, y + rise, 1.6, COL.char, r, 1100 + k * 9 + i * 2 + q); continue; } const c = mulc(s.roof || COL.slate, 0.92 + hsh(i, q, k, 3) * 0.14); G.poly(q ? P : P.slice().reverse(), c); if (lod < 2) G.poly(q ? P.slice().reverse() : P, COL.woodD); } G.pop(); }); }]; }
+
+  /** A MASONRY ARCH BRIDGE along z: `B` { x0, x1 (its faces), spans [[z0, z1, rise]], pier (thickness), spring (over the
+   *  water), h (the road), col, trim, bite: [z0, z1, side] where the charge took a corner of it off }. */
+  function archBridge(G, B, lod, r) {
+    const { x0, x1, spans, h, col, trim } = B, zA = B.z0, zB = B.z1, n = lod > 1 ? 5 : lod ? 9 : 16, arc = s => { const w = s[1] - s[0], R = (w * w / 4 + s[2] * s[2]) / (2 * s[2]), yc = B.spring + s[2] - R, a0 = Math.asin(w / 2 / R); return Array.from({ length: n + 1 }, (_, i) => { const a = lerp(-a0, a0, i / n); return [(s[0] + s[1]) / 2 + Math.sin(a) * R, yc + Math.cos(a) * R]; }); };
+    const bd = B.bite, sd = bd ? bd[2] : 0, bit = z => bd && z > bd[0] && z < bd[1], core = mulc(col, 0.55);
+    const cut = z => !bit(z) ? 0 : 8.4 * Math.pow(Math.sin((z - bd[0]) / (bd[1] - bd[0]) * Math.PI), 0.65) * (0.78 + 0.4 * hsh(Math.round(z * 1.4), 3, 1, 3)), L0 = z => x0 + (sd < 0 ? cut(z) : 0), L1 = z => x1 - (sd > 0 ? cut(z) : 0);
+    for (const s of spans) { const A = arc(s); for (let i = 0; i < n; i++) { const a = A[i], b = A[i + 1], m = (a[0] + b[0]) / 2, X0 = L0(m), X1 = L1(m); if (bd && i < n - 1) { const e = (b[0] + A[i + 2][0]) / 2, u0 = sd < 0 ? X0 : X1, u1 = sd < 0 ? L0(e) : L1(e); if (Math.abs(u0 - u1) > 0.05) G.sheet([[u0, b[1], b[0]], [u1, b[1], b[0]], [u1, h, b[0]], [u0, h, b[0]]], core); } G.quad([X0, a[1], a[0]], [X1, a[1], a[0]], [X1, b[1], b[0]], [X0, b[1], b[0]], mulc(col, 0.62));
+        for (const f of [[X0, -1], [X1, 1]]) { const P = [[f[0], a[1], a[0]], [f[0], b[1], b[0]], [f[0], h, b[0]], [f[0], h, a[0]]]; G.poly(f[1] > 0 ? P.reverse() : P, f[0] === (f[1] < 0 ? x0 : x1) ? col : core); if (lod < 2 && f[0] === (f[1] < 0 ? x0 : x1)) { const dx = f[1] * 0.18, U1 = [(a[0] - (s[0] + s[1]) / 2) * 0.03, 0.95], q = [[f[0] + dx, a[1], a[0]], [f[0] + dx, b[1], b[0]], [f[0] + dx, b[1] + 0.95, b[0] * 1 + (b[0] - (s[0] + s[1]) / 2) * 0.05], [f[0] + dx, a[1] + 0.95, a[0] + (a[0] - (s[0] + s[1]) / 2) * 0.05]]; G.poly(f[1] > 0 ? q.reverse() : q, mulc(trim, 0.92 + (i & 1) * 0.12)); } } } }
+    // the piers, their cutwaters, the abutments
+    const ends = [[zA, spans[0][0]]].concat(spans.slice(0, -1).map((s, i) => [s[1], spans[i + 1][0]])).concat([[spans[spans.length - 1][1], zB]]);
+    const cap = Math.min(B.spring + 2.6, h - 0.25), cw = Math.max(0.3, Math.min(B.spring + 1.0, cap - 0.7)); ends.forEach((e, k) => { const inner = k > 0 && k < ends.length - 1, w = e[1] - e[0], zc = (e[0] + e[1]) / 2; G.box(x0, -0.1, e[0], x1, h, e[1], col, 15); G.box(x0, -7, e[0], x1, -0.1, e[1], COL.deep, 15); if (inner) for (const f of [[x0, -1], [x1, 1]]) { const m = lod > 1 ? 3 : 7, R = w * 0.72; for (const y of [[-7, -0.1, 1, 1], [-0.1, cw, 1, 1], [cw, cap, 1, 0.1]]) for (let i = 0; i < m; i++) { const p = (j, q) => { const a = -Math.PI / 2 + j / m * Math.PI; return [f[0] + f[1] * Math.cos(a) * R * 1.3 * q, zc + Math.sin(a) * R * q]; }, a = p(i, y[2]), b = p(i + 1, y[2]), c = p(i, y[3]), d = p(i + 1, y[3]); const Q = [[a[0], y[0], a[1]], [b[0], y[0], b[1]], [d[0], y[1], d[1]], [c[0], y[1], c[1]]]; G.poly(f[1] > 0 ? Q.reverse() : Q, y[1] < 0 ? COL.deep : y[3] < 1 ? trim : mulc(col, 0.85)); } if (lod < 2) { G.box(Math.min(f[0], f[0] + f[1] * 1.0), Math.min(B.spring + 2.2, cap - 0.4), zc - 1.1, Math.max(f[0], f[0] + f[1] * 1.0), h + 0.6, zc + 1.1, trim, 63 & ~32); } } });
+    // the road, its pavements, the parapets with their panels
+    if (bd) { const q = lod > 1 ? 4 : 12; for (let i = 0; i < q; i++) { const a = lerp(bd[0], bd[1], i / q), b = lerp(bd[0], bd[1], (i + 1) / q), c = (a + b) / 2, X0 = L0(c), X1 = L1(c), k = sd < 0 ? X0 : X1; G.deck(() => G.quad([X0, h, b], [X1, h, b], [X1, h, a], [X0, h, a], mulc(COL.concD, 0.45))); G.sheet([[k, h - 0.7, a], [k, h - 0.7, b], [k, h, b], [k, h, a]], core); } }
+    const m = Math.round((zB - zA) / 3); for (let i = 0; i < m; i++) { const a = lerp(zA, zB, i / m), b = lerp(zA, zB, (i + 1) / m), c = (a + b) / 2, X0 = x0, X1 = x1; if (!bd || b <= bd[0] || a >= bd[1]) G.deck(() => G.quad([X0, h, b], [X1, h, b], [X1, h, a], [X0, h, a], mulc(COL.concD, 0.45))); else { if (a < bd[0]) G.deck(() => G.quad([X0, h, bd[0]], [X1, h, bd[0]], [X1, h, a], [X0, h, a], mulc(COL.concD, 0.45))); if (b > bd[1]) G.deck(() => G.quad([X0, h, b], [X1, h, b], [X1, h, bd[1]], [X0, h, bd[1]], mulc(COL.concD, 0.45))); } if (lod < 2) for (const f of [[x0, 1], [x1, -1]]) { if (bit(c) && (f[1] > 0) === (sd < 0)) continue; const p0 = Math.min(f[0], f[0] + f[1] * 4.2), p1 = Math.max(f[0], f[0] + f[1] * 4.2); G.box(p0, h, a, p1, h + 0.16, b, { c: trim, top: mulc(COL.concD, 0.62) }, 16 | 4 | 8); }
+      for (const f of [[x0, 1], [x1, -1]]) { if (bit(c) && (f[1] > 0) === (sd < 0)) continue; if (r.ruin > 0.2 && hsh(i, f[1] + 2, 5, r.seed) < r.ruin * 0.22) continue; const p0 = Math.min(f[0] - f[1] * 0.15, f[0] + f[1] * 0.35), p1 = Math.max(f[0] - f[1] * 0.15, f[0] + f[1] * 0.35); G.box(p0, h, a, p1, h + 1.1, b, col, 4 | 8 | 1 | 2); G.box(p0 - 0.08, h + 1.0, a, p1 + 0.08, h + 1.22, b, trim, 63); if (!lod && (i & 1)) G.box(p0 - 0.1, h, a - 0.3, p1 + 0.1, h + 1.35, a + 0.3, trim, 31); } }
+    if (B.bite && lod < 2) { const sc = mulc(col, 0.85); sc.stone = true; for (let i = 0; i < 7; i++) heap(G, sd < 0 ? x0 + 2 + hsh(i, 1, 2, 3) * 5 : x1 - 2 - hsh(i, 1, 2, 3) * 5, -0.6, lerp(B.bite[0], B.bite[1], (i + 0.5) / 7), 2.4, Math.min(1.6, h * 0.4), sc, 1200 + i); }
+  }
+  const MOLTKE = { x0: 1.65, x1: 28.35, z0: -1, z1: 79, spring: 1.6, spans: [[3, 10.5, 2.4], [13.5, 29.5, 3.6], [32, 46, 3.4], [48.5, 64.5, 3.6], [67.5, 75, 2.4]], bite: [16, 27, -1] };
+  /** The spans of an arch bridge for a deck `h` over the water: sprung 5.6 m under it, or just over the river, their crowns at
+   *  least 1.3 m under the road. */
+  const underDeck = (h, spans, rise) => { const spring = Math.max(0.5, h - 5.6), k = clamp((h - 1.3 - spring) / rise, 0.12, 1); return { spring, spans: spans.map(q => [q[0], q[1], q[2] * k]) }; };
+  function moltkeParts(r) { const c = mulc(COL.redsand, 0.62), tr = mulc(COL.redsand, 0.8); return [['span', (G, lod) => { G.nk = 0.5; archBridge(G, Object.assign({}, MOLTKE, underDeck(r.deck, MOLTKE.spans, 3.6), { h: r.deck, col: c, trim: tr, bite: r.ruin > 0.2 ? MOLTKE.bite : null }), lod, r); // the lamps, and trophies on the end piers
+      if (lod > 1) return; const k = kit('group'); for (const z of [1, 77]) for (const x of [1.9, 28.1]) { G.box(x - 1.1, r.deck, z - 1.1, x + 1.1, r.deck + 2.4, z + 1.1, tr, 31); if (k) { G.push(x, r.deck + 2.4, z, x < 15 ? -Math.PI / 2 : Math.PI / 2, 1.0); G.plain(() => G.piece(k, mulc(tr, 0.9))); G.pop(); } } for (const z of [12, 30.7, 47.2, 66]) for (const x of [1.8, 28.2]) { G.box(x - 0.1, r.deck + 1.2, z - 0.1, x + 0.1, r.deck + 5, z + 0.1, COL.iron, 15); G.frustum(x, z, r.deck + 5, r.deck + 5.6, 0.18, 0.28, 6, COL.iron, 0, 3); } }]].map(q => [q[0], (G, lod) => { q[1](G, lod); G.nk = 1; }]); }
+
+  // ============================================================================================ STALINGRAD, autumn 1942
+  /** A dead crocodile and six children dancing round it: the fountain on the station square. */
+  function fountain(G, lod, X, Z, r) {
+    const st = mulc(COL.lime, 0.85), wh = mulc(COL.renderW, 0.95), n = lod > 1 ? 10 : 24; G.ring(X, Z, 0, 0.65, 5.6, 5.5, n, st); G.ring(X, Z, 0.65, 0.66, 5.5, 4.9, n, mulc(st, 1.1)); for (let i = 0; i < n; i++) { const a = i / n * TAU, b = (i + 1) / n * TAU; G.quad([X + Math.cos(a) * 4.9, 0.12, Z + Math.sin(a) * 4.9], [X + Math.cos(b) * 4.9, 0.12, Z + Math.sin(b) * 4.9], [X + Math.cos(b) * 4.9, 0.66, Z + Math.sin(b) * 4.9], [X + Math.cos(a) * 4.9, 0.66, Z + Math.sin(a) * 4.9], mulc(st, 0.8)); G.tri([X, 0.12, Z], [X + Math.cos(b) * 4.9, 0.12, Z + Math.sin(b) * 4.9], [X + Math.cos(a) * 4.9, 0.12, Z + Math.sin(a) * 4.9], mulc(COL.dust, 0.5)); }
+    G.frustum(X, Z, 0.1, 0.75, 2.4, 2.2, 8, st, 0, 1); G.plain(() => { const ch = kit('child'), cr = kit('croc'); if (cr) { G.push(X, 0.75, Z, 0.4, 1.25); G.piece(cr, mulc(wh, 0.85)); G.pop(); } for (let i = 0; i < 6; i++) { if (r.ruin > 0.2 && hsh(i, 3, 1, r.seed) < r.ruin * 0.2) continue; const a = i / 6 * TAU + 0.3, x = X + Math.cos(a) * 1.72, z = Z + Math.sin(a) * 1.72; if (ch) { G.push(x, 0.75, z, Math.PI / 2 - a, 1.18); G.piece(ch, wh); G.pop(); } else G.box(x - 0.15, 0.75, z - 0.15, x + 0.15, 2.1, z + 0.15, wh, 31); } }); if (lod < 2) for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + 0.2; G.plain(() => G.obox([X + Math.cos(a) * 5.2, 0.76, Z + Math.sin(a) * 5.2], [0.2, 0.1, 0.24], -a, mulc(COL.copper, 0.8))); }
+  }
+  /** The station's middle: the hall's great arched window between two square turrets (Stalingrad I, rebuilt 1927-31). */
+  function stationParts(r, M) { const c = M.wall, tr = M.trim, Z = r.D.d * CELL, zm = Z / 2; return [['hall', (G, lod) => {
+      for (const f of [[[45, Z + 0.02], [75, Z + 0.02]], [[75, -0.02], [45, -0.02]]]) on(G, f[0], f[1], 0, L => { storey(G, 18, 12, 19.5, { n: 1, w: 12, sill: 0.001, head: 6.2, top: 'round', th: 0.9, frame: 0.5, trim: tr, col2: M.inner, mull: 6, mm: 0.24, join: tr, glassy: 1 }, 0.4, c, lod, r, 1301); for (const k of [-1, 1]) { G.push(k * 12, 0, 0); storey(G, 6, 12, 21, { n: 1, w: 2.2, sill: 1.5, head: 6.4, top: 'round', th: 0.9, frame: 0.3, trim: tr, col2: M.inner }, 0.6, c, lod, r, 1303); cornice(G, 6, 21, 0.6, 0.9, 0.6, tr, lod, 1); G.pop(); } G.push(0, 0, 0); cornice(G, 18, 19.5, 0.4, 1.0, 0.7, tr, lod, 1.1); broken(G, 18, 20.5, 0.4, 0.8, 2.2, c, lod, r, 1305); G.pop(); }); for (const X of [45, 75]) on(G, X === 45 ? [X, 0] : [X, Z], X === 45 ? [X, Z] : [X, 0], 0, L => storey(G, L, 12, 17, { n: 5, w: 1.6, sill: 1.2, head: 3.6, top: 'round', th: 0.8, col2: M.inner, gone: i => hsh(i, X, 3, r.seed) < r.ruin * 0.4 }, 0.3, c, lod, r, 1307));
+      if (lod < 2) { rafters(G, 46, 74, 1, 17, zm, 25, 3, COL.iron, r, 1311, 0.3); rafters(G, 46, 74, Z - 1, 17, zm, 25, 3, COL.iron, r, 1312, 0.3); bank(G, 50, 70, zm, 3, 1.1, M.rubble, 1313); }
+    }], publicRoof2(r, M, [[[0, 0, 0], 45, Z, 'n', 12.6, 5], [[75, 0, 0], 45, Z, 'n', 12.6, 5]])]; }
+  /** The station's long fronts: the two lower storeys share one arched window a bay, 4.2 m wide and 4.5 high, its iron bars
+   *  mostly blown out; pilasters between. The storeys over them, its ends and doorways are a public building's. */
+  function stationSkin(G, p, lod, M) {
+    if (p.L > 1 || !p.out || (p.e & 1) || p.holes || p.kind !== K_WINDOW) { publicSkin(G, p, lod, M); return; } const c = p.L ? M.wall : M.base || M.wall, tr = M.trim, t = 0.4, w = 4.2, o = p.L ? { s: 0, w, y0: 0.0001, y1: 2.35, top: 'round' } : { s: 0, w, y0: 0.9, y1: FL - 0.0001, top: 'flat' };
+    if (lod > 1) { G.quad([-3, 0, t], [3, 0, t], [3, FL, t], [-3, FL, t], c); G.quad([3, 0, -0.35], [-3, 0, -0.35], [-3, FL, -0.35], [3, FL, -0.35], M.inner); G.quad([-w / 2, o.y0, t + 0.04], [w / 2, o.y0, t + 0.04], [w / 2 - (p.L ? 0.5 : 0), p.L ? 1.9 : FL, t + 0.04], [-w / 2 + (p.L ? 0.5 : 0), p.L ? 1.9 : FL, t + 0.04], COL.dark); }
+    else { const sg = lod ? 6 : 12; face(G, -3, 3, 0, FL, [o], t, c, false, sg); face(G, -3, 3, 0, FL, [o], -0.35, M.inner, true, sg); reveal(G, o, -0.35, t, mulc(c, 0.75), sg); if (p.L) { hood(G, o, 0.34, t, 0.14, tr, sg, false); G.box(-0.22, 2.3, t, 0.22, 2.86, t + 0.3, tr, 13); } else { for (const k of [-1, 1]) G.box(k * (w / 2 + 0.16) - 0.16, 0.9, t, k * (w / 2 + 0.16) + 0.16, FL, t + 0.12, tr, 13); G.box(-w / 2 - 0.4, 0.7, t, w / 2 + 0.4, 0.92, t + 0.32, tr, 63 & ~2); }
+      if (!lod) { G.plain(() => { for (let k = 0; k < 4; k++) { const x = -1.05 * 1.5 + k * 1.05; if (hsh(p.u, k, p.e + 7, p.r.seed) < p.r.ruin * 0.9) continue; G.box(x - 0.05, o.y0, 0, x + 0.05, p.L ? 1.6 : FL, 0.12, COL.iron, 15); } if (hsh(p.u, p.L, 9, p.r.seed) > p.r.ruin * 0.7) G.box(-w / 2, 1.4, 0, w / 2, 1.5, 0.12, COL.iron, 3 | 16 | 32); }); scars(G, 5.6, 2.4, t + 0.014, 3, p.seed, M.scar, 0.3, w / 2 + 0.36); } }
+    for (const q of p.run.i === p.run.n - 1 ? [-3, 3] : [-3]) G.box(q - 0.42, 0, t, q + 0.42, FL, t + 0.26, tr, 13); if (p.L) G.box(-3, FL - 0.16, t, 3, FL + 0.04, t + 0.3, tr, 1 | 16 | 32); else G.box(-3, 0, t, 3, 0.6, t + 0.2, tr, 1 | 16);
+  }
+  /** The mill's loft and what the shells left of its upper storeys. */
+  const millStyle = { bare: 1, storeys: 5, base: 0, order: 1, line: 1, brick: 0.25, cor: 0.7, top: 'seg', topU: 'seg', w2: 1.35, scars: 4, fall: 0.8, roof: COL.rust, rise: 0.4 };
+  /** THE GRAIN ELEVATOR: thirty concrete silos in three rows under a gallery, the lift tower at their north end. */
+  function elevatorParts(r, M) {
+    const c = M.wall, tr = mulc(c, 1.08), H = 30, W = 24; return [['silos', (G, lod) => {
+      const n = lod > 1 ? 5 : lod ? 7 : 12, R = 4; for (const side of [0, W]) for (let i = 0; i < 9; i++) { const z = 28 + i * 8, s = side ? 1 : -1; for (let k = 0; k < n; k++) { const p = j => { const a = -Math.PI / 2 + j / n * Math.PI; return [side + s * (Math.cos(a) * R - 2.6), z + Math.sin(a) * R]; }, a = p(k), b = p(k + 1); const Q = [[a[0], 3.2, a[1]], [b[0], 3.2, b[1]], [b[0], H, b[1]], [a[0], H, a[1]]]; G.poly(s > 0 ? Q.slice().reverse() : Q, mulc(c, 0.95 + hsh(i, side, 1, 4) * 0.1)); } }
+      G.box(-0.2, H, 23.8, W + 0.2, H + 0.7, 96.2, tr, 63); G.box(4, H + 0.7, 24, W - 4, H + 5.4, 95, c, 31); if (lod < 2) for (const f of [[[4, 24], [4, 95]], [[20, 95], [20, 24]]]) on(G, f[0], f[1], 0, L => { for (let i = 0; i < 16; i++) G.quad([-L / 2 + 1.6 + i * 4.4, H + 2.1, 0.02], [-L / 2 + 4.2 + i * 4.4, H + 2.1, 0.02], [-L / 2 + 4.2 + i * 4.4, H + 4.2, 0.02], [-L / 2 + 1.6 + i * 4.4, H + 4.2, 0.02], COL.dark); }); on(G, [W, 96], [0, 96], 0, L => { }); on(G, [0, 96], [W, 96], 0, L => { storey(G, L, 3.2, H, { n: 1, th: 0.6 }, 0, c, lod, r, 1401); });
+      // where shells opened the walls: black holes with the bars bent out of them
+      for (let i = 0; i < 11; i++) { const side = hsh(i, 1, 2, r.seed) < 0.5 ? 0 : 1, z = 28 + ((hsh(i, 2, 2, r.seed) * 9) | 0) * 8 + (hsh(i, 3, 2, r.seed) - 0.5) * 3, y = 6 + hsh(i, 4, 2, r.seed) * 21, q = 0.6 + hsh(i, 5, 2, r.seed) * 1.3, x = side ? W + 1.43 : -1.43, s = side ? 1 : -1, P = Array.from({ length: 8 }, (_, k) => { const a = k / 8 * TAU, m = q * (0.7 + hsh(i, k, 6, 2) * 0.5); return [x, y + Math.sin(a) * m, z + Math.cos(a) * m]; }); G.plain(() => { for (let k = 1; k < 7; k++) G.sheet([P[0], P[k], P[k + 1]], COL.dark); }); if (!lod) for (let k = 0; k < 6; k++) G.bar(P[k], [x + s * (0.4 + hsh(i, k, 7, 2) * 0.7), P[k][1] * 0.8 + y * 0.2 - 0.2, P[k][2] * 0.7 + z * 0.3], 0.05, 0.05, COL.rust); }
+    }], ['tower', (G, lod) => {
+      for (let e = 0; e < 4; e++) { G.push(12, 0, 12, e * Math.PI / 2); storey(G, 24, 12, H, { n: 4, w: 1.8, sill: 1.2, head: 3.4, top: 'flat', th: 0.6, back: false }, 12.3, c, lod, r, 1411 + e); for (const y of [18, 24, 30, 36]) { storey(G, 24, y, y + (y === 36 ? 5 : 6), { n: 4, w: y > 30 ? 2.6 : 1.8, sill: 1.4, head: 3.6, top: 'flat', th: 0.6, col2: mulc(c, 0.7), soot: 0.4, gone: i => y === 36 && hsh(i, e, 3, r.seed) < r.ruin * 0.4 }, 12.32, c, lod, r, 1415 + e + y); } for (const s of [-12, -6, 0, 6, 12]) G.box(s - 0.45, 0, 12.3, s + 0.45, 36, 12.72, tr, 13); G.box(-12.4, 41, 11.6, 12.4, 41.8, 12.9, tr, 1 | 2 | 16 | 32); G.pop(); }
+      G.quad([0, 41.2, 24], [24, 41.2, 24], [24, 41.2, 0], [0, 41.2, 0], mulc(COL.concD, 0.6)); bank(G, -2, 26, -2.2, 2.6, 1.3, M.rubble, 1421); if (lod < 2) for (let i = 0; i < 6; i++) heap(G, i & 1 ? 26.4 : -2.4, 0, 30 + i * 11, 2.2, 1.0, M.rubble, 1430 + i);
+    }]];
+  }
+  /** Hipped roofs over rectangles [x0, x1, z0, z1, eaves, rise] and the chimneys through them [x, z]: some slopes holed or
+   *  burnt to the rafters by the record's ruin. */
+  function hipRoof(r, M, rects, stacks) {
+    const col = r.D.style.roof || COL.slate; return ['hips', (G, lod) => { rects.forEach((q, k) => {
+      const x0 = q[0] - 0.4, x1 = q[1] + 0.4, z0 = q[2] - 0.4, z1 = q[3] + 0.4, y = q[4], h = q[5], w = x1 - x0, d = z1 - z0, m = Math.min(w, d) / 2, A = [x0, y, z0], B = [x1, y, z0], C = [x1, y, z1], E = [x0, y, z1], P = w >= d ? [x0 + m, y + h, (z0 + z1) / 2] : [(x0 + x1) / 2, y + h, z0 + m], Q = w >= d ? [x1 - m, y + h, (z0 + z1) / 2] : [(x0 + x1) / 2, y + h, z1 - m];
+      const S4 = w >= d ? [[E, C, Q, P], [B, A, P, Q], [C, B, Q], [A, E, P]] : [[A, E, Q, P], [C, B, P, Q], [B, A, P], [E, C, Q]];
+      S4.forEach((f, i) => { const n = lod > 1 ? 1 : Math.max(2, Math.round(Math.hypot(f[1][0] - f[0][0], f[1][2] - f[0][2]) / 4)), L = t => f[0].map((v, j) => lerp(v, f[1][j], t)), top = t => f.length === 3 ? f[2] : f[3].map((v, j) => lerp(v, f[2][j], t)); for (let j = 0; j < n; j++) for (let g = 0; g < (lod > 1 ? 1 : 2); g++) { const G2 = lod > 1 ? 1 : 2, a = j / n, b = (j + 1) / n, p = (t, u) => { const lo = L(t), hi = top(t); return lo.map((v, c) => lerp(v, hi[c], u)); }, R4 = [p(a, g / G2), p(b, g / G2), p(b, (g + 1) / G2), p(a, (g + 1) / G2)]; if (r.ruin > 0.12 && lod < 2 && hsh(j + i * 9, g + k * 5, 121, r.seed) < r.ruin * 1.1) { if (!lod) for (const t of [0.15, 0.5, 0.85]) G.bar(p(lerp(a, b, t), g / G2), p(lerp(a, b, t), (g + 1) / G2), 0.14, 0.2, COL.char); continue; } const c = mulc(col, 0.93 + hsh(j, i, g + k, 3) * 0.12); G.poly(R4, c); if (lod < 2) G.poly(R4.slice().reverse(), COL.woodD); } });
+    }); for (const c of stacks || []) { const y = rects[0][4] - 0.5; G.box(c[0] - 0.45, y, c[1] - 0.45, c[0] + 0.45, rects[0][4] + rects[0][5] + 1.3, c[1] + 0.45, mulc(COL.brick, 1.05), 31); if (!lod) G.box(c[0] - 0.55, rects[0][4] + rects[0][5] + 0.9, c[1] - 0.55, c[0] + 0.55, rects[0][4] + rects[0][5] + 1.1, c[1] + 0.55, mulc(COL.brick, 1.2), 63); } }];
+  }
+  // --------------------------------------------------------------------------------- THE BRANDENBURG GATE, 1791 (30 April 1945)
+  // x 0 the west (the Tiergarten) .. 12 the east (Pariser Platz), the gatehouses out to 18; z 0 the north end .. 66, the middle
+  // of the middle passage at 33. Six rows of wall between two Doric columns, five passages; 11 m deep, 20.3 m to the attic's
+  // top, 26 m to the Quadriga's. The rows stand within 0.7 m of the wall grid's edges.
+  const BBG = { row: [18.25, 23.78, 29.31, 36.69, 42.22, 47.75], x0: 0.5, x1: 11.5, col: 13.5, r: 0.865 };
+  /** A Doric column: drum tapering with a little swell, echinus, abacus. `cut` metres stand of a broken one. */
+  function doric(G, x, z, y, h, r, col, lod, cut) {
+    const n = lod > 1 ? 6 : lod ? 10 : 20, H = cut || h - r * 0.62; G.lathe(x, z, cut ? [[r, y], [r * 0.985, y + H * 0.5], [r * 0.96, y + H]] : [[r, y], [r * 0.975, y + H * 0.35], [r * 0.9, y + H * 0.7], [r * 0.8, y + H]], n, col); if (cut) { G.frustum(x, z, y + H - 0.02, y + H + 0.5, r * 0.9, r * 0.2, 7, mulc(col, 0.8), 0.3); return; }
+    if (lod < 2) { G.lathe(x, z, [[r * 0.82, y + H], [r * 1.0, y + H + r * 0.16], [r * 1.16, y + H + r * 0.3]], n, mulc(col, 1.05)); if (!lod) for (let i = 0; i < n; i += 1) { const a = (i + 0.5) / n * TAU; if (i & 1) continue; G.plain(() => { const p = (q, R, yy) => [x + Math.cos(q) * R, yy, z + Math.sin(q) * R], w = 0.09; G.quad(p(a + w, r * 0.995, y + 0.3), p(a - w, r * 0.995, y + 0.3), p(a - w, r * 0.815, y + H * 0.98), p(a + w, r * 0.815, y + H * 0.98), mulc(col, 0.72)); }); } }
+    G.box(x - r * 1.2, y + H + r * 0.28, z - r * 1.2, x + r * 1.2, y + h, z + r * 1.2, mulc(col, 1.05), 63);
+  }
+  /** The Doric entablature along a run (its face at t): architrave, triglyphs and metopes, cornice. y to y + 3.4. */
+  function doricBand(G, L, y, t, col, lod, k) {
+    const tr = mulc(col, 1.08); G.quad([-L / 2, y, t], [L / 2, y, t], [L / 2, y + 1.15 * k, t], [-L / 2, y + 1.15 * k, t], col); G.box(-L / 2, y + 1.05 * k, t, L / 2, y + 1.2 * k, t + 0.12 * k, tr, 1 | 16 | 32); G.quad([-L / 2, y + 1.2 * k, t], [L / 2, y + 1.2 * k, t], [L / 2, y + 2.6 * k, t], [-L / 2, y + 2.6 * k, t], mulc(col, 0.88));
+    if (lod < 2) { const n = Math.max(1, Math.round(L / (1.85 * k))), w = L / n; for (let i = 0; i <= n; i++) { const s = clamp(-L / 2 + i * w, -L / 2 + 0.36 * k, L / 2 - 0.36 * k); if (lod) G.box(s - 0.36 * k, y + 1.2 * k, t, s + 0.36 * k, y + 2.55 * k, t + 0.1 * k, tr, 13); else for (let j = -1; j < 2; j++) G.box(s + j * 0.25 * k - 0.1 * k, y + 1.2 * k, t, s + j * 0.25 * k + 0.1 * k, y + 2.55 * k, t + 0.11 * k, tr, 13); } }
+    G.box(-L / 2 - 0.5 * k, y + 2.6 * k, t, L / 2 + 0.5 * k, y + 2.95 * k, t + 0.45 * k, tr, 63 & ~2); G.box(-L / 2 - 0.8 * k, y + 2.95 * k, t - 0.3, L / 2 + 0.8 * k, y + 3.4 * k, t + 0.8 * k, tr, 63); if (!lod) { const n = Math.round(L / (0.92 * k)); for (let i = 0; i < n; i++) { const s = -L / 2 + (i + 0.5) * L / n; G.box(s - 0.25 * k, y + 2.8 * k, t + 0.4 * k, s + 0.25 * k, y + 2.95 * k, t + 0.75 * k, tr, 13 | 32); } }
+  }
+  function bbgParts(r, M) {
+    const c = M.wall, tr = M.trim, B = BBG, war = r.ruin > 0.2, cx = 6, cz = 33, za = B.row[0] - 1.05, zb = B.row[5] + 1.05, y1 = B.col;
+    const body = (G, lod) => {
+      B.row.forEach((z, i) => { const cutE = war && i === 4, wall = [B.x0 + 1.75, B.x1 - 1.75]; doric(G, B.x0 + B.r, z, 0, y1, B.r, c, lod); doric(G, B.x1 - B.r, z, 0, y1, B.r, c, lod, cutE ? 5.2 : 0);
+        G.box(wall[0], 0, z - 0.7, wall[1], y1, z + 0.7, c, 15); G.box(wall[0] - 0.12, 0, z - 0.82, wall[1] + 0.12, 1.0, z + 0.82, tr, 31); if (lod < 2) for (const q of [-1, 1]) { const Z = z + q * 0.71; on(G, q > 0 ? [wall[0], Z] : [wall[1], Z], q > 0 ? [wall[1], Z] : [wall[0], Z], 0, L => { G.box(-L / 2 + 0.6, 6.4, 0, L / 2 - 0.6, 6.6, 0.12, tr, 1 | 16 | 32); G.box(-L / 2 + 0.6, 9.9, 0, L / 2 - 0.6, 10.1, 0.12, tr, 1 | 16 | 32); if (!lod) scars(G, L * 0.9, 9, 0.015, 9, i * 7 + q + 2, M.scar, 0.8); }); } });
+      if (war && r.opts.walled !== false) for (const i of [0, 1, 3, 4]) on(G, [B.x0 + 0.5, B.row[i] + 0.8], [B.x0 + 0.5, B.row[i + 1] - 0.8], 0, L => { const k = hex(0x552818, 0.95), H = 2.9 + (i & 1) * 0.3, o = [-1, 1].map(q => ({ s: q * 1.05, w: 0.6, y0: 1.05, y1: 1.75, top: 'flat' })); if (lod > 1) { G.quad([-L / 2, 0, 0], [L / 2, 0, 0], [L / 2, H, 0], [-L / 2, H, 0], k); G.quad([L / 2, 0, -0.4], [-L / 2, 0, -0.4], [-L / 2, H, -0.4], [L / 2, H, -0.4], k); return; } face(G, -L / 2, L / 2, 0, H, o, 0, k); face(G, -L / 2, L / 2, 0, H, o, -0.45, mulc(k, 0.9), true); for (const q of o) reveal(G, q, -0.45, 0, mulc(k, 0.6)); G.box(-L / 2, H - 0.02, -0.45, L / 2, H, 0, mulc(k, 1.1), 16); if (!lod) for (let j = 0; j < 5; j++) if (hsh(i, j, 161, r.seed) < 0.6) G.obox([-L / 2 + (j + 0.5) * L / 5, H + 0.1, -0.22], [0.22, 0.1, 0.2], hsh(i, j, 162, 1) - 0.5, k, 0); });
+      // the ceiling of the passages, and the beams between the columns
+      G.quad([B.x0 + 0.2, y1, za], [B.x1 - 0.2, y1, za], [B.x1 - 0.2, y1, zb], [B.x0 + 0.2, y1, zb], mulc(c, 0.62)); if (lod < 2) for (const x of [B.x0 + B.r, B.x1 - B.r]) for (let i = 0; i < 5; i++) if (!(war && x > 6 && i === 3)) G.box(x - 0.75, y1 - 0.35, B.row[i] + 0.9, x + 0.75, y1, B.row[i + 1] - 0.9, mulc(c, 0.9), 63);
+      const Lz = zb - za, m = (za + zb) / 2; for (const f of [[[B.x1, zb], [B.x1, za]], [[B.x0, za], [B.x0, zb]]]) on(G, f[0], f[1], 0, L => { doricBand(G, L, y1, 0, c, lod, 1); if (!lod) scars(G, L * 0.95, 3.0, 0.13, 16, 31, M.scar, y1 + 0.1); }); for (const f of [[[B.x0, zb], [B.x1, zb]], [[B.x1, za], [B.x0, za]]]) on(G, f[0], f[1], 0, L => doricBand(G, L, y1, 0, c, lod, 1));
+      // the attic: a long low block, the middle of it raised for the Quadriga, a relief on the city's side
+      const ya = y1 + 3.4; G.box(B.x0 + 0.6, ya, za + 1.4, B.x1 - 0.6, ya + 1.15, zb - 1.4, c, 31); G.box(B.x0 + 1.1, ya + 1.15, za + 3.8, B.x1 - 1.1, ya + 2.1, zb - 3.8, c, 31); G.box(B.x0 + 1.5, ya + 2.1, 24.5, B.x1 - 1.5, 20.3, 41.5, c, 31); G.box(B.x0 + 1.2, 19.95, 24.2, B.x1 - 1.2, 20.3, 41.8, tr, 63); if (lod < 2) { G.box(B.x1 - 1.12, ya + 0.35, 25.2, B.x1 - 0.95, 19.6, 40.8, mulc(c, 0.86), 13 | 4); const g = kit('group'); if (g && !lod) for (let i = 0; i < 7; i++) { G.push(B.x1 - 0.95, ya + 0.35, 26.4 + i * 2.2, Math.PI / 2, 0.92 + (i & 1) * 0.06, undefined, 0.5); G.plain(() => G.piece(g, mulc(tr, 0.92))); G.pop(); } }
+      if (war && lod < 2) { heap(G, 13.6, 0, 42.4, 2.6, 1.3, M.rubble, 2101); heap(G, 14.2, 0, 26, 2.1, 0.8, M.rubble, 2102); heap(G, -1.2, 0, 39.8, 2.2, 0.9, M.rubble, 2103); G.obox([13.9, 0.75, 45.6], [0.75, 0.75, 2.3], 0.5, c, 0.1); G.obox([15.6, 0.7, 40.9], [0.7, 0.7, 1.1], 1.4, c, 0); }
+    };
+    // THE QUADRIGA (copper): four horses and the chariot of Victory, looking into the city; in 1945 a tangle, one horse whole
+    const quad = (G, lod) => {
+      if (lod > 1) { G.box(5, 20.3, 30, 9, war ? 22.4 : 24, 36, mulc(COL.copper, 0.7), 31); return; } const h = kit('horse'), sf = kit('saint'), cu = mulc(COL.copper, 0.62), y = 20.3; G.box(4.2, y, 29.6, 10.6, y + 0.35, 36.4, tr, 31); G.plain(() => {
+        const at = [[-2.35, 0], [-0.8, 1], [0.8, 2], [2.35, 3]]; if (h) for (const q of at) { const z = cz + q[0], k = 1.22; if (!war) { G.push(8.6, y + 0.35, z, Math.PI / 2, k); G.piece(h, cu); G.pop(); continue; }
+          if (q[1] === 1) continue; if (q[1] === 2) { G.push(8.6, y + 0.35, z, Math.PI / 2, k); G.piece(h, cu); G.pop(); } else if (q[1] === 0) { const s = Math.sin(1.35), C = Math.cos(1.35); G.frame([8.2, y + 0.95, z - 0.6], [0, C * k, -s * k], [0, s * k * 0.2, C * k], [k, 0, 0]); G.piece(h, mulc(cu, 0.8)); G.pop(); } else { const s = Math.sin(0.5), C = Math.cos(0.5); G.frame([8.9, y + 0.1, z + 0.3], [0, 0, -k], [-s * k, C * k, 0], [C * k, s * k, 0]); G.piece(h, mulc(cu, 0.85)); G.pop(); } }
+        // the chariot: two wheels, the curved front, the pole
+        for (const z of [cz - 0.95, cz + 0.95]) { const R = 0.72, X = 5.3, Y = y + 0.35 + R - (war && z > cz ? 0.3 : 0), n = 10; for (let i = 0; i < n; i++) { const a = i / n * TAU, b = (i + 1) / n * TAU; if (war && z > cz && i < 4) continue; G.bar1([X + Math.cos(a) * R, Y + Math.sin(a) * R, z], [X + Math.cos(b) * R, Y + Math.sin(b) * R, z], 0.1, 0.12, cu); if (i % 2 === 0) G.bar1([X, Y, z], [X + Math.cos(a) * R, Y + Math.sin(a) * R, z], 0.05, 0.06, cu); } }
+        G.box(4.7, y + 1.0, cz - 0.7, 6.1, y + 1.15, cz + 0.7, cu, 63); for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i / 5 * Math.PI, b = a + Math.PI / 5; G.sheet([[5.5 + Math.cos(a) * 0.7, y + 1.1, cz + Math.sin(a) * 0.7], [5.5 + Math.cos(b) * 0.7, y + 1.1, cz + Math.sin(b) * 0.7], [5.5 + Math.cos(b) * 0.78, y + 2.1, cz + Math.sin(b) * 0.78], [5.5 + Math.cos(a) * 0.78, y + 2.1, cz + Math.sin(a) * 0.78]], cu); } G.bar1([6.1, y + 1.0, cz], [8.4, y + 1.5, cz], 0.1, 0.1, cu);
+        if (!war) { if (sf) { G.push(5.3, y + 1.15, cz, Math.PI / 2, 1.75); G.piece(sf, cu); G.pop(); } for (const q of [-1, 1]) G.sheet([[5.1, y + 3.4, cz + q * 0.25], [4.7, y + 2.6, cz + q * 0.9], [4.3, y + 3.3, cz + q * 1.7], [4.6, y + 4.4, cz + q * 1.1]], cu); G.bar1([5.9, y + 1.6, cz + 0.55], [5.9, y + 5.2, cz + 0.55], 0.08, 0.08, cu); G.ring(5.9, cz + 0.55, y + 4.5, y + 4.62, 0.42, 0.42, 10, cu); G.box(5.8, y + 5.1, cz + 0.2, 6.0, y + 5.7, cz + 0.9, cu, 63); } else { G.bar1([5.3, y + 1.2, cz + 0.2], [4.4, y + 3.6, cz - 0.9], 0.16, 0.16, cu); G.bar1([5.6, y + 1.2, cz - 0.3], [6.9, y + 3.1, cz + 0.8], 0.08, 0.08, cu); G.sheet([[6.4, y + 0.6, cz - 2.6], [7.8, y + 0.4, cz - 3.2], [8.3, y + 1.6, cz - 2.9], [6.8, y + 1.5, cz - 2.2]], mulc(cu, 0.8)); }
+      });
+    };
+    // the gatehouses: a low Doric portico on the city's side and toward the gate, their walls off the grid
+    const houses = (G, lod) => { for (const q of [0, 1]) { const Z0 = q ? 49.6 : 0.4, Z1 = q ? 65.6 : 16.4, gone = war && q; for (let i = 0; i < 5; i++) { if (gone && i === 3) continue; doric(G, 19.6, lerp(Z0 + 0.8, Z1 - 0.8, i / 4), 0, 8.4, 0.55, c, lod, gone && i === 2 ? 3.1 : 0); } if (!gone) { G.box(18, 8.4, Z0, 20.3, 9, Z1, c, 32 | 16 | 3); on(G, [20.3, Z1], [20.3, Z0], 0, L => doricBand(G, L, 8.4, 0, c, lod, 0.62)); } else if (lod < 2) heap(G, 20.4, 0, Z0 + 11, 2.8, 1.4, M.rubble, 2111); G.box(18, 0, Z0, 20.6, 0.35, Z1, tr, 29);
+        if (!war) { G.quad([-0.3, 10.6, Z1 + 0.2], [9, 13, Z1 + 0.2], [9, 13, Z0 - 0.2], [-0.3, 10.6, Z0 - 0.2], COL.zinc); G.quad([9, 13, Z1 + 0.2], [20.6, 10.6, Z1 + 0.2], [20.6, 10.6, Z0 - 0.2], [9, 13, Z0 - 0.2], COL.zinc); for (const z of [Z0 - 0.2, Z1 + 0.2]) G.sheet([[-0.3, 10.6, z], [20.6, 10.6, z], [9, 13, z]], c); } else if (!lod) { rafters(G, 0, 18, Z0, 10.4, (Z0 + Z1) / 2, 13, 1.8, COL.char, r, 2115 + q); bank(G, 3, 15, (Z0 + Z1) / 2, 2.6, 0.9, M.rubble, 2120 + q); } } };
+    return [['body', body], ['quadriga', quad], ['houses', houses]];
+  }
+  // ------------------------------------------------------------------------ THE SMALLER MARKS OF COLOGNE, March 1945
+  // A GATE OF THE MEDIEVAL WALL (the Hahnentorburg, about 1240): two round-fronted towers of tuff and basalt either side of a
+  // pointed passage. Field side west at rot 0; the fronts bulge 2.6 m over the wall grid's edge.
+  const gateOut = s => 2.6 * Math.sqrt(Math.max(0, 1 - s * s / 36));
+  const gateCurve = (G, s0, s1, y0, y1, t, k, col, n) => { for (let i = 0; i < n; i++) { const a = lerp(s0, s1, i / n), b = lerp(s0, s1, (i + 1) / n), A = [a - k, t + gateOut(a)], B = [b - k, t + gateOut(b)]; G.quad([A[0], y0, A[1]], [B[0], y0, B[1]], [B[0], y1, B[1]], [A[0], y1, A[1]], col); } };
+  const gateHalf = p => p.v === 0 || p.v === 3 ? -3 : 3;         // which half of its tower's 12 m front a west panel is
+  function gateSkin(G, p, lod, M) {
+    const c = M.wall, tr = M.trim, t = 0.3, pass = p.c === 'P', way = pass && (p.e === 1 || p.e === 3), bs = mulc(c, 0.62), low = p.L === 0;
+    if (p.e === 3 && !pass && !p.holes && p.kind !== K_RUBBLE) {
+      const k = gateHalf(p), n = lod > 1 ? 2 : lod ? 4 : 7; gateCurve(G, k - 3, k + 3, 0, FL, t, k, low ? bs : c, n); face(G, -3, 3, 0, FL, null, t - 0.7, M.inner, true); gateCurve(G, k - 3, k + 3, FL - 0.22, FL, t + 0.1, k, tr, n); if (low) gateCurve(G, k - 3, k + 3, 0, 0.9, t + 0.22, k, bs, n);
+      if (p.kind === K_WINDOW) for (const s of [-1.5, 1.5]) { const d = 0.17, a = k + s, o = t + 0.02; G.plain(() => { G.quad([s - d, 0.8, o + gateOut(a - d)], [s + d, 0.8, o + gateOut(a + d)], [s + d, 2.3, o + gateOut(a + d)], [s - d, 2.3, o + gateOut(a - d)], COL.dark); if (!lod) for (const q of [-1, 1]) G.quad([s + q * d - 0.14, 0.7, o + 0.02 + gateOut(a + q * d - 0.14)], [s + q * d + 0.14, 0.7, o + 0.02 + gateOut(a + q * d + 0.14)], [s + q * d + 0.14, 2.45, o + 0.02 + gateOut(a + q * d + 0.14)], [s + q * d - 0.14, 2.45, o + 0.02 + gateOut(a + q * d - 0.14)], tr); }); }
+      return;
+    }
+    const arch = [{ s: 0, w: 4.6, y0: 0, y1: 3, top: 'flat', foot: 0 }], o = { col: low ? bs : c, ic: M.inner, t1: t, t0: -0.4, win: way && p.L === 1 ? [{ s: 0, w: 4.6, y0: 0.0001, y1: 2.7, top: 'point' }] : PAIR(pass ? 0.9 : 0.5, 0.9, 2.3, pass ? 'round' : 'flat'), arch, door: [{ s: 0, w: 1.6, y0: 0, y1: 2.5, top: 'round', foot: 0 }] };
+    wall(G, way && p.L === 1 ? Object.assign({}, p, { kind: p.kind === K_SOLID ? K_WINDOW : p.kind }) : p, o, lod); if (p.kind === K_RUBBLE || lod) return; G.box(-3, FL - 0.22, t, 3, FL, t + 0.1, tr, 1 | 16 | 32); if (low && !way) G.box(-3, 0, t, 3, 0.9, t + 0.2, bs, 1 | 16); if (p.kind === K_WINDOW && !p.holes) for (const q of o.win) hood(G, q, 0.2, t, 0.08, tr, 8);
+  }
+  /** Merlons along a straight run (`f(s)` its depth) at y. */
+  function merlons(G, L, y, t, col, lod, f, k, r, key) { const n = Math.max(1, Math.round(L / 1.9)), w = L / n; for (let i = 0; i < n; i++) { if (r.ruin > 0.2 && hsh(i, key, 141, r.seed) < r.ruin * 0.7) continue; const a = -L / 2 + (i + 0.22) * w, b = -L / 2 + (i + 0.82) * w, d = f ? f((a + b) / 2 + k) : 0; G.box(a, y, t + d - 0.55, b, y + 1.3, t + d, col, 63 & ~32); if (!lod) G.box(a - 0.06, y + 1.3, t + d - 0.62, b + 0.06, y + 1.45, t + d + 0.07, mulc(col, 1.15), 63); } }
+  function gateAbove(G, p, lod, M) {
+    const c = M.wall, tr = M.trim, t = 0.3, pass = p.c === 'P', H = pass ? 3.4 : 9.2, r = p.r, hurt = !pass && p.c === 'B' && r.ruin > 0.3; G.push(0, FL, 0);
+    const y1 = hurt ? 4.6 : H, key = p.seed & 255; if (p.e === 3 && !pass) { const k = gateHalf(p), n = lod > 1 ? 2 : lod ? 4 : 7; gateCurve(G, k - 3, k + 3, 0, y1, t, k, c, n); face(G, -3, 3, 0, y1, null, t - 0.7, M.inner, true); if (!hurt) { gateCurve(G, k - 3, k + 3, H - 1.2, H, t + 0.35, k, tr, n); merlons(G, 6, H, t + 0.35, c, lod, gateOut, k, r, key); } if (!lod) for (const q of [2.2, 6.2]) if (q < y1 - 1) { const o = t + 0.02, d = 0.17; G.plain(() => G.quad([-d, q, o + gateOut(k - d)], [d, q, o + gateOut(k + d)], [d, q + 1.4, o + gateOut(k + d)], [-d, q + 1.4, o + gateOut(k - d)], COL.dark)); } }
+    else { storey(G, 6, 0, Math.min(y1, pass ? 3.4 : 4.6), { n: 2, w: 0.7, sill: 1.2, head: 2.8, top: 'round', th: 0.7, col2: M.inner, trim: tr, frame: 0.16, line: 1 }, t, c, lod, r, key); if (!pass && !hurt) storey(G, 6, 4.6, H, { n: 2, w: 0.7, sill: 1.0, head: 2.8, top: 'round', th: 0.7, col2: M.inner, trim: tr, frame: 0.16 }, t, c, lod, r, key + 3); if (!hurt) { G.box(-3, H - 0.4, t, 3, H, t + 0.35, tr, 1 | 16 | 32); merlons(G, 6, H, t + 0.35, c, lod, null, 0, r, key + 5); } }
+    if (hurt) broken(G, 6, y1, t, 0.7, 3.4, c, lod, r, key + 9); G.pop();
+  }
+  function gateParts(r, M) { return [['decks', (G, lod) => { const f = mulc(COL.concD, 0.5), T = [[0, 21.0], [18, r.ruin > 0.3 ? 0 : 21.0]]; for (const q of T) if (q[1]) { G.quad([0, q[1], q[0] + 12], [12, q[1], q[0] + 12], [12, q[1], q[0]], [0, q[1], q[0]], f); const n = lod ? 4 : 8; for (let i = 0; i < n; i++) { const a = lerp(-6, 6, i / n), b = lerp(-6, 6, (i + 1) / n); G.quad([-gateOut(b), q[1], q[0] + 6 + b], [0, q[1], q[0] + 6 + b], [0, q[1], q[0] + 6 + a], [-gateOut(a), q[1], q[0] + 6 + a], f); } }
+      G.quad([6, 15.3, 18], [18, 15.3, 18], [18, 15.3, 12], [6, 15.3, 12], f); if (r.ruin > 0.3 && lod < 2) { bank(G, 2, 12, 31.4, 2.6, 1.5, M.rubble, 1501); heap(G, 5, 12, 24, 3.4, 1.4, M.rubble, 1502); }
+      for (const x of [6.4, 17.6]) { G.push(x, 0, 15, x < 10 ? -Math.PI / 2 : Math.PI / 2); reveal(G, { s: 0, w: 4.6, y0: 3, y1: 5.7, top: 'point', foot: 3 }, -4.4, 0.2, mulc(M.inner, 0.8), lod ? 5 : 10); G.pop(); } }]]; }
+
+  /** A plain Romanesque wall on the grid: round windows between lesenes, an arched frieze under the top. */
+  function romanSkin(G, p, lod, M) {
+    const t = 0.35, tw = p.r.D.rooms[p.c] === 'F4', o = { col: M.wall, ic: M.inner, t1: t, t0: -0.35, win: PAIR(tw ? 0.7 : 1.3, 0.8, 2.7, 'round'), arch: [{ s: 0, w: 3.6, y0: 0, y1: 2.95, top: 'flat', foot: 0 }], door: [{ s: 0, w: 1.6, y0: 0, y1: 2.6, top: 'round', foot: 0 }] }; wall(G, p, o, lod); if (p.kind === K_RUBBLE || lod) return;
+    if (p.L === 0 && p.kind !== K_ARCH && p.kind !== K_DOOR) G.box(-3, 0, t, 3, 0.8, t + 0.2, M.trim, 1 | 16); if (p.kind === K_WINDOW && !p.holes) for (const q of o.win) hood(G, q, 0.18, t, 0.1, M.trim, 8); if (p.kind === K_ARCH && !p.holes) hood(G, { s: 0, w: 3.6, y0: 0, y1: 2.95, top: 'seg' }, 0.4, t, 0.2, M.trim, 8, true);
+    if (p.L) G.box(-3, 0, t, -2.7, FL, t + 0.16, M.trim, 13); G.box(2.7, 0, t, 3, FL, t + 0.16, M.trim, 13); if (p.L === 3) for (let i = 0; i < 8; i++) circleArc(G, -2.6 + i * 0.75, 2.2, 0.33, 0.08, t + 0.14, M.trim); if (p.L & 1) G.box(-3, FL - 0.2, t, 3, FL, t + 0.24, M.trim, 1 | 16 | 32);
+  }
+  /** ST. GEREON over the wall grid: the decagon (1227), the long choir, its two east towers. The decagon and the apse are drawn
+   *  whole (their sides run across the cells). x 0 the vestibule .. 78, the axis at z 12. */
+  const GER = { cx: 27, cz: 12, rx: 15.2, rz: 12.4 };
+  function gereonParts(r, M) {
+    const c = M.wall, tr = M.trim, V = k => { const a = (k + 0.5) / 10 * TAU; return [GER.cx + Math.cos(a) * GER.rx, GER.cz + Math.sin(a) * GER.rz]; };
+    const deca = (G, lod) => { for (let k = 0; k < 10; k++) { const a = V(k + 1), b = V(k), gone = r.ruin > 0.3 && k === 6; if (k === 4 || k === 9) on(G, a, b, 0, L => { storey(G, L, k === 9 ? 17 : 7, 34, { n: 1, th: 1.3, col2: M.inner }, 0, c, lod, r, 1600 + k); });
+        else on(G, a, b, 0, L => { // niches; round windows; tall paired lancets; the dwarf gallery under the eaves
+          const o = { th: 1.3, col2: M.inner, trim: tr }; storey(G, L, 0, 7, Object.assign({ n: 1, w: L * 0.5, sill: 2.4, head: 5.6, top: 'round', frame: 0.24, mull: 2 }, o), 0, c, lod, r, 1610 + k); storey(G, L, 7, 14, Object.assign({ n: 1, w: L * 0.42, sill: 1.6, head: 4.6, top: 'round', frame: 0.3 }, o), 0, c, lod, r, 1620 + k); G.box(-L / 2 - 0.1, 6.7, 0, L / 2 + 0.1, 7.1, 0.35, tr, 1 | 16 | 32); if (gone) { broken(G, L, 14, 0, 1.3, 7, c, lod, r, 1630); return; }
+          storey(G, L, 14, 28.5, Object.assign({ n: 2, w: 1.7, sill: 1.6, head: 12.6, top: 'point', frame: 0.26, mull: 2 }, o), 0, c, lod, r, 1640 + k); G.box(-L / 2 - 0.1, 13.7, 0, L / 2 + 0.1, 14.1, 0.35, tr, 1 | 16 | 32); storey(G, L, 28.5, 32.6, { n: 5, w: L / 5 - 0.3, sill: 0.7, head: 3.2, top: 'round', th: 0.4, back: false }, 0, c, lod > 1 ? 2 : lod, r, 1650); G.quad([-L / 2, 28.5, -1.2], [L / 2, 28.5, -1.2], [L / 2, 32.6, -1.2], [-L / 2, 32.6, -1.2], mulc(c, 0.35)); G.box(-L / 2 - 0.2, 32.6, -1.3, L / 2 + 0.2, 34, 0.5, tr, 1 | 2 | 16 | 32); });
+        if (lod < 2 && !(k === 4 || k === 9)) { const t = Math.atan2((b[1] - GER.cz) / GER.rz, (b[0] - GER.cx) / GER.rx); G.push(b[0], 0, b[1], -t + Math.PI / 2); G.box(-0.7, 0, -0.2, 0.7, gone ? 14 : 28, 1.3, c, 1 | 4 | 8 | 16); G.pop(); }
+        if (r.ruin < 0.25) G.tri([b[0], 34, b[1]], [GER.cx, 46, GER.cz], [a[0], 34, a[1]], mulc(COL.slate, 0.92 + (k % 3) * 0.06)); else if (lod < 2 && !gone) { G.bar([b[0], 34, b[1]], [GER.cx + (b[0] - GER.cx) * 0.1, 45, GER.cz + (b[1] - GER.cz) * 0.1], 0.3, 0.4, COL.char); if (hsh(k, 1, 2, r.seed) > 0.4) { const T3 = [[b[0], 34, b[1]], [lerp(b[0], GER.cx, 0.55), 40.4, lerp(b[1], GER.cz, 0.55)], [a[0], 34, a[1]]]; G.sheet(T3, mulc(COL.slate, 0.8)); } } }
+      if (r.ruin >= 0.25 && lod < 2) { bank(G, 18, 36, 12, 3.6, 1.5, M.rubble, 1660); bank(G, 14, 22, -1.6, 2.8, 1.8, M.rubble, 1661); } };
+    const choir = (G, lod) => {
+      for (const q of [-1, 1]) { const z = 12 + q * 6.35; on(G, q > 0 ? [42, z] : [72, z], q > 0 ? [72, z] : [42, z], 0, L => { storey(G, L, 12, 18, { n: 5, w: 1.6, sill: 0.001, head: 4.4, top: 'point', th: 0.9, col2: M.inner, trim: tr, frame: 0.2, mull: 2 }, 0, c, lod, r, 1671); G.box(-L / 2, 17.6, 0, L / 2, 18.1, 0.35, tr, 1 | 16 | 32); }); }
+      if (r.ruin < 0.25) { G.quad([42, 18, 18.7], [72, 18, 18.7], [72, 26, 12], [42, 26, 12], COL.slate); G.quad([72, 18, 5.3], [42, 18, 5.3], [42, 26, 12], [72, 26, 12], COL.slate); } else { rafters(G, 43, 72, 5.6, 18, 12, 26, 1.8, COL.char, r, 1673); rafters(G, 43, 72, 18.4, 18, 12, 26, 1.8, COL.char, r, 1674); if (lod < 2) bank(G, 46, 68, 12, 2.8, 1.0, M.rubble, 1675); }
+      const A = conch(G, 72, 12, 6.4, -Math.PI / 2, Math.PI / 2, 7, 17.5, c, tr, lod, r, 1681); if (r.ruin < 0.25) for (let i = 0; i < 7; i++) G.tri([A[i + 1][0], 17.5, A[i + 1][1]], [A[i][0], 17.5, A[i][1]], [72, 23, 12], COL.slate);
+      for (const q of [-1, 1]) { const z = q < 0 ? 3 : 21, top = r.ruin > 0.3 && q > 0 ? 27 : 36; for (let e = 0; e < 4; e++) { G.push(69, 0, z, e * Math.PI / 2); const t = 3.5; storey(G, 7, 12, 20, { n: 1, w: 0.7, sill: 3, head: 5.4, top: 'round', th: 0.8, col2: M.inner, line: 1, trim: tr }, t, c, lod, r, 1690 + e); storey(G, 7, 20, top, { n: 2, w: 1.5, sill: 1.6, head: 5.2, top: 'round', th: 0.8, col2: M.inner, frame: 0.2, trim: tr, mull: 2 }, t, c, lod, r, 1700 + e); if (top > 30) cornice(G, 7, top, t, 0.8, 0.5, tr, lod, 0.8); else broken(G, 7, top, t, 0.8, 4, c, lod, r, 1710 + e); for (const k of [-1, 1]) G.box(k * 3.1 - 0.4, 12, t, k * 3.1 + 0.4, top, t + 0.22, tr, 13); G.pop(); } if (r.ruin < 0.25) G.frustum(69, z, top + 0.8, top + 13, 5.2, 0, 4, COL.slate, Math.PI / 4); }
+    };
+    return [['decagon', deca], ['choir', choir]];
+  }
+  /** ST. APOSTELN over the wall grid: the west tower (67 m with its helm), the west transept, the basilica's nave, the trefoil
+   *  choir with its eight-sided cupola and two stair towers. x 0 the tower .. 78, the axis at z 18. */
+  function apostelnParts(r, M) {
+    const c = M.wall, tr = M.trim, cz = 18, whole = r.ruin < 0.25;
+    const tower = (G, lod) => { const top = whole ? 48 : 43; for (let e = 0; e < 4; e++) { G.push(6, 0, cz, e * Math.PI / 2); const t = 6.35, o = { th: 1.2, col2: M.inner, trim: tr, line: 1, lineD: 0.25 }; storey(G, 12.7, 12, 22, Object.assign({ n: 3, w: 2.4, sill: 2, head: 7.6, top: 'round', blind: () => true, frame: 0.18 }, o), t, c, lod, r, 1801 + e); storey(G, 12.7, 22, 31, Object.assign({ n: 3, w: 2.4, sill: 1.6, head: 6.6, top: 'round', blind: i => i !== 1, frame: 0.18 }, o), t, c, lod, r, 1805 + e); storey(G, 12.7, 31, top, Object.assign({ n: 3, w: 2.2, sill: 2, head: 8, top: 'round', frame: 0.25, mull: 2 }, o), t, c, lod, r, 1809 + e); for (const k of [-1, 1]) G.box(k * 5.75 - 0.6, 12, t, k * 5.75 + 0.6, top, t + 0.3, tr, 13); if (whole) G.tri([-6.35, top, t], [6.35, top, t], [0, top + 7, t], c); else broken(G, 12.7, top, t, 1.2, 5, c, lod, r, 1813 + e); G.pop(); }
+      if (whole) { const P = [6, 67, cz]; for (const q of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) G.sheet([[6 + q[0] * 6.35, top, cz + q[1] * 6.35], [6 + q[0] * 6.35, top + 7, cz], P, [6, top + 7, cz + q[1] * 6.35]], COL.slate); } else if (lod < 2) heap(G, 6, 12.1, cz, 4, 1.2, M.rubble, 1821); };
+    const nave = (G, lod) => { const eav = 20, hw = 6.2; for (const q of [-1, 1]) { const z = cz + q * hw; on(G, q > 0 ? [30, z] : [54, z], q > 0 ? [54, z] : [30, z], 0, L => { storey(G, L, 12, eav, { n: 6, w: 1.6, sill: 2.4, head: 5.8, top: 'round', th: 0.9, col2: M.inner, trim: tr, frame: 0.2, line: 1, gone: whole ? null : i => hsh(i, q, 6, r.seed) < r.ruin * 0.35 }, 0, c, lod, r, 1831); }); if (whole) leanTo(G, 30, 54, cz + q * 12.3, z, 11.6, 15.4, COL.slate); else if (lod < 2) for (let i = 0; i < 12; i++) if (hsh(i, q, 7, r.seed) > 0.45) G.bar([31 + i * 2, 12, cz + q * 12], [31 + i * 2, 15.2, z], 0.16, 0.22, COL.char); }
+      for (const q of [-1, 1]) { const zf = cz + q * 18.35; on(G, q > 0 ? [12, zf] : [30, zf], q > 0 ? [30, zf] : [12, zf], 0, L => { storey(G, L, 12, eav, { n: 3, w: 2, sill: 1.4, head: 5.8, top: 'round', th: 0.9, col2: M.inner, trim: tr, frame: 0.2, line: 1 }, 0, c, lod, r, 1841); if (whole || q < 0) { G.tri([-L / 2, eav, 0], [L / 2, eav, 0], [0, eav + 8, 0], c); G.tri([L / 2, eav, -0.9], [-L / 2, eav, -0.9], [0, eav + 8, -0.9], M.inner); } else broken(G, L, eav, 0, 0.9, 5, c, lod, r, 1843); }); for (const x of [11.65, 30.35]) { const s = q > 0 ? [cz + 6.3, cz + 18.3] : [cz - 18.3, cz - 6.3], w = x < 20; on(G, w ? [x, s[0]] : [x, s[1]], w ? [x, s[1]] : [x, s[0]], 0, L => storey(G, L, 12, eav, { n: 2, w: 1.6, sill: 2, head: 5.6, top: 'round', th: 0.9, col2: M.inner, trim: tr, frame: 0.2, line: 1 }, 0, c, lod, r, 1845)); } }
+      if (whole) { G._c = 21; gable2(G, 0, 36, 9.3, eav, eav + 8, 6, 3, COL.slate, { ruin: 0, seed: 1 }, lod, 'z', 7); G._c = cz; gable2(G, 21, 54, hw + 0.3, eav, eav + 6.5, 6, 3, COL.slate, { ruin: 0, seed: 1 }, lod, 'x', 8); } else { rafters(G, 30, 54, cz - hw, eav, cz, eav + 6.5, 1.8, COL.char, r, 1851); rafters(G, 30, 54, cz + hw, eav, cz, eav + 6.5, 1.8, COL.char, r, 1852); if (lod < 2) { bank(G, 32, 52, cz, 3.2, 1.3, M.rubble, 1853); bank(G, 15, 28, 8, 3, 1.1, M.rubble, 1854); } }
+      if (lod < 2) for (let i = 0; i <= 4; i++) for (const q of [-1, 1]) { const X = 30 + i * 6, Z = cz + q * hw; G.box(X - 0.7, 0, Z - 0.7, X + 0.7, 8.6, Z + 0.7, mulc(c, 0.9), 15); G.box(X - 0.9, 8.4, Z - 0.9, X + 0.9, 9, Z + 0.9, tr, 63); if (i < 4) on(G, q > 0 ? [X, Z - 0.5] : [X + 6, Z + 0.5], q > 0 ? [X + 6, Z - 0.5] : [X, Z + 0.5], 0, L => { const o = { s: 0, w: 4.4, y0: 9, y1: 11.4, top: 'round' }; face(G, -L / 2, L / 2, 9, 12, [o], 1.0, mulc(c, 0.9), false, lod ? 5 : 10); face(G, -L / 2, L / 2, 9, 12, [o], 0, mulc(c, 0.9), true, lod ? 5 : 10); reveal(G, Object.assign({ foot: 9 }, o), 0, 1.0, mulc(c, 0.7), lod ? 5 : 10); }); } };
+    const choir = (G, lod) => { const X = 60, hurt = whole ? null : u => u > 0.35 && u < 0.62 ? 0.42 : 1, N = conch(G, X, 7.2, 7.0, -Math.PI, 0, 8, 17.5, c, tr, lod, r, 1861), S = conch(G, X, 28.8, 7.0, 0, Math.PI, 8, 17.5, c, tr, lod, r, 1871), E = conch(G, 70.6, cz, 7.0, -Math.PI / 2, Math.PI / 2, 8, 17.5, c, tr, lod, r, 1881, hurt);
+      for (const q of [[N, 7.2, X], [S, 28.8, X], [E, cz, 70.6]]) for (let i = 0; i < 8; i++) { const a = q[0][i], b = q[0][i + 1]; if (!whole && hsh(i, q[1] | 0, 9, r.seed) < (q[0] === E ? 0.8 : 0.35)) { if (!lod) G.bar([a[0], 17.5, a[1]], [q[2], 23, q[1]], 0.16, 0.22, COL.char); continue; } G.tri([b[0], 17.5, b[1]], [a[0], 17.5, a[1]], [q[2], 23, q[1]], mulc(COL.slate, 0.9 + (i & 1) * 0.12)); if (lod < 2) G.tri([a[0], 17.5, a[1]], [b[0], 17.5, b[1]], [q[2], 23, q[1]], COL.dark); }
+      for (const f of [[[X + 7, cz - 7], [X + 7, 7.2]], [[X - 7, 7.2], [X - 7, cz - 7]], [[X + 7, 28.8], [X + 7, cz + 7]], [[X - 7, cz + 7], [X - 7, 28.8]], [[70.6, cz - 7], [X + 7, cz - 7]], [[X + 7, cz + 7], [70.6, cz + 7]]]) on(G, f[0], f[1], 0, L => storey(G, L, 0, 17.5, { n: 1, th: 1, col2: mulc(c, 0.8) }, 0, c, lod, r, 1891));
+      const O = arcPts(X, cz, 6.6, 0.3927, 0.3927 + TAU, 8); for (let i = 0; i < 8; i++) { const a = O[i + 1], b = O[i]; on(G, a, b, 0, L => { storey(G, L, 20, 27, { n: 2, w: 1.3, sill: 1.6, head: 5.4, top: 'round', th: 0.9, col2: M.inner, trim: tr, frame: 0.2, line: 1, lineD: 0.35 }, 0, c, lod, r, 1901 + i); }); if (whole || i > 2) G.tri([b[0], 27, b[1]], [X, 32.5, cz], [a[0], 27, a[1]], COL.slate); } G.box(X - 7, 17.4, cz - 7, X + 7, 20, cz + 7, c, 15); if (whole) { G.ring(X, cz, 32, 35, 1.5, 1.4, 8, tr); G.frustum(X, cz, 35, 38, 1.7, 0.1, 8, COL.slate); }
+      for (const q of [-1, 1]) { const px = 69.6, pz = cz + q * 8.6, top = !whole && q > 0 ? 24 : 32, R = 2.1; for (let i = 0; i < 8; i++) { const a = arcPts(px, pz, R, (i + 1) / 8 * TAU, i / 8 * TAU, 1); on(G, a[0], a[1], 0, L => { let y = 0; for (const e of [12, 20, 26, 32]) { if (e > top + 0.1) break; storey(G, L, y, e, { n: 1, w: 0.6, sill: 2.6, head: 4.6, top: 'round', th: 0.5, blind: () => !!((i + e) & 1), back: false, line: 1, lineD: 0.16, trim: tr }, 0, c, lod > 1 ? 2 : lod, r, 1911); y = e; } if (top < 30) broken(G, L, y, 0, 0.5, 2.4, c, lod, r, 1921 + i); }); } if (top > 30) G.frustum(px, pz, 32, 38, R + 0.3, 0.05, 8, COL.slate); } };
+    return [['tower', tower], ['nave', nave], ['choir', choir]];
+  }
+  /** THE HANSAHOCHHAUS (1925): seventeen storeys of dark brick, 65 m, its piers running up unbroken. */
+  function hansaParts(r, M) {
+    const c = M.wall, tr = M.trim, n = 13, y0 = 12, H = 61.5, h = (H - y0) / n; return [['shaft', (G, lod) => { for (let e = 0; e < 4; e++) { G.push(9, 0, 9, e * Math.PI / 2); const L = 18.7, t = 9.35; for (let k = 0; k < n; k++) storey(G, L, y0 + k * h, y0 + (k + 1) * h, lod > 1 ? { n: 6, w: 1.5, sill: 1.1, head: 3.0, th: 0.6 } : { n: 6, w: 1.5, sill: 1.1, head: 3.0, th: 0.6, col2: M.inner, mull: 2, glassy: r.ruin > 0.2 ? 0.2 : 0.9, sillD: 0.12, trim: tr, soot: r.ruin > 0.2 ? 0.25 : 0 }, t, c, lod, r, 1950 + k * 7 + e);
+        for (let i = 0; i <= 6; i++) { const s = -L / 2 + i * L / 6, d = i % 3 ? 0.34 : 0.62; G.box(s - 0.3, 0, t, s + 0.3, H + (i % 3 ? 0.8 : 2.2), t + d, mulc(c, 1.08), 1 | 4 | 8 | 16); if (!lod) { G.push(s, 0, t + d); G.box(-0.12, 0, 0, 0.12, H, 0.14, mulc(c, 1.2), 13); G.pop(); } } G.box(-L / 2, H, t - 0.7, L / 2, H + 1.4, t + 0.3, mulc(c, 1.05), 1 | 2 | 16); G.pop(); }
+      G.quad([0, H + 0.1, 18], [18, H + 0.1, 18], [18, H + 0.1, 0], [0, H + 0.1, 0], mulc(COL.concD, 0.5)); G.box(5, H, 5, 13, H + 3.4, 13, c, 31); }]]; }
+  // ==================================================================================================== THE REGISTRY
+  /** rows of a plan from runs: R('4A 2. 6B') -> 'AAAA..BBBBBB' */
+  const R = s => s.trim().split(/\s+/).map(t => { const m = /^(\d*)(.)$/.exec(t); return m[2].repeat(+m[1] || 1); }).join('');
+  const rep = (n, row) => Array.from({ length: n }, () => row);
+  /** Which side of its landmark a panel is on, and along it. */
+  const W = k => (u, v, e, L) => k[Math.min(L, k.length - 1)] === 's' ? K_SOLID : k[Math.min(L, k.length - 1)] === 'n' ? null : K_WINDOW;
+
+  // ------------------------------------------------------------------------------------------------ COLOGNE, March 1945
+  /** A row's houses, two or three cells wide, by the seed: [first cell, cells, letter]. */
+  function rowHouses(w, sd, from) { const hs = []; let u = 0, i = 0; while (u < w) { let k = w - u <= 3 ? w - u : (hsh(sd, i, 1) < 0.62 ? 2 : 3); if (w - u - k === 1) k++; k = Math.min(k, w - u); hs.push([u, k, String.fromCharCode(65 + (from + i) % 26)]); u += k; i++; } return hs; }
+  /** How high each house stands, off the seed: `fl` storeys, one in four a storey less, never fewer than three (or `fl`). */
+  function rowHigh(hs, fl, sd, rooms, high) { hs.forEach((h, i) => { const f = hsh(sd, i, 77) < 0.25 ? Math.max(Math.min(3, fl), fl - 1) : fl; high[h[2]] = f; rooms[h[2]] = 'F' + Math.min(4, f); }); }
+  const BLOCK = {
+    city: 'cologne', ruin: 0.75, any: true, fig: { storeys: '3-5', note: 'a Cologne Gruenderzeit front: plots 12-18 m wide on the 6 m grid, storeys of 3 m (the wall grid\'s), 15 m to the eaves at five' },
+    mat: 'brick', inner: 'brick', floor: 'wood', roofMat: 'tile', stairMat: 'stone', war: { roof: 1.35, floor: 1.15, wall: 0.8, hole: 0.7 },
+    win: (u, v, e, L, run, r) => blockSide(r.D, u, v, e) === 'g' ? K_SOLID : K_WINDOW,
+    pal: { wall: COL.render, inner: COL.render, trim: COL.sand, floor: mulc(COL.woodD, 1.1), ground: mulc(COL.dust, 0.55), rubble: mixc(COL.brick, COL.dust, 0.55), joist: COL.char, stair: COL.concD },
+    skin: blockSkin, inside: blockInside, above: blockAbove, parts: blockParts, roofCell: () => {}, lodAt: [0, 10, 34],
+  };
+  /** THE TENEMENT ROW: `{ w, d, floors, ruin, seed, style }`. w cells of street front (2 and up), d deep (2-4), 3-5 storeys
+   *  (six at most), ruin 0 whole .. 1 gutted, `seed` its houses, their colours, their damage; style 'render', 'brick',
+   *  'stone' (left out: a mixture). The street front is its south side at rot 0, the yard its north. */
+  const upTo = (u, v, c, r) => { const h = houseOf(r, c); return h.base + h.up * FL; };       // a tenement's drawn storeys over the fourth
+  L122.define('block5', Object.assign({ name: 'Tenement row', tall: upTo, w: 8, d: 3, h: 21, param: o => {
+    const w = Math.max(2, Math.round(o.w || 8)), d = Math.max(2, Math.min(4, Math.round(o.d || 3))), fl = clamp(Math.round(o.floors || 5), 2, 6), sd = (o.seed === undefined ? w * 31 + d * 17 : o.seed) | 0;
+    const hs = rowHouses(w, sd, 0), row = hs.map(h => h[2].repeat(h[1])).join(''), rooms = {}, high = {}, doors = [], stairs = []; rowHigh(hs, fl, sd, rooms, high);
+    for (const h of hs) { stairs.push([h[0] + h[1] - 1, 0, 2]); doors.push([h[0], d - 1, 2, 'door'], [h[0], 0, 0, 'door']); }
+    return { w, d, h: fl * 3 + 6, plan: rep(d, row), rooms, doors, stairs, houses: hs, storeys: fl, high };
+  } }, BLOCK));
+  /** THE CORNER OF TWO STREETS: `{ w, d, deep, ... }` as the row; two rows meeting in a corner house with a turret, streets
+   *  on its south and east sides at rot 0, `deep` cells deep (2 or 3), the yard in its north-west. */
+  L122.define('corner5', Object.assign({ name: 'Tenement corner', tall: upTo, w: 7, d: 7, h: 24, param: o => {
+    const k = clamp(Math.round(o.deep || 2), 2, 3), w = Math.max(k + 2, Math.round(o.w || 7)), d = Math.max(k + 2, Math.round(o.d || 7)), fl = clamp(Math.round(o.floors || 5), 2, 6), sd = (o.seed === undefined ? w * 31 + d * 17 : o.seed) | 0;
+    const south = rowHouses(w - k, sd, 0), east = rowHouses(d - k, sd + 5, south.length), C = String.fromCharCode(65 + (south.length + east.length) % 26), rooms = {}, high = {}, doors = [], stairs = [];
+    rowHigh(south, fl, sd, rooms, high); rowHigh(east, fl, sd + 5, rooms, high); high[C] = fl; rooms[C] = 'F' + Math.min(4, fl);
+    const plan = []; for (let v = 0; v < d; v++) { let s = ''; for (let u = 0; u < w; u++) { if (v >= d - k) s += u >= w - k ? C : south.find(h => u >= h[0] && u < h[0] + h[1])[2]; else s += u >= w - k ? east.find(h => d - k - 1 - v >= h[0] && d - k - 1 - v < h[0] + h[1])[2] : '.'; } plan.push(s); }
+    for (const h of south) { stairs.push([h[0] + h[1] - 1, d - k, 2]); doors.push([h[0], d - 1, 2, 'door'], [h[0], d - k, 0, 'door']); }
+    for (const h of east) { const v0 = d - k - h[0] - h[1]; stairs.push([w - k, v0, 1]); doors.push([w - 1, v0 + h[1] - 1, 1, 'door'], [w - k, v0 + h[1] - 1, 3, 'door']); }
+    stairs.push([w - k, d - k, 1]); doors.push([w - 1, d - 2, 1, 'door'], [w - 2, d - 1, 2, 'door']);
+    return { w, d, deep: k, h: fl * 3 + 9, plan, rooms, doors, stairs, south, east, cornerH: C, storeys: fl, high };
+  } }, BLOCK));
+
+  // plans whose drawing is still to come stand as plain masonry with their real footprint, height and doors
+  L122.define('dom', {
+    name: 'Cologne Cathedral', city: 'cologne', w: 24, d: 14, h: 157.4, ruin: 0.25,
+    tall: (u, v, c) => c === 'A' || c === 'B' ? 100 : v === 6 || v === 7 || (u > 11 && u < 15) ? 52 : 20,
+    fig: { length: 144.58, width: 86.25, westFront: 61.54, transeptFront: 39.95, naveInside: 45.19, northTower: 157.38, southTower: 157.31, ridge: 61.10, vault: 43.35, fleche: 109.0, src: 'koelner-dom.de, Der Dom in Zahlen' },
+    // north up, the west front (the towers) on the left, the choir on the right, toward the Rhine
+    plan: [
+      R('10. 7N 7.'), R('10. 7N 7.'),
+      R('4A 6. 7N 7.'),
+      R('4A 6N 7N 4N 3.'), R('4A 6N 7N 6N 1.'), R('4A 6N 7N 7N'),
+      R('4N 6N 7N 7N'), R('4N 6N 7N 7N'),
+      R('4B 6N 7N 7N'), R('4B 6N 7N 6N 1.'), R('4B 6N 7N 4N 3.'),
+      R('4B 6. 7N 7.'),
+      R('10. 7N 7.'), R('10. 7N 7.'),
+    ],
+    rooms: { N: 'H4', A: 'F4', B: 'F4' }, mat: 'bigstone', inner: 'ashlar', floor: 'stone', roofMat: 'metal',
+    win: (u, v, e, L) => { if (L === 0) return K_SOLID; if (u < 4 && !(v === 6 || v === 7)) { const k = e === 3 || e === 1 ? (v < 6 ? v - 2 : v - 8) : u; return k === 1 || k === 2 ? K_WINDOW : K_SOLID; } if ((e === 3 && u === 0) || (v === 0 && e === 0) || (v === 13 && e === 2)) return K_SOLID; return K_WINDOW; },
+    doors: [[0, 6, 3, 'arch'], [0, 7, 3, 'arch'], [0, 4, 3, 'door'], [0, 9, 3, 'door'], [13, 0, 0, 'arch'], [11, 0, 0, 'door'], [15, 0, 0, 'door'], [13, 13, 2, 'arch'], [11, 13, 2, 'door'], [15, 13, 2, 'door'], [3, 5, 2, 'arch'], [3, 8, 0, 'arch'], [3, 4, 1, 'arch'], [3, 9, 1, 'arch']],
+    stairs: [[1, 3, 1], [1, 10, 1]], war: { roof: 0, floor: 0.1, wall: 0, hole: 0.12 },
+    pal: { wall: COL.trachyte, inner: mulc(COL.sand, 0.95), trim: COL.trachyte, floor: COL.conc, ground: mulc(COL.concD, 0.9), rubble: mulc(COL.sand, 0.8) },
+    parts: domParts, skin: domSkin, above: domAbove, roofCell: () => {}, debris: false,
+    ground: (u, v) => u >= 20 && Math.hypot(u * 6 + 3 - 121, v * 6 + 3 - 42) > 18.5 ? null : mulc(COL.concD, 0.9),
+  });
+  L122.define('koeln_hbf', {
+    name: 'Cologne main station', city: 'cologne', w: 42, d: 19, h: 48, ruin: 0.55, reach: 45,
+    fig: { hallLength: 255, hallSpan: 64, hallHeight: 24, sideHalls: 13.4, trusses: 30, opened: 1894, src: 'ICOMOS Hefte (Krings), KuLaDig KLD-330526; Frentzen 1890-94' },
+    // On the grid: the train shed (the tracks 6 m over the street, on vaults) with the station front along its north side.
+    // As it stands in Cologne it lies at 123.5 degrees: { turn: 123.5, drawOnly: true, level }, the middle of the great hall
+    // at (x, z), the front on its south-west side, `level` the street's height; `tracks` metres of the rails over it (6).
+    plan: rep(4, R('6. 8E 14V 8W 6.')).concat(rep(15, R('42P'))),
+    rooms: { P: 'F3', E: 'F4', V: 'H4', W: 'F4' }, mat: 'ashlar', inner: 'brick', floor: 'concrete', roofMat: 'metal',
+    win: (u, v, e, L) => v > 3 && L === 2 ? null : K_WINDOW, roofless: (u, v, c) => c === 'P',
+    doors: [[18, 0, 0, 'arch'], [20, 0, 0, 'arch'], [21, 0, 0, 'arch'], [23, 0, 0, 'arch'], [9, 0, 0, 'door'], [32, 0, 0, 'door'], [20, 18, 2, 'arch'], [21, 18, 2, 'arch'], [8, 18, 2, 'door'], [33, 18, 2, 'door'], [20, 4, 0, 'arch'], [21, 4, 0, 'arch'], [10, 4, 0, 'door'], [31, 4, 0, 'door'], [0, 11, 3, 'door'], [41, 11, 1, 'door']],
+    stairs: [[8, 2, 1], [31, 2, 3], [17, 11, 1, 0, 2], [24, 11, 3, 0, 2]], war: { roof: 1.2, floor: 0.12, wall: 0.5, hole: 0.8 },
+    pal: { wall: COL.sand, inner: mulc(COL.brick, 1.1), trim: mulc(COL.sand, 1.15), floor: COL.concD, ground: mulc(COL.concD, 0.8) },
+    parts: hbfParts, lodAt: [0, 16, 60],
+  });
+  L122.define('gross_st_martin', {
+    name: 'Gross St. Martin', city: 'cologne', w: 8, d: 6, h: 75, ruin: 0.8, tall: (u, v, c, r) => u > 3 && u < 6 && v > 1 && v < 4 ? (r.ruin > 0.3 ? 45 : 57) : 0,
+    fig: { tower: 75, plan: '45 x 30 m on the city plan (OSM outline)', src: 'KuLaDig O-13591-20110718-18; romanische-kirchen-koeln.de' },
+    // the nave west, then the trefoil: a conch north, south and east of the crossing the tower stands on
+    plan: [R('4. 2N 2.'), R('4N 2N 2.'), R('8N'), R('8N'), R('4N 2N 2.'), R('4. 2N 2.')],
+    rooms: { N: 'H4' }, mat: 'ashlar', inner: 'stone', floor: 'stone', roofMat: 'tile',
+    win: W('sww'), doors: [[0, 2, 3, 'arch'], [0, 3, 3, 'arch'], [2, 1, 0, 'door'], [2, 4, 2, 'door']], war: { roof: 1.3, floor: 1, wall: 0.9, hole: 0.9 },
+    pal: { wall: COL.tuff, inner: mulc(COL.tuff, 0.85), trim: mulc(COL.tuff, 1.16), floor: COL.concD, ground: mulc(COL.concD, 0.75), rubble: mulc(COL.tuff, 0.9) },
+    skin: martinSkin, parts: martinParts, roofCell: () => {}, ground: (u, v) => u >= 4 && ((u + 0.5) * 6 - 30) ** 2 + ((v + 0.5) * 6 - 18) ** 2 > 210 ? null : mulc(COL.concD, 0.75),
+  });
+  // The great bridge lies in the river and carries nobody: x along the crossing (the west bank left), its middle over the
+  // water. `deck` metres of the roadway over the water (left out: the ground at its west end). Its four gate towers are
+  // buildings of their own, two cells square, laid on the bank beyond each corner where there is land (`towers: false`: not).
+  L122.define('hohenzollern_tower', {
+    name: 'Bridge tower', city: 'cologne', w: 2, d: 2, h: 32, ruin: 0.35, tall: () => 26, plan: ['AA', 'AA'], rooms: { A: 'F4' }, mat: 'ashlar', inner: 'stone', floor: 'concrete', roofMat: 'concrete', apron: 1,
+    fig: { note: 'the bridge gates by Franz Schwechten, 1911; taken down 1958' }, doors: [[0, 1, 2, 'door'], [1, 0, 0, 'door']], stairs: [[0, 0, 1]], win: (u, v, e, L) => L ? K_WINDOW : K_SOLID,
+    war: { roof: 0, floor: 0, wall: 0.2, hole: 0.7 }, pal: { wall: COL.tuff, inner: mulc(COL.tuff, 0.8), trim: mulc(COL.tuff, 1.15), floor: COL.concD, ground: mulc(COL.concD, 0.8) }, skin: towerSkin, roofCell: () => {}, parts: towerParts, debris: false,
+  });
+  L122.define('hohenzollern', {
+    name: 'Hohenzollern Bridge', city: 'cologne', w: 70, d: 6, h: 38, ruin: 1, bridge: true,
+    fig: { length: 409.19, spans: [118.88, 167.75, 122.56], width: 29.5, blown: '6 March 1945', src: 'structurae.net/hohenzollernbruecke; stadt-koeln.de' },
+    lay: (S, r) => {
+      const T = S.terrain, wl = T.waterY === undefined ? 0 : T.waterY, q = cellOf(r, -1, 3), land = T.height(clamp(q[0], 0, GRID - 1), clamp(q[1], 0, GRID - 1)) * HSCALE;
+      r.landY = land; r.baseY = wl; r.baseH = wl / HSCALE; r.deck = r.opts.deck !== undefined ? +r.opts.deck : clamp((land - wl) / U, 7, 18);
+      if (r.opts.towers === false) return; const lv = (wl + (r.deck - 0.4) * U) / HSCALE;
+      for (const c of [[-3, -2], [-3, 6], [71, -2], [71, 6]]) { const a = cellOf(r, c[0], c[1]), b = cellOf(r, c[0] + 1, c[1] + 1), x = Math.min(a[0], b[0]), z = Math.min(a[1], b[1]); let ok = x > 2 && z > 2 && x < GRID - 4 && z < GRID - 4; for (let i = 0; ok && i < 4; i++) { const g = (z + (i >> 1)) * GRID + x + (i & 1); if (T.type[g] === TYPE.water || S.has(x + (i & 1), z + (i >> 1))) ok = false; } if (ok) (r.towers || (r.towers = [])).push(L122.build(S, 'hohenzollern_tower', x, z, { corner: true, rot: r.rot, level: r.opts.towerLevel === undefined ? undefined : r.opts.towerLevel, ruin: r.opts.towerRuin })); }
+    },
+    seat: (r, T) => { if (T.waterY === undefined) return; r.baseY = T.waterY; if (r.opts.deck === undefined && r.landY !== undefined) r.deck = clamp((r.landY - T.waterY) / U, 7, 20); },
+    parts: hohenParts, lodAt: [0, 18, 60],
+  });
+
+  // ---- the smaller marks of the city: outlines from OpenStreetMap, heights as given there or estimated
+  const ROM = { mat: 'ashlar', inner: 'stone', floor: 'stone', roofMat: 'tile', roofCell: () => {}, pal: { wall: mulc(COL.tuff, 0.95), inner: mulc(COL.tuff, 0.8), trim: mulc(COL.tuff, 1.14), floor: COL.concD, ground: mulc(COL.concD, 0.7), rubble: mulc(COL.tuff, 0.85) } };
+  /** THE HAHNENTORBURG, the field side west at rot 0. The Eigelsteintorburg is its sister: the same with rot 1 (field side north). */
+  L122.define('hahnentor', Object.assign({
+    name: 'Hahnentorburg', city: 'cologne', w: 3, d: 5, h: 23, ruin: 0.45, fig: { built: 'about 1235-1240', outline: '27 x 15 m (OpenStreetMap)', note: 'two half-round towers; about 22 m high, estimated' }, tall: (u, v, c, r) => c === 'P' ? 15 : c === 'B' && r.ruin > 0.3 ? 16 : 21,
+    plan: [R('2A 1.'), R('2A 1.'), R('1. 2P'), R('2B 1.'), R('2B 1.')], rooms: { A: 'F4', B: 'F4', P: 'F4' }, doors: [[1, 2, 3, 'arch'], [2, 2, 1, 'arch'], [1, 1, 2, 'door'], [1, 3, 0, 'door'], [1, 1, 2, 'door', 2], [1, 3, 0, 'door', 2]], stairs: [[0, 1, 0], [0, 3, 2]],
+    win: (u, v, e, L, run, r) => L === 0 ? K_SOLID : v === 2 && (e === 1 || e === 3) && L === 1 ? K_SOLID : K_WINDOW, after: (S, r, A) => { A.floor(1, 2, 1, false); A.floor(2, 2, 1, false); }, war: { roof: 0, floor: 0.2, wall: 0.15, hole: 0.5 }, skin: gateSkin, above: gateAbove, parts: gateParts,
+  }, ROM));
+  L122.define('st_gereon', Object.assign({
+    name: 'St. Gereon', city: 'cologne', w: 13, d: 4, h: 46, ruin: 0.6, fig: { decagon: '1219-1227', outline: '79 x 40 m with its annexes (OpenStreetMap)', note: 'the decagon about 34 m to the eaves, estimated' }, tall: (u, v, c, r) => c === 'D' ? 34 : c === 'N' ? 36 : c === 'S' ? (r.ruin > 0.3 ? 27 : 36) : c === 'C' ? 18 : 0,
+    plan: [R('3. 3D 5. 1N 1.'), R('2V 5D 6C'), R('2V 5D 6C'), R('3. 3D 5. 1S 1.')], rooms: { D: 'H4', C: 'H4', V: 'H2', N: 'F4', S: 'F4' }, roofless: (u, v, c, r) => r.ruin > 0.25 && 'DC'.indexOf(c) >= 0,
+    doors: [[0, 1, 3, 'arch'], [0, 2, 3, 'door'], [1, 1, 1, 'arch'], [1, 2, 1, 'arch'], [6, 1, 1, 'open'], [6, 2, 1, 'open'], [11, 1, 0, 'door'], [11, 2, 2, 'door'], [8, 2, 2, 'door'], [4, 3, 2, 'door']], ladders: [[11, 0, 0, 3, 0], [11, 3, 0, 3, 2]], war: { roof: 0, floor: 0.1, wall: 0.1, hole: 0.4 },
+    win: (u, v, e, L) => L ? K_WINDOW : K_SOLID, skin: (G, p, lod, M) => { if (p.c !== 'D' && p.u !== 12) romanSkin(G, p, lod, M); }, parts: gereonParts,
+  }, ROM));
+  L122.define('st_aposteln', Object.assign({
+    name: 'St. Aposteln', city: 'cologne', w: 13, d: 6, h: 67, ruin: 0.55, fig: { tower: 67, outline: '80 x 39 m (OpenStreetMap)', note: 'a Romanesque basilica with a trefoil choir; eaves and cupola estimated' }, tall: (u, v, c, r) => c === 'W' ? (r.ruin < 0.25 ? 55 : 43) : c === 'T' ? 20 : u > 8 ? (u < 11 && v > 1 && v < 4 ? 27 : 17) : v === 2 || v === 3 ? 20 : 0,
+    plan: [R('2. 3T 4. 2N 2.'), R('2. 3T 6N 2.'), R('2W 3T 8N'), R('2W 3T 8N'), R('2. 3T 6N 2.'), R('2. 3T 4. 2N 2.')], rooms: { W: 'F4', T: 'H4', N: 'H4' }, roofless: (u, v, c, r) => r.ruin > 0.25 && c !== 'W',
+    doors: [[0, 2, 3, 'arch'], [1, 2, 1, 'arch'], [1, 3, 1, 'arch'], [4, 1, 1, 'open'], [4, 2, 1, 'open'], [4, 3, 1, 'open'], [4, 4, 1, 'open'], [6, 1, 0, 'arch'], [6, 4, 2, 'arch'], [3, 0, 0, 'door'], [3, 5, 2, 'door']], stairs: [[0, 3, 0]], war: { roof: 0, floor: 0.2, wall: 0.25, hole: 0.5 },
+    win: (u, v, e, L) => L ? K_WINDOW : K_SOLID, skin: (G, p, lod, M) => { if (!(p.u >= 9 && (p.v === 0 || p.v === 5 || p.u > 10))) romanSkin(G, p, lod, M); }, parts: apostelnParts,
+  }, ROM));
+  L122.define('hansahochhaus', {
+    name: 'The Hansa tower', city: 'cologne', w: 3, d: 3, h: 65, ruin: 0.25, fig: { height: 65, storeys: 17, built: '1924-1925', src: 'OpenStreetMap (17 storeys, 65 m); 18 x 20 m on the plan' }, tall: () => 61, plan: ['ABB', 'AAB', 'CCC'], rooms: { A: 'F4', B: 'F4', C: 'F4' }, mat: 'thickbrick', inner: 'brick', floor: 'concrete', roofMat: 'concrete',
+    doors: [[1, 2, 2, 'arch'], [0, 1, 3, 'door'], [2, 0, 1, 'door'], [1, 1, 2, 'door'], [1, 0, 3, 'door'], [2, 2, 0, 'door']], stairs: [[1, 1, 3]], win: () => K_WINDOW, war: { roof: 0, floor: 0.3, wall: 0, hole: 0.5 }, skin: (G, p, lod, M) => { const o = { col: M.wall, ic: M.inner, t1: 0.35, t0: -0.35, win: PAIR(1.5, 0.85, 2.5), arch: [{ s: 0, w: 3.6, y0: 0, y1: 2.9, top: 'flat', foot: 0 }] }; wall(G, p, o, lod); if (!lod && p.kind === K_WINDOW && !p.holes) for (const q of o.win) { G.box(q.s - 0.9, q.y0 - 0.14, 0.35, q.s + 0.9, q.y0, 0.5, M.trim, 1 | 4 | 8 | 16 | 32); pane(G, q, 0.08, { panes: 1, frame: COL.iron }, p); } },
+    roofCell: () => {}, parts: hansaParts, pal: { wall: hex(0x4a2416), inner: mulc(COL.render, 0.6), trim: mulc(COL.sandD, 1.1), floor: mulc(COL.concD, 0.6), ground: mulc(COL.concD, 0.5), rubble: mixc(COL.brick, COL.dust, 0.5) },
+  });
+  /** What the public buildings share (publicSkin draws them, by each one's `style`). */
+  const PUB = { mat: 'thickbrick', inner: 'brick', floor: 'concrete', roofMat: 'metal', skin: publicSkin, above: publicAbove, roofCell: () => {}, lodAt: [0, 12, 44] };
+  // --------------------------------------------------------------------------------------------- ARNHEM, 17-21 September 1944
+  /** THE ROAD BRIDGE, its long axis north-south at rot 0 (the town at the north end): x, z the middle of the river span. Lay
+   *  it after the river and the ramps: its deck runs level at `deckH` height units (left out: the higher of the two banks it
+   *  meets) and carries everything (assets/bridges120.js); men and vehicles cross on it, water and quay are drawn beneath. */
+  L122.define('arnhem_bridge', {
+    name: 'Arnhem road bridge', city: 'arnhem', w: 4, d: 37, h: 32, ruin: 0, bridge: true,
+    fig: { spans: [49.98, 120, 49.98], width: 23.2, opened: 1935, type: 'steel Langer arch', src: 'structurae.net/john-frostbrug (rise estimated 1/7 of the span: 17.4 m)' },
+    lay: (S, r) => {
+      const T = S.terrain, hN = q => T.height(clamp(q[0], 0, GRID - 1), clamp(q[1], 0, GRID - 1)), a = hN(cellOf(r, 1, -1)), b = hN(cellOf(r, 1, 37)); r.deckH = r.opts.deckH !== undefined ? +r.opts.deckH : Math.max(a, b);
+      layDeck(S, r, 0, 3, 0, 36, 'z'); r.baseY = 0; r.deck = 12;
+    },
+    seat: (r, T) => { r.baseY = T.waterY === undefined ? 0 : T.waterY; r.deck = Math.max(4, (r.deckH * HSCALE - r.baseY) / U); },
+    parts: arnhemParts, lodAt: [0, 14, 60], deckSides: true,
+  });
+  /** ITS NORTHERN RAMP: `{ len }` cells of concrete viaduct (default 16), `w` wide (4), along the road the map has raised (lay
+   *  that first), its south end at the bridge; the street's underpass is `under` metres from its north end. The road and
+   *  walls follow the map's heights and the ground under them is DRAWN at the street's level, so one sees through the
+   *  passage; in the simulation the raised road is solid ground: nobody walks under it. `flood: true` is `arnhem_viaduct`. */
+  L122.define('arnhem_ramp', {
+    name: 'The bridge ramp', city: 'arnhem', w: 4, d: 16, h: 14, ruin: 0, bridge: true, param: o => ({ w: Math.max(3, Math.round(o.w || 4)), d: Math.max(6, Math.round(o.len || 16)), open: o.flood ? +o.open || 24 : 0 }),
+    fig: { note: 'the approach viaduct of 1934 with the underpass; its length and slope are the map\'s' }, lay: (S, r) => { r.baseY = 0; r.baseH = 0; }, parts: rampParts, lodAt: [0, 14, 60], flat: true, deckSides: true,
+  });
+  /** THE SOUTHERN APPROACH over the flood meadows: `{ len }` cells (default 42) of the same road on columns, open below, a row
+   *  every `open` metres (24). As the ramp: lay the raised road first; to the simulation it is solid ground. */
+  L122.define('arnhem_viaduct', {
+    name: 'The flood viaduct', city: 'arnhem', w: 4, d: 42, h: 14, ruin: 0, bridge: true, param: o => ({ w: Math.max(3, Math.round(o.w || 4)), d: Math.max(6, Math.round(o.len || 42)), open: +o.open || 24 }),
+    fig: { note: 'the flood spans south of the bridge, piers about every 24 m' }, lay: (S, r) => { r.baseY = 0; r.baseH = 0; }, parts: rampParts, lodAt: [0, 14, 70], flat: true, deckSides: true,
+  });
+  const DUTCH = { wall: hex(0x5e2114), base: hex(0x521c10), trim: mulc(COL.sand, 0.9), inner: mulc(COL.render, 0.62), scar: hex(0x83402c), floor: COL.woodD, ground: mulc(COL.concD, 0.45), rubble: mixc(COL.brick, COL.dust, 0.5), joist: COL.char, frame: mulc(COL.renderW, 0.85) };
+  /** THE VAN LIMBURG STIRUM SCHOOL beside the ramp (the front to the east at rot 0): three storeys of brick under a hipped
+   *  roof, a low annexe on its south side; the engineers held it until it burnt round them. */
+  L122.define('arnhem_school', Object.assign({
+    name: 'The school by the ramp', city: 'arnhem', w: 5, d: 6, h: 15, ruin: 0.35, fig: { note: 'main block 30 x 24 m, three storeys; one-storey annexe 14 m deep (ARNHEM\'s layout, from the city plan)' },
+    plan: [R('2A 1k 2B'), R('2A 1k 2B'), R('2C 1k 2D'), R('2C 1k 2D'), R('5E'), R('5E')], rooms: { A: 'F3', B: 'F3', C: 'F3', D: 'F3', k: 'F3', E: 'F1' }, doors: [[4, 2, 1, 'arch'], [2, 0, 0, 'door'], [0, 3, 3, 'door'], [2, 3, 2, 'door'], [2, 5, 2, 'door'], [4, 4, 1, 'door'], [1, 1, 1, 'door'], [2, 1, 1, 'door'], [1, 2, 1, 'door'], [2, 2, 1, 'door']],
+    stairs: [[2, 1, 2]], war: { roof: 0.9, floor: 0.35, wall: 0.4, hole: 0.9 }, win: () => K_WINDOW, style: { storeys: 3, base: 1, line: 1, cor: 0.6, top: 'seg', w2: 1.5, scars: 5, brick: 0, fall: 0.35, roof: COL.tile, nosoot: 0 }, pal: DUTCH,
+    parts: (r, M) => [hipRoof(r, M, [[0, 30, 0, 24, 9.6, 5.4], [0, 30, 24, 36, 3.6, 0.3]], [[15, 6], [6, 18]])],
+  }, PUB, { mat: 'brick', floor: 'wood', roofMat: 'tile' }));
+  /** THE BRIGADE'S HEADQUARTERS: the waterways office, once the town hospital: white plaster, two storeys, an H (the front to
+   *  the east, toward the ramp, at rot 0). */
+  L122.define('arnhem_brigade_hq', Object.assign({
+    name: 'Brigade headquarters', city: 'arnhem', w: 5, d: 6, h: 11, ruin: 0.3, fig: { built: 1848, note: 'H-plan, wings 30 x 6 m, 36 m over all (ARNHEM\'s layout, from the city plan)' },
+    plan: [R('5A'), R('1. 2C 2.'), R('1. 2C 2.'), R('1. 2D 2.'), R('1. 2D 2.'), R('5B')], rooms: { A: 'F2', B: 'F2', C: 'F2', D: 'F2' }, doors: [[2, 2, 1, 'arch'], [1, 3, 3, 'door'], [4, 0, 1, 'door'], [4, 5, 1, 'door'], [2, 0, 2, 'door'], [2, 5, 0, 'door'], [1, 2, 2, 'door']], stairs: [[1, 1, 2], [2, 4, 0]],
+    war: { roof: 0.9, floor: 0.4, wall: 0.4, hole: 0.8 }, win: () => K_WINDOW, style: { storeys: 2, base: 0, plain: 1, line: 1, cor: 0.6, w2: 1.15, scars: 4, brick: 0, fall: 0.3, roof: COL.slate, order: 0 }, pal: Object.assign({}, DUTCH, { wall: hex(0x8d897b), base: hex(0x8d897b), trim: hex(0x9a968a), scar: hex(0x6a4334) }),
+    parts: (r, M) => [hipRoof(r, M, [[0, 30, 0, 6, 6.6, 2.6], [0, 30, 30, 36, 6.6, 2.6], [6, 18, 5, 31, 6.6, 3.4]], [[9, 3], [21, 3], [9, 33], [21, 33], [12, 18]])],
+  }, PUB, { mat: 'brick', floor: 'wood', roofMat: 'tile' }));
+  L122.define('st_eusebius', {
+    name: 'St. Eusebius', city: 'arnhem', w: 14, d: 7, h: 93, ruin: 0.5, tall: (u, v, c, r) => c === 'T' ? 71 : r.ruin > 0.25 ? 0 : v > 1 && v < 5 ? 30 : 0,
+    fig: { tower: 93, src: 'en.wikipedia.org St Eusebius\' Church (tower 93 m, three-aisled cruciform basilica); plan about 84 x 42 m, estimated from the city plan' },
+    plan: [R('7. 2N 5.'), R('3. 9N 2.'), R('3T 10N 1.'), R('3T 11N'), R('3T 10N 1.'), R('3. 9N 2.'), R('7. 2N 5.')],
+    rooms: { N: 'H4', T: 'F4' }, mat: 'ashlar', inner: 'stone', floor: 'stone', roofMat: 'tile', roofless: (u, v, c, r) => c === 'N' && r.ruin > 0.25,
+    win: (u, v, e, L) => { if (!L) return K_SOLID; if (u < 3) return (e === 3 || e === 1 ? v === 3 : u === 1) && L > 1 ? K_WINDOW : K_SOLID; if ((v === 0 && e === 0) || (v === 6 && e === 2)) return L > 1 ? K_WINDOW : K_SOLID; return K_WINDOW; },
+    doors: [[0, 3, 3, 'arch'], [2, 3, 1, 'arch'], [7, 0, 0, 'arch'], [8, 6, 2, 'arch'], [4, 5, 2, 'door'], [4, 1, 0, 'door']], stairs: [[1, 2, 1]], war: { roof: 0, floor: 0.2, wall: 0.1, hole: 0.4 },
+    pal: { wall: mulc(COL.tuff, 0.82), inner: mulc(COL.renderW, 0.62), trim: mulc(COL.sand, 0.95), floor: COL.woodD, ground: mulc(COL.concD, 0.7), rubble: mixc(COL.tuff, COL.brick, 0.25) },
+    skin: eusebiusSkin, parts: eusebiusParts, roofCell: () => {}, ground: (u, v) => u >= 12 && Math.hypot(u * 6 + 3 - 69, v * 6 + 3 - 21) > 13.5 ? null : mulc(COL.concD, 0.7),
+  });
+
+  // --------------------------------------------------------------------------------------------------- BERLIN, April 1945
+  const REI = (() => { const w = ['aabg', 'ffbg', 'iijk', 'vvjk'], e = ['hdcc', 'hdee', 'yxww', 'yxzz'], O = 'oooooooo', Q = 'qqqqqqqq'; return ['.AAAAnnnrrsssBBBB', '.AAAAnnnrrsssBBBB', '.AAAAmmmmmmmmBBBB', '.AAAAttttuuuuBBBB', '.' + w[0] + O + e[0], '.' + w[0] + O + e[0], '.' + w[1] + O + e[1], '.' + w[1] + O + e[1], '.' + w[1] + O + e[1],
+    '_XXXXLPPPPPPMZZZZ', '_XXXXLPPPPPPMZZZZ', '_XXXXLPPPPPPMZZZZ', '_XXXXLPPPPPPMZZZZ', '_XXXXLPPPPPPMZZZZ', '.' + w[2] + Q + e[2], '.' + w[2] + Q + e[2], '.' + w[2] + Q + e[2], '.' + w[3] + Q + e[3], '.' + w[3] + Q + e[3], '.CCCCTTTTUUUUDDDD', '.CCCCNNNNNNNNDDDD', '.CCCCRRRSSVVVDDDD', '.CCCCRRRSSVVVDDDD']; })();
+  L122.define('reichstag', {
+    name: 'The Reichstag', city: 'berlin', w: 17, d: 23, h: 75, ruin: 0.6, tall: (u, v, c) => 'ABCD'.indexOf(c) >= 0 ? 38 : c === 'P' ? 0 : 23,
+    fig: { length: 138, width: 100, dome: 75, built: '1884-1894', src: 'bundestag.de (138 m long, almost 100 m wide, the dome 75 m); corner towers about 40 m, cornice 24 m: estimated from the elevations' },
+    plan: REI, rooms: { X: 'H4', P: 'H4', o: 'O', q: 'O', _: 'O' }, defRoom: 'F4', mat: 'ashlar', inner: 'thickbrick', floor: 'concrete', roofMat: 'metal', roofless: (u, v, c, r) => c === 'P' && r.ruin > 0.2,
+    win: (u, v, e, L, run) => K_WINDOW,
+    doors: [[1, 10, 3, 'arch'], [1, 11, 3, 'arch'], [1, 12, 3, 'arch'], [8, 0, 0, 'arch'], [9, 0, 0, 'arch'], [8, 22, 2, 'arch'], [9, 22, 2, 'arch'], [16, 10, 1, 'arch'], [16, 12, 1, 'arch'], [4, 10, 1, 'arch'], [4, 12, 1, 'arch'], [5, 10, 1, 'arch'], [5, 12, 1, 'arch'], [11, 11, 1, 'arch'], [12, 11, 1, 'arch'], [5, 9, 0, 'door'], [12, 13, 2, 'door'], [5, 13, 2, 'door'], [12, 9, 0, 'door'], [3, 8, 2, 'door'], [3, 14, 0, 'door'], [14, 8, 2, 'door'], [14, 14, 0, 'door'], [4, 2, 1, 'door'], [13, 2, 3, 'door'], [4, 20, 1, 'door'], [13, 20, 3, 'door']],
+    stairs: [[2, 1, 1], [15, 1, 3], [2, 21, 1], [15, 21, 3], [6, 2, 1], [11, 20, 3], [3, 5, 2], [14, 5, 2], [3, 17, 0], [14, 17, 0], [14, 10, 2]], war: { roof: 0.5, floor: 0.45, wall: 0.1, hole: 0.75 },
+    pal: { wall: mulc(COL.sandD, 0.68), inner: hex(0x5a2a1a, 1.05), trim: mulc(COL.sandD, 0.82), scar: mulc(COL.sand, 0.86), floor: mulc(COL.concD, 0.5), ground: mulc(COL.concD, 0.45), rubble: mixc(COL.sandD, COL.brick, 0.3), joist: COL.rust },
+    skin: reichSkin, above: reichAbove, parts: reichParts, roofCell: () => {}, lodAt: [0, 12, 50],
+  });
+  /** "HIMMLER'S HOUSE": the Ministry of the Interior on the Koenigsplatz, the old General Staff building. */
+  L122.define('interior_ministry', Object.assign({
+    name: 'Ministry of the Interior', city: 'berlin', w: 16, d: 14, h: 24, ruin: 0.55, tall: (u, v, c, r) => r.ruin > 0.15 ? 15 : 19, fig: { note: 'the General Staff building of 1871 on Koenigsplatz and Moltkestrasse; its outline of about 96 x 84 m is an estimate from the city plan' },
+    war: { roof: 1.1, floor: 0.6, wall: 0.4, hole: 0.9 }, win: () => K_WINDOW, doors: [[7, 13, 2, 'arch'], [8, 13, 2, 'arch'], [0, 6, 3, 'door'], [15, 7, 1, 'door'], [7, 0, 0, 'door'], [4, 2, 2, 'door'], [11, 11, 0, 'door']],
+    style: { storeys: 6, base: 1, order: 0, line: 1, ped: 1, brick: 0.7, cor: 1.2, dormer: 1, top: 'seg' }, pal: { wall: mixc(COL.brickP, COL.sandD, 0.35), base: mulc(COL.sandD, 0.95), trim: mulc(COL.sandD, 1.1), inner: mulc(COL.render, 0.6), scar: mulc(COL.sand, 1.05), floor: mulc(COL.concD, 0.5), ground: mulc(COL.concD, 0.45), rubble: mixc(COL.brick, COL.dust, 0.5) }, parts: (r, M) => [publicRoof(r, M)],
+  }, PUB, ringPlan(16, 14, { cut: true, seed: 4 })));
+  L122.define('kroll', Object.assign({
+    name: 'The Kroll Opera', city: 'berlin', w: 16, d: 13, h: 29, ruin: 0.7, tall: (u, v, c, r) => c === 'T' ? 26 : c === 'F' ? 16 : 0, fig: { note: 'opposite the Reichstag across the Koenigsplatz, its front to the east; about 96 x 78 m, estimated from the city plan' },
+    plan: [R('12c 4a'), R('12c 4a'), R('12c 4a'), R('1. 5T 6S 4F'), R('1. 5T 6S 4F'), R('1. 5T 6S 4F'), R('1. 5T 6S 4F'), R('1. 5T 6S 4F'), R('1. 5T 6S 4F'), R('1. 5T 6S 4F'), R('12e 4b'), R('12e 4b'), R('12e 4b')],
+    rooms: { c: 'F4', e: 'F4', a: 'F4', b: 'F4', T: 'H4', S: 'H4', F: 'H4' }, roofless: (u, v, c, r) => r.ruin > 0.2 && 'TS'.indexOf(c) >= 0,
+    doors: [[15, 5, 1, 'arch'], [15, 6, 1, 'arch'], [15, 7, 1, 'arch'], [12, 5, 3, 'arch'], [12, 7, 3, 'arch'], [6, 4, 3, 'arch'], [6, 8, 3, 'arch'], [3, 0, 0, 'door'], [9, 0, 0, 'door'], [3, 12, 2, 'door'], [9, 12, 2, 'door'], [8, 3, 0, 'door'], [8, 9, 2, 'door'], [13, 3, 0, 'door'], [13, 9, 2, 'door'], [2, 3, 0, 'door'], [2, 9, 2, 'door'], [1, 6, 3, 'door']],
+    stairs: [[4, 1, 1], [9, 1, 1], [14, 1, 3], [4, 11, 1], [9, 11, 1], [14, 11, 3]], war: { roof: 1.2, floor: 0.7, wall: 0.35, hole: 0.8 }, win: (u, v, e, L, run, r) => K_WINDOW,
+    skin: krollSkin, style: { storeys: 4, up: { T: 0, S: 1, F: 1 }, blind: 'TS', base: 1, order: 0, ped: 1, line: 1, plain: 1, top: 'flat', cor: 1.2, attic: 0.8, brick: 0.3, w2: 1.35 }, pal: { wall: hex(0x6f6757), base: hex(0x625b4d), trim: hex(0x7c7361), inner: mulc(COL.render, 0.55), scar: mulc(COL.brick, 1.1), floor: mulc(COL.concD, 0.5), ground: mulc(COL.concD, 0.42), rubble: mixc(COL.brick, COL.dust, 0.55) }, parts: krollParts,
+  }, PUB, { skin: krollSkin }));
+  /** THE BRANDENBURG GATE, Pariser Platz to the east at rot 0. The five passages are open ground between walls (vehicles drive
+   *  through, the middle one the widest); for the battle the four side ones are walled up three metres high with loopholes
+   *  (`walled: false`: not). The gatehouses at its two ends are rooms. */
+  L122.define('brandenburg_gate', {
+    name: 'The Brandenburg Gate', city: 'berlin', w: 3, d: 11, h: 26, ruin: 0.5, overYard: true, tall: (u, v, c) => c === 'p' ? 18 : 0,
+    fig: { height: 26, building: 20.3, width: 62.5, depth: 11, columns: 13.5, columnBase: 1.73, passages: [3.8, 3.8, 5.65, 3.8, 3.8], built: '1788-1791', src: 'de.wikipedia.org Brandenburger Tor; structurae.net/brandenburger-tor' },
+    plan: rep(3, 'AAA').concat(rep(5, 'pp.'), rep(3, 'BBB')), rooms: { A: 'H3', B: 'H3', p: 'O' }, mat: 'ashlar', inner: 'stone', floor: 'stone', roofMat: 'metal', roofless: (u, v, c, r) => r.ruin > 0.2,
+    win: (u, v, e, L) => L ? K_SOLID : (e === 3 || (e === 1 && u === 2)) && (v === 1 || v === 9) ? K_WINDOW : K_SOLID, doors: [[2, 0, 1, 'door'], [2, 2, 1, 'arch'], [2, 8, 1, 'arch'], [2, 10, 1, 'door'], [1, 2, 2, 'door'], [1, 8, 0, 'door'], [0, 0, 0, 'door'], [0, 10, 2, 'door']],
+    after: (S, r, A) => { if (r.ruin > 0.2 && r.opts.walled !== false) for (const v of [3, 4, 6, 7]) A.wall(0, v, 3, 0, K_WINDOW, 'brick'); for (const v of [2, 3, 4, 5, 6, 7]) for (const u of [0, 1]) for (let L = 0; L < 4; L++) if (!(L === 0 && u === 1 && (v === 2 || v === 7))) A.wall(u, v, 2, L, K_SOLID, 'ashlar'); }, war: { roof: 0, floor: 0, wall: 0.15, hole: 0.5 }, apron: 2,
+    skin: (G, p, lod, M) => { const t = 0.4, o = { col: M.wall, ic: M.inner, t1: t, t0: -0.4, win: [{ s: 0, w: 1.7, y0: 0.7, y1: 2.8, top: 'flat' }], arch: [{ s: 0, w: 3.0, y0: 0, y1: 2.95, top: 'flat', foot: 0 }] }; wall(G, p, o, lod); if (p.kind === K_RUBBLE || lod) return; if (p.L === 0 && p.kind !== K_ARCH && p.kind !== K_DOOR) G.box(-3, 0, t, 3, 0.9, t + 0.16, M.trim, 1 | 16); scars(G, 5.4, 2.6, t + 0.014, 3, p.seed, M.scar, 0.2); },
+    above: (G, p, lod, M) => { const r = p.r; if (p.nc === 'p') return; G.push(0, FL, 0); if (r.ruin > 0.2 && p.c === 'B' && hsh(p.u, p.v, p.e, r.seed) < 0.55) broken(G, 6, 0, 0.4, 0.8, 1.8, M.wall, lod, r, p.seed); else doricBand(G, 6, -0.6, 0.4, M.wall, lod, 0.62); G.pop(); },
+    roofCell: () => {}, parts: bbgParts, lodAt: [0, 12, 48], pal: { wall: mulc(COL.sandD, 1.16), inner: mulc(COL.renderW, 0.5), trim: mulc(COL.sandD, 1.32), scar: mulc(COL.sand, 1.15), floor: COL.concD, ground: mulc(COL.concD, 0.62), rubble: mulc(COL.sandD, 1.05) },
+  });
+  /** THE MOLTKE BRIDGE over the Spree, north-south at rot 0: red sandstone, five arches, one corner blown off but the road
+   *  open (28 April 1945). Its deck carries everything, at `deckH` height units (left out: the higher bank).
+   *  `{ turn, drawOnly: true, deckH }`: drawn `turn` degrees anticlockwise of that, over a roadway the map has laid. */
+  L122.define('moltke_bridge', { name: 'Moltke Bridge', city: 'berlin', w: 5, d: 13, h: 9, ruin: 0.5, bridge: true, fig: { width: 26.7, note: 'red sandstone, 1888-91; 78 m long with its quay arches, the openings estimated' },
+    lay: (S, r) => { const T = S.terrain, hN = q => T.height(clamp(q[0], 0, GRID - 1), clamp(q[1], 0, GRID - 1)); r.deckH = r.opts.deckH !== undefined ? +r.opts.deckH : Math.max(hN(cellOf(r, 2, -1)), hN(cellOf(r, 2, 13))); layDeck(S, r, 0, 4, 0, 12, 'z'); r.baseY = 0; r.deck = 7; },
+    seat: (r, T) => { if (r.deckH === undefined) r.deckH = r.opts.deckH !== undefined ? +r.opts.deckH : r.baseH; r.baseY = T.waterY === undefined ? 0 : T.waterY; r.deck = Math.max(1.5, (r.deckH * HSCALE - r.baseY) / U); if (r.drawOnly) turnedDeck(r); }, parts: moltkeParts, lodAt: [0, 14, 60], deckSides: true });
+
+  // ------------------------------------------------------------------------------------------------ STALINGRAD, autumn 1942
+  const RUS = { wall: hex(0x7a6f5a), base: hex(0x655c4b), trim: hex(0x8a7f69), inner: mulc(COL.render, 0.6), scar: mulc(COL.brick, 1.15), floor: COL.woodD, ground: mulc(COL.dust, 0.5), rubble: mixc(COL.brick, COL.dust, 0.5), joist: COL.char };
+  /** PAVLOV'S HOUSE: four storeys, four staircases; 3 x 10 cells at rot 0, its north end to the square, the entrances east. */
+  L122.define('pavlov_house', Object.assign({
+    name: "Pavlov's House", city: 'stalingrad', w: 10, d: 3, rot0: 1, h: 15, ruin: 0.5, fig: { storeys: 4, src: 'en.wikipedia.org Pavlov\'s House (four storeys); 60 x 18 m, STALINGRAD\'s layout from the 1942 air photographs' },
+    plan: rep(3, R('3A 2B 2C 3D')), rooms: { A: 'F4', B: 'F4', C: 'F4', D: 'F4' }, doors: [[1, 0, 0, 'door'], [3, 0, 0, 'door'], [6, 0, 0, 'door'], [8, 0, 0, 'door'], [4, 2, 2, 'door'], [5, 2, 2, 'door'], [2, 1, 1, 'door'], [6, 1, 1, 'door']],
+    stairs: [[2, 0, 2], [4, 0, 2], [5, 0, 2], [7, 0, 2]], war: { roof: 1.3, floor: 0.8, wall: 0.7, hole: 1 }, win: (u, v, e, L) => (e === 1 || e === 3) && v === 0 ? K_SOLID : K_WINDOW,
+    style: { storeys: 4, base: 1, line: 1, plain: 1, cor: 0.8, w2: 1.2, brick: 0.6, scars: 9, fall: 1.1, roof: COL.rust, burn: 1.7, bare: 1 }, pal: Object.assign({}, RUS), parts: (r, M) => [['foot', (G, lod) => { if (r.ruin < 0.2 || lod > 1) return; for (const q of [[2, 19, 2.0, 1501], [34, 47, 2.2, 1502]]) bank(G, q[0], q[1], 19.6, q[2], 1.1, M.rubble, q[3]); bank(G, 22, 40, -1.4, 1.9, 0.9, M.rubble, 1503); bank(G, 59, 61, 9, 2.6, 1.9, M.rubble, 1504); if (!lod) for (let i = 0; i < 9; i++) { const x = 3 + i * 6.6; if (hsh(i, 5, 171, r.seed) > 0.55) continue; for (let k = 0; k < 9; k++) G.plain(() => G.obox([x + (k % 3 - 1) * 0.62 + ((k / 3) | 0 & 1) * 0.2, 0.16 + ((k / 3) | 0) * 0.27, 18.95], [0.32, 0.14, 0.2], (hsh(i, k, 172, 1) - 0.5) * 0.25, mulc(hex(0x6b6048), 0.75 + hsh(i, k, 173, 1) * 0.35))); } }], publicRoof2(r, M, [[[0, 0, 0], 60, 18, 'n', 12.9, 4.4]])],
+  }, PUB, { mat: 'brick', floor: 'wood' }));
+  /** THE GERHARDT MILL: red brick, five storeys and a loft, gutted, its walls standing to their full height. */
+  L122.define('gerhardt_mill', Object.assign({
+    name: 'The Gerhardt mill', city: 'stalingrad', w: 8, d: 4, h: 18, ruin: 0.65, fig: { built: 1903, storeys: 5, src: 'preserved as a ruin beside Pavlov\'s House; 48 x 24 m, STALINGRAD\'s layout from the 1942 air photographs' },
+    plan: rep(4, R('4A 4B')), rooms: { A: 'F4', B: 'F4' }, doors: [[1, 0, 0, 'arch'], [6, 0, 0, 'door'], [0, 2, 3, 'door'], [7, 1, 1, 'door'], [2, 3, 2, 'arch'], [5, 3, 2, 'door'], [3, 1, 1, 'arch'], [3, 2, 1, 'arch'], [3, 1, 1, 'arch', 1], [3, 2, 1, 'arch', 2]],
+    stairs: [[1, 1, 1], [6, 2, 3]], war: { roof: 1.4, floor: 1.0, wall: 0.45, hole: 1.1 }, win: () => K_WINDOW, style: millStyle, floor: 'wood',
+    pal: { wall: mulc(COL.brick, 1.05), court: COL.brick, trim: mulc(COL.brick, 1.25), inner: mulc(COL.brick, 0.95), scar: mulc(COL.brickP, 1.22), floor: COL.woodD, ground: mulc(COL.dust, 0.5), rubble: mixc(COL.brick, COL.dust, 0.35), joist: COL.char }, parts: () => [],
+  }, PUB, { floor: 'wood' }));
+  /** STALINGRAD I: the railway station, its long front to the square (south at rot 0), the tracks behind it. */
+  L122.define('stalingrad_station', Object.assign({
+    name: 'Stalingrad station', city: 'stalingrad', w: 20, d: 6, h: 25, ruin: 0.6, fig: { note: 'Stalingrad I on the station square; 120 x 36 m, STALINGRAD\'s layout from the 1942 air photographs' },
+    plan: [R('4A 3B 6H 3C 4D'), R('4A 3B 6H 3C 4D'), R('7k 6H 7l'), R('7k 6H 7l'), R('4E 3F 6H 3G 4I'), R('4E 3F 6H 3G 4I')], rooms: { H: 'H4' }, defRoom: 'F4', doors: [[9, 5, 2, 'arch'], [10, 5, 2, 'arch'], [9, 0, 0, 'arch'], [10, 0, 0, 'arch'], [2, 5, 2, 'door'], [17, 5, 2, 'door'], [2, 0, 0, 'door'], [17, 0, 0, 'door'], [6, 2, 1, 'arch'], [13, 2, 3, 'arch'], [6, 3, 1, 'arch'], [13, 3, 3, 'arch'], [0, 2, 3, 'door'], [19, 3, 1, 'door']],
+    stairs: [[5, 2, 3], [14, 3, 1]], war: { roof: 1.3, floor: 0.7, wall: 0.5, hole: 0.9 }, win: () => K_WINDOW, style: { storeys: 4, base: 1, order: 1, plain: 1, line: 1, top: 'round', cor: 0.9, brick: 0.2, scars: 6, fall: 0.8, roof: COL.rust, burn: 1.45, bare: 1 }, pal: Object.assign({}, RUS, { wall: hex(0x857a63), trim: hex(0x968b74) }), parts: stationParts,
+  }, PUB, { skin: stationSkin }));
+  /** The fountain of the dancing children on the station's square (the `Barmaley`): drawn only. */
+  L122.define('children_fountain', { name: 'The children\'s fountain', city: 'stalingrad', w: 2, d: 2, h: 3, ruin: 0.3, bridge: true, fig: { note: 'six children and a crocodile, 1939; a basin about 11 m across' },
+    lay: (S, r) => { const T = S.terrain, c = cellOf(r, 0, 0); r.baseH = T.height(c[0], c[1]); r.baseY = r.baseH * HSCALE; }, seat: (r, T) => { r.baseY = T.heightAt(r.mid[0], r.mid[1]); }, parts: r => [['ring', (G, lod) => fountain(G, lod, 6, 6, r)]], lodAt: [0, 10, 30] });
+  /** THE UNIVERMAG, the department store on the Square of the Fallen Fighters: two wings in an angle, their corner (north-west
+   *  at rot 0) and its entrances toward the streets, a yard inside the angle. */
+  L122.define('univermag', Object.assign({
+    name: 'The Univermag', city: 'stalingrad', w: 9, d: 9, h: 19, ruin: 0.55, fig: { storeys: 5, built: 1938, note: 'the central department store; two wings 18 m deep, 54 m long, STALINGRAD\'s layout from the 1942 air photographs' },
+    plan: rep(3, R('3A 3B 3C')).concat(rep(3, R('3D 6.')), rep(3, R('3E 6.'))), rooms: {}, defRoom: 'F4', doors: [[1, 0, 0, 'arch'], [7, 0, 0, 'door'], [0, 1, 3, 'arch'], [0, 7, 3, 'door'], [1, 8, 2, 'door'], [8, 1, 1, 'door'], [5, 2, 2, 'door'], [2, 5, 1, 'door'], [2, 1, 1, 'arch'], [5, 1, 1, 'arch'], [1, 2, 2, 'arch'], [1, 5, 2, 'arch'], [2, 1, 1, 'arch', 2], [1, 2, 2, 'arch', 2]],
+    stairs: [[0, 2, 0], [7, 1, 3], [1, 7, 0]], war: { roof: 1.2, floor: 0.6, wall: 0.4, hole: 0.8 }, win: () => K_WINDOW, style: { bare: 1, burn: 1.35, storeys: 5, base: 1, order: 1, one: 1, w: 3.9, plain: 1, cor: 1.2, attic: 1.2, brick: 0.25, scars: 5, fall: 0.6, rise: 0.4 }, pal: Object.assign({}, RUS, { wall: hex(0x80786a), trim: hex(0x91897a), floor: mulc(COL.concD, 0.5) }), parts: (r, M) => [publicRoof2(r, M, [[[18, 0, 0], 54, 18, undefined, 17.4, 0.5], [[18, 0, 0], 36, 18, 'n', 17.4, 0.5]])],
+  }, PUB));
+  /** A LANDING STAGE on the Volga: 12 x 54 m of planks on piles, long axis north-south at rot 0; men and light vehicles cross on
+   *  it. `deckH` height units (left out: 1.2 m over the water, or the bank it starts from). */
+  function landingParts(r) {
+    const W = 12, L = r.D.d * CELL, h = r.deck, w1 = mulc(COL.wood, 0.62), w2 = mulc(COL.wood, 0.45); return [['stage', (G, lod) => { G.plain(() => {
+      const n = lod > 1 ? 9 : lod ? 36 : 150; for (let i = 0; i < n; i++) { const a = L * i / n, b = L * (i + 1) / n - (lod ? 0 : 0.05), q = hsh(i, 1, 181, r.seed); if (r.ruin > 0.2 && !lod && q < r.ruin * 0.09) continue; const x0 = lod ? 0.2 : 0.2 - q * 0.25, x1 = lod ? W - 0.2 : W - 0.2 + hsh(i, 2, 181, r.seed) * 0.25; G.box(x0, h - 0.1, a, x1, h, b, mulc(w1, 0.72 + hsh(i, 3, 181, 1) * 0.6), lod ? 16 | 4 | 8 : 31); }
+      if (lod > 1) return; for (let z = 1; z < L; z += 6) for (const x of [0.7, 4.2, 7.8, 11.3]) { G.frustum(x, z, -6, 0, 0.17, 0.17, 6, COL.deep); G.frustum(x, z, 0, h + (x < 1 || x > 11 ? 1.0 : -0.1), 0.17, 0.15, 6, w2, 0, 1); } for (let z = 1; z < L; z += 6) { G.box(0.3, h - 0.42, z - 0.14, W - 0.3, h - 0.1, z + 0.14, w2, 63); if (!lod) for (const x of [0.7, 7.8]) G.bar1([x, 0.1, z], [x + 3.4, h - 0.3, z], 0.12, 0.14, w2); }
+      for (const x of [0.7, 11.3]) for (let z = 1; z < L - 6; z += 6) if (hsh(z, x | 0, 182, r.seed) > r.ruin * 0.5) G.bar1([x, h + 0.92, z], [x, h + 0.92, z + 6], 0.1, 0.1, w1); if (!lod) for (let i = 0; i < 5; i++) { const x = 2 + hsh(i, 1, 183, r.seed) * 8, z = 8 + i * 9.4, k = 0.45 + hsh(i, 2, 183, 1) * 0.25; G.obox([x, h + k * 0.7, z], [k, k * 0.7, k * 0.8], hsh(i, 3, 183, 1) * 3, mulc(COL.wood, 0.7 + hsh(i, 4, 183, 1) * 0.4)); }
+    }); }]];
+  }
+  L122.define('volga_landing', { name: 'Landing stage', city: 'stalingrad', w: 2, d: 9, h: 3, ruin: 0.4, bridge: true, fig: { note: 'a timber stage for the river ferries, 54 x 12 m: STALINGRAD\'s layout' },
+    lay: (S, r) => { const T = S.terrain, hN = q => T.height(clamp(q[0], 0, GRID - 1), clamp(q[1], 0, GRID - 1)); r.deckH = r.opts.deckH !== undefined ? +r.opts.deckH : Math.max((T.waterY === undefined ? 0 : T.waterY) / HSCALE + 0.4, Math.min(2.5, hN(cellOf(r, 0, -1)))); layDeck(S, r, 0, 1, 0, 8, 'z'); r.baseY = 0; r.deck = 2; },
+    seat: (r, T) => { r.baseY = T.waterY === undefined ? 0 : T.waterY; r.deck = Math.max(0.8, (r.deckH * HSCALE - r.baseY) / U); }, parts: landingParts, lodAt: [0, 10, 40], deckSides: true });
+  /** THE GRAIN ELEVATOR in the south of the city: the lift tower (the north end at rot 0) and its silos, concrete. */
+  L122.define('grain_elevator', Object.assign({
+    name: 'The grain elevator', city: 'stalingrad', w: 4, d: 16, h: 42, ruin: 0.45, tall: (u, v, c) => c === 'T' ? 41 : 31, fig: { note: 'the concrete elevator of 1940-41 held 17-22 September 1942; 96 x 24 m and about 40 m high, estimated from photographs\' proportions' },
+    plan: rep(4, R('4T')).concat(rep(12, R('4S'))), rooms: { T: 'F4', S: 'H4' }, mat: 'concrete', doors: [[1, 0, 0, 'arch'], [0, 2, 3, 'door'], [3, 2, 1, 'door'], [1, 3, 2, 'arch'], [2, 3, 2, 'arch'], [0, 9, 3, 'door'], [3, 9, 1, 'door'], [2, 15, 2, 'door']], stairs: [[2, 1, 1], [1, 2, 3]], war: { roof: 0, floor: 0.2, wall: 0.1, hole: 0.7 }, win: (u, v, e, L) => v < 4 ? K_WINDOW : L ? K_SOLID : (v & 1) ? K_WINDOW : K_SOLID,
+    style: { storeys: 4, base: 0, cor: 0.01 }, pal: { wall: mulc(COL.conc, 0.72), trim: mulc(COL.conc, 0.8), inner: mulc(COL.concD, 0.8), floor: COL.concD, ground: mulc(COL.concD, 0.6), rubble: mulc(COL.concD, 0.8) }, parts: elevatorParts, above: () => {},
+  }, { inner: 'concrete', floor: 'concrete', roofMat: 'concrete', skin: (G, p, lod, M) => { if (p.c === 'S' && p.L && !p.holes && p.kind !== K_RUBBLE) return; publicSkin(G, p, lod, M); }, roofCell: () => {}, lodAt: [0, 14, 52] }));
+})(window);

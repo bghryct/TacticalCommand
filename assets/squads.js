@@ -997,6 +997,154 @@
     sov_isu1522:  { name: 'ISU-152-2 (prototype)', nation: 'sov', w: 0.1, rp: 32, cat: 'armour', from: 99, vet: 2,
                    men: ['sovisu1522'], note: 'Prototype. Object 247: the ISU with the long 152 mm BL-10 at 880 metres a second, built to kill the Tiger II and the Jagdtiger from beyond their reach. The barrel wore out on trial and the war ended.' },
     // <<< round 108 roster
+    // >>> round 122 establishments (.claude/wip122/toe/gen/squads122.py writes these rows: edit the spec, not them)
+    // The squads the armies' own tables name and no template expressed. `toe: 1` keeps them out of the
+    // reinforcement panel and behind "more" in the setup's free list; `from: 99` keeps them out of the campaigns.
+    us_plhq: { name: 'Platoon HQ', nation: 'us', w: 0.4, rp: 6, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['usofficer', 'usrifle', 'usrifle', 'usrifle', 'usrifle'], note: 'The lieutenant, his platoon sergeant, the platoon guide and two messengers (T/O&E 7-17).' },
+    us_rifle42: { name: 'Rifle Squad (M1)', nation: 'us', w: 0.4, rp: 10, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usbar'], note: 'The table squad: eleven M1 rifles, the leaders’ among them, and one BAR. No sub-machine gun before the company got its pool of six in June 1944.' },
+    us_rifle44: { name: 'Rifle Squad (pool)', nation: 'us', w: 0.4, rp: 12, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['ussmg', 'usbar', 'usbar', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle'], note: 'After Change 1 of 30 June 1944: a sub-machine gun and a second BAR out of the company pool.' },
+    us_hmg: { name: 'Heavy MG Squad', nation: 'us', w: 0.4, rp: 9, cat: 'mg', from: 99, vet: 1, toe: 1,
+      men: ['us30cal', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle'], note: 'Seven men and the water-cooled Browning, from the battalion heavy weapons company (T/O&E 7-18).' },
+    us_armd_hq: { name: 'HQ & 1st Rifle Squad', nation: 'us', w: 0.4, rp: 12, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['usofficer', 'sniper', 'bazooka', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle'], note: 'The armored infantry platoon’s headquarters rides and fights with its first rifle squad (T/O&E 7-27). The driver stays with the half-track.' },
+    us_armd_rifle: { name: 'Armored Rifle Squad', nation: 'us', w: 0.4, rp: 11, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'bazooka'], note: 'Twelve men to a half-track, eleven of them dismount: M1 rifles and a bazooka, no BAR (T/O&E 7-27).' },
+    us_armd_lmg: { name: 'Armored LMG Squad', nation: 'us', w: 0.4, rp: 12, cat: 'mg', from: 99, vet: 1, toe: 1,
+      men: ['us30cal', 'us30cal', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle'], note: 'Two light Brownings and nine men from one half-track (T/O&E 7-27).' },
+    us_armd_mortar: { name: 'Armored Mortar Squad', nation: 'us', w: 0.4, rp: 8, cat: 'mortar', from: 99, vet: 1, toe: 1,
+      men: ['us60mm', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle'], note: 'The platoon’s own 60 mm mortar (T/O&E 7-27).' },
+    us_para_hq: { name: 'Parachute Company HQ', nation: 'us', w: 0.4, rp: 7, cat: 'command', from: 99, vet: 2, toe: 1,
+      men: ['usofficer', 'uspara', 'uspara', 'uspara', 'uspara', 'usmedic'], note: 'The company commander, his sergeants, a radio operator and an aid man (T/O&E 7-37).' },
+    us_para_plhq: { name: 'Parachute Platoon HQ', nation: 'us', w: 0.4, rp: 6, cat: 'command', from: 99, vet: 2, toe: 1,
+      men: ['usofficer', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara'], note: 'The platoon leader, platoon sergeant, guide, two messengers and a radio operator (T/O&E 7-37).' },
+    us_para44: { name: 'Parachute Rifle Squad (LMG)', nation: 'us', w: 0.4, rp: 14, cat: 'rifle', from: 99, vet: 2, toe: 1,
+      men: ['us30cal', 'ussmg', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara'], note: 'Twelve men built round a light Browning, which the parachute squad had by its table and the infantry squad did not (T/O&E 7-37).' },
+    us_para_mortar: { name: 'Parachute Mortar Squad', nation: 'us', w: 0.4, rp: 8, cat: 'mortar', from: 99, vet: 2, toe: 1,
+      men: ['us60mm', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara'], note: 'One 60 mm mortar to every parachute platoon (T/O&E 7-37).' },
+    us_ranger_hq: { name: 'Ranger Company HQ', nation: 'us', w: 0.4, rp: 6, cat: 'command', from: 99, vet: 2, toe: 1,
+      men: ['usofficer', 'usranger', 'usranger', 'usmedic'], note: 'The captain, his first sergeant, a runner and an aid man: a Ranger company had no more (T/O&E 7-87).' },
+    us_ranger44: { name: 'Ranger Assault Section', nation: 'us', w: 0.4, rp: 14, cat: 'rifle', from: 99, vet: 2, toe: 1,
+      men: ['usranger', 'usranger', 'usranger', 'usranger', 'usranger', 'usranger', 'usranger', 'usrifle', 'usrifle', 'usrifle', 'usbar'], note: 'Eleven men, two such sections to a Ranger platoon (T/O&E 7-87).' },
+    us_marine_hq: { name: 'Marine Company HQ', nation: 'us', w: 0.4, rp: 7, cat: 'command', from: 99, vet: 2, toe: 1,
+      men: ['usofficer', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmedic'], note: 'The captain, the gunnery sergeant, runners and a Navy corpsman.' },
+    us_marine_plhq: { name: 'Marine Platoon HQ', nation: 'us', w: 0.4, rp: 6, cat: 'command', from: 99, vet: 2, toe: 1,
+      men: ['usofficer', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmedic'], note: 'The platoon leader, his sergeants, runners and one of the platoon’s corpsmen.' },
+    us_marine42: { name: 'Marine Rifle Squad (1942)', nation: 'us', w: 0.4, rp: 8, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usbar'], note: 'Nine men and one BAR, the D-series squad of Guadalcanal.' },
+    us_marine_bar42: { name: 'Marine BAR Squad (1942)', nation: 'us', w: 0.4, rp: 9, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['ussmg', 'usbar', 'usbar', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine'], note: 'The fourth squad of the D-series platoon: eight men and two BARs.' },
+    us_marine43: { name: 'Marine Rifle Squad (1943)', nation: 'us', w: 0.4, rp: 12, cat: 'rifle', from: 99, vet: 2, toe: 1,
+      men: ['usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usbar', 'usbar'], note: 'Twelve men and two BARs, the E-series squad of Tarawa.' },
+    us_marine44: { name: 'Marine Rifle Squad (1944)', nation: 'us', w: 0.4, rp: 15, cat: 'rifle', from: 99, vet: 2, toe: 1,
+      men: ['usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usbar', 'usbar', 'usbar'], note: 'Thirteen men: a leader and three fire teams, a BAR in each (F-series).' },
+    us_marine_lmg: { name: 'Marine MG Squad', nation: 'us', w: 0.4, rp: 8, cat: 'mg', from: 99, vet: 2, toe: 1,
+      men: ['us30cal', 'usmarine', 'usmarine', 'usmarine', 'usmarine', 'usmarine'], note: 'Six men and a light Browning.' },
+    us_marine_mortar: { name: 'Marine 60mm Squad', nation: 'us', w: 0.4, rp: 8, cat: 'mortar', from: 99, vet: 2, toe: 1,
+      men: ['us60mm', 'usmarine', 'usmarine', 'usmarine', 'usmarine'], note: 'Five men and a 60 mm mortar.' },
+    us_boat_rifle: { name: 'Boat Section, rifles', nation: 'us', w: 0.4, rp: 13, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['usofficer', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usbar', 'usbar'], note: 'The fighting half of a thirty-man boat section: its officer, the rifle team and two BAR teams.' },
+    us_boat_breach: { name: 'Boat Section, breach', nation: 'us', w: 0.4, rp: 13, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['usengineer', 'usengineer', 'usengineer', 'usengineer', 'usengineer', 'usflame', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle'], note: 'The other half: the wire cutters, the demolition team and the flamethrower.' },
+    us_boat_mortar: { name: 'Boat Section, mortar', nation: 'us', w: 0.4, rp: 7, cat: 'mortar', from: 99, vet: 1, toe: 1,
+      men: ['us60mm', 'usrifle', 'usrifle', 'usrifle'], note: 'Four men and a 60 mm mortar out of the same boat.' },
+    us_pershing: { name: 'M26 Pershing', nation: 'us', w: 0.4, rp: 26, cat: 'armour', from: 99, vet: 1, toe: 1,
+      men: ['pershing'], note: 'Twenty reached the 3rd and 9th Armored Divisions in February 1945, in time for the Rhine: the 90 mm gun the tankers had asked for since Normandy.' },
+    br_hq40: { name: 'Company HQ (1940)', nation: 'uk', w: 0.4, rp: 5, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['ukofficer', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukramc'], note: 'The company commander, his sergeant-major, a signaller, runners and a stretcher-bearer, all with rifles.' },
+    br_hq: { name: 'Company HQ', nation: 'uk', w: 0.4, rp: 6, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['ukofficer', 'uksten', 'ukrifle', 'ukrifle', 'ukrifle', 'ukramc'], note: 'The major, the sergeant-major, a signaller, runners and a stretcher-bearer.' },
+    br_plhq: { name: 'Platoon HQ', nation: 'uk', w: 0.4, rp: 5, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['ukofficer', 'ukrifle', 'ukrifle', 'ukrifle'], note: 'The subaltern, the platoon sergeant, his batman and a runner. (Its 2-inch mortar is not in the game.)' },
+    br_section40: { name: 'Rifle Section (1940)', nation: 'uk', w: 0.4, rp: 9, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['ukbren', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle'], note: 'Ten men and the Bren, the section commander with a rifle like the rest: the BEF’s section.' },
+    br_paraplhq: { name: 'Parachute Platoon HQ', nation: 'uk', w: 0.4, rp: 6, cat: 'command', from: 99, vet: 2, toe: 1,
+      men: ['ukofficer', 'uksten', 'ukpara', 'ukpara'], note: 'The platoon commander, his sergeant, a signaller and a runner.' },
+    br_airland: { name: 'Airlanding Section', nation: 'uk', w: 0.4, rp: 9, cat: 'rifle', from: 99, vet: 2, toe: 1,
+      men: ['uksten', 'ukbren', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara'], note: 'Eight glider infantrymen, three such sections to a Horsa-load platoon.' },
+    br_cdo44: { name: 'Commando Assault Sub-section', nation: 'uk', w: 0.4, rp: 12, cat: 'rifle', from: 99, vet: 2, toe: 1,
+      men: ['uksten', 'uksten', 'ukcommando', 'ukcommando', 'ukcommando', 'ukcommando', 'ukcommando', 'ukcommando', 'ukcommando', 'ukcommando'], note: 'Ten men with sub-machine guns and grenades: the third sub-section of a Commando section, the other two having the Brens.' },
+    br_sapper: { name: 'RE Section', nation: 'uk', w: 0.4, rp: 11, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['uksten', 'uksapper', 'uksapper', 'uksapper', 'uksapper', 'uksapper', 'uksapper', 'uksapper'], note: 'Sappers from the division’s field company: Bangalores, pole charges and a mine detector.' },
+    ger_kptrupp: { name: 'Kompanietrupp', nation: 'ger', w: 0.4, rp: 6, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['gerofficer', 'germp40', 'gergren', 'gergren', 'gergren', 'gersani'], note: 'The company commander, his Kompanietruppführer, three runners and the medical NCO (KStN 131n).' },
+    ger_zugtrupp: { name: 'Zugtrupp', nation: 'ger', w: 0.4, rp: 5, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['gerofficer', 'gergren', 'gergren', 'gersani'], note: 'The platoon leader, two runners and a stretcher-bearer (KStN 131n). The 1st Zug had an officer.' },
+    ger_zugtrupp_fw: { name: 'Zugtrupp (Feldwebel)', nation: 'ger', w: 0.4, rp: 4, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['germp40', 'gergren', 'gergren', 'gersani'], note: 'The 2nd and 3rd Züge were led by senior NCOs by establishment, not for want of officers (KStN 131n).' },
+    ger_gruppe40: { name: 'Schützengruppe (10 men)', nation: 'ger', w: 0.4, rp: 9, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['germp40', 'mg34', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren'], note: 'The Gruppe of 1939 to 1943: ten men round an MG34.' },
+    ger_gruppe42: { name: 'Schützengruppe (MG42)', nation: 'ger', w: 0.4, rp: 10, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['germp40', 'mg42', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren'], note: 'The ten-man Gruppe once the MG42 had reached it, from late 1942.' },
+    ger_gruppe44: { name: 'Grenadier-Gruppe (9 men)', nation: 'ger', w: 0.4, rp: 9, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['germp40', 'germp40', 'mg42', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren'], note: 'The new-type Gruppe: two sub-machine guns, the MG42 and six rifles (KStN 131n).' },
+    ger_smg: { name: 's.M.G.-Trupp', nation: 'ger', w: 0.4, rp: 9, cat: 'mg', from: 99, vet: 1, toe: 1,
+      men: ['mg42', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren'], note: 'An MG42 on the Lafette with its leader, gunner and four men for the belts.' },
+    ger_smg34: { name: 's.M.G.-Trupp (MG34)', nation: 'ger', w: 0.4, rp: 8, cat: 'mg', from: 99, vet: 1, toe: 1,
+      men: ['mg34', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren'], note: 'An MG34 on the Lafette with its six-man crew, from the battalion’s machine gun company.' },
+    ger_vg_sturm: { name: 'Sturmgruppe (VGD)', nation: 'ger', w: 0.4, rp: 12, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['gerstg44', 'gerstg44', 'gerstg44', 'gerstg44', 'gerstg44', 'gerstg44', 'gerstg44', 'gerstg44'], note: 'Eight men, all with the Sturmgewehr: two such groups to an assault platoon of the 1944 Volksgrenadier company (KStN 131V).' },
+    ger_vg_mg: { name: 'MG-Gruppe (VGD)', nation: 'ger', w: 0.4, rp: 11, cat: 'rifle', from: 99, vet: 0, toe: 1,
+      men: ['gerstg44', 'mg42', 'mg42', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'gervolks'], note: 'The assault platoon’s third group: eight men and two MG42s (KStN 131V).' },
+    ger_vg_zug: { name: 'Zugtrupp (VGD)', nation: 'ger', w: 0.4, rp: 5, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['germp40', 'gerstg44', 'gerstg44', 'gervolks', 'gervolks', 'gervolks', 'gersani'], note: 'The platoon leader, two runners, a stretcher-bearer and the three rifle grenadiers (KStN 131V).' },
+    ger_pzgren: { name: 'Panzergrenadier-Gruppe (gp)', nation: 'ger', w: 0.4, rp: 11, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['germp40', 'mg42', 'mg42', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren'], note: 'Eight men dismount from the Sd.Kfz. 251 with two MG42s; the driver and the co-driver stay with it (KStN 1114 gp).' },
+    ger_pzgrenmot: { name: 'Panzergrenadier-Gruppe (mot)', nation: 'ger', w: 0.4, rp: 12, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['germp40', 'mg42', 'mg42', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren'], note: 'Eleven men and two MG42s, lorried (KStN 1114).' },
+    ger_ss_zug: { name: 'Zugtrupp (SS)', nation: 'ger', w: 0.4, rp: 6, cat: 'command', from: 99, vet: 2, toe: 1,
+      men: ['gerofficer', 'gerss', 'gerss', 'gerss', 'gersani'], note: 'The platoon leader, his runners and a medic.' },
+    ger_fj_zug: { name: 'Zugtrupp (Fallschirmjäger)', nation: 'ger', w: 0.4, rp: 6, cat: 'command', from: 99, vet: 2, toe: 1,
+      men: ['gerofficer', 'gerfj', 'gerfj', 'gerfj', 'gersani'], note: 'The platoon leader, his runners and a medic.' },
+    ger_fj40: { name: 'Fallschirmjäger-Gruppe (1940)', nation: 'ger', w: 0.4, rp: 11, cat: 'rifle', from: 99, vet: 2, toe: 1,
+      men: ['germp40', 'mg34', 'gerfj', 'gerfj', 'gerfj', 'gerfj', 'gerfj', 'gerfj', 'gerfj', 'gerfj'], note: 'Ten parachutists and an MG34: Holland, Corinth and Crete.' },
+    ger_pion42: { name: 'Pionier-Gruppe', nation: 'ger', w: 0.4, rp: 12, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['germp40', 'mg34', 'gerengineer', 'gerengineer', 'gerengineer', 'gerengineer', 'gerengineer', 'gerengineer', 'gerengineer', 'gerflame'], note: 'Ten assault engineers: satchel charges, a machine gun and a flamethrower.' },
+    ger_vsturm: { name: 'Volkssturm-Gruppe', nation: 'ger', w: 0.4, rp: 5, cat: 'rifle', from: 99, vet: 0, toe: 1,
+      men: ['germp40', 'mg34', 'panzerfaust', 'panzerfaust', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'gervolks'], note: 'Nine men of sixteen to sixty: rifles, Panzerfausts and one old machine gun (TM-E 30-451, figure 167).' },
+    sov_plhq: { name: 'Platoon HQ', nation: 'sov', w: 0.4, rp: 6, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['sovofficer', 'sovppsh', 'sovsniper', 'sovsniper'], note: 'The platoon leader, his deputy and the two snipers every rifle platoon had by its table (shtat 04/551).' },
+    sov_plhq41: { name: 'Platoon HQ (1941)', nation: 'sov', w: 0.4, rp: 5, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['sovofficer', 'sovppsh', 'sovrifle'], note: 'The platoon leader, his deputy and a runner (shtat 04/401).' },
+    sov_otd41: { name: 'Otdeleniye (11 men)', nation: 'sov', w: 0.4, rp: 9, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['sovppsh', 'sovppsh', 'sovdp28', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle'], note: 'The squad of 1941: eleven men, one DP and two sub-machine guns (shtat 04/401).' },
+    sov_otdh: { name: 'Heavy Otdeleniye', nation: 'sov', w: 0.4, rp: 9, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['sovppsh', 'sovdp28', 'sovdp28', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle'], note: 'Nine men and two DPs: half the squads of the platoon of December 1942 (shtat 04/551).' },
+    sov_storm: { name: 'Storm Group, assault', nation: 'sov', w: 0.4, rp: 12, cat: 'rifle', from: 99, vet: 2, toe: 1,
+      men: ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovsapper'], note: 'Six to eight men with sub-machine guns, grenades and knives, and two sappers with charges: first into the house.' },
+    sov_rota42: { name: 'Rota Command', nation: 'sov', w: 0.4, rp: 6, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['sovofficer', 'sovofficer', 'sovppsh', 'sovsanin', 'sovsanin'], note: 'The company commander, his politruk, the starshina and two orderlies.' },
+    fr_cmdt40: { name: 'Section de commandement', nation: 'fr', w: 0.4, rp: 6, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['frofficer', 'frrifle', 'frrifle', 'frrifle', 'frrifle', 'frbrancard'], note: 'The captain, his adjudant, runners and a stretcher-bearer.' },
+    fr_chef40: { name: 'Chef de section', nation: 'fr', w: 0.4, rp: 4, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['frofficer', 'frrifle', 'frrifle', 'frrifle'], note: 'The section commander, his deputy and two runners. A French section is a platoon.' },
+    fr_groupe40: { name: 'Groupe de combat (12)', nation: 'fr', w: 0.4, rp: 10, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['frfm2429', 'frrifle', 'frrifle', 'frrifle', 'frrifle', 'frrifle', 'frrifle', 'frrifle', 'frrifle', 'frrifle', 'frrifle', 'frrifle'], note: 'Twelve men round the FM 24/29: the fusiliers with the gun, the voltigeurs and a rifle grenadier.' },
+    fr_mort60: { name: 'Mortier de 60', nation: 'fr', w: 0.4, rp: 7, cat: 'mortar', from: 99, vet: 1, toe: 1,
+      men: ['frmortar60', 'frrifle', 'frrifle', 'frrifle', 'frrifle'], note: 'The company’s one 60 mm mortar and its crew.' },
+    fr_mort81: { name: 'Mortier de 81', nation: 'fr', w: 0.4, rp: 8, cat: 'mortar', from: 99, vet: 1, toe: 1,
+      men: ['frmortar81', 'frrifle', 'frrifle', 'frrifle', 'frrifle', 'frrifle'], note: 'A Brandt 81 mm of the battalion’s support company.' },
+    fr_groupe44: { name: 'Groupe (US table)', nation: 'fr', w: 0.4, rp: 11, cat: 'rifle', from: 99, vet: 2, toe: 1,
+      men: ['ussmg', 'usbar', 'frtirailleur', 'frtirailleur', 'frtirailleur', 'frtirailleur', 'frtirailleur', 'frtirailleur', 'frtirailleur', 'frtirailleur', 'frtirailleur', 'frtirailleur'], note: 'Re-equipped by the Americans in 1943 and organised by their table: twelve men, a Thompson and a BAR.' },
+    fr_bazooka2: { name: 'Équipe bazooka (2)', nation: 'fr', w: 0.4, rp: 7, cat: 'at', from: 99, vet: 1, toe: 1,
+      men: ['frbazooka', 'frrifle'], note: 'The American launcher and its loader.' },
+    it_plhq: { name: 'Comando di plotone', nation: 'it', w: 0.4, rp: 4, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['itofficer', 'itfante', 'itfante', 'itfante'], note: 'The platoon commander and his runners.' },
+    it_fuc40: { name: 'Gruppo fucilieri', nation: 'it', w: 0.4, rp: 7, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['itfante', 'itfante', 'itfante', 'itfante', 'itfante', 'itfante', 'itfante', 'itfante', 'itfante', 'itfante', 'itfante'], note: 'The rifle half of the Italian squadra: eleven rifles and nothing else.' },
+    it_mitr40: { name: 'Gruppo mitragliatori', nation: 'it', w: 0.4, rp: 9, cat: 'rifle', from: 99, vet: 1, toe: 1,
+      men: ['itbreda30', 'itbreda30', 'itfante', 'itfante', 'itfante', 'itfante', 'itfante', 'itfante', 'itfante'], note: 'The other half: nine men and both the squadra’s Breda 30s.' },
+    it_bers_fuc: { name: 'Gruppo bersaglieri', nation: 'it', w: 0.4, rp: 9, cat: 'rifle', from: 99, vet: 2, toe: 1,
+      men: ['itbersag', 'itbersag', 'itbersag', 'itbersag', 'itbersag', 'itbersag', 'itbersag', 'itbersag', 'itbersag', 'itbersag', 'itbersag'], note: 'The rifle half of a Bersaglieri squadra.' },
+    it_bers_mitr: { name: 'Gruppo mitragliatori (bers.)', nation: 'it', w: 0.4, rp: 11, cat: 'rifle', from: 99, vet: 2, toe: 1,
+      men: ['itbreda30', 'itbreda30', 'itbersag', 'itbersag', 'itbersag', 'itbersag', 'itbersag', 'itbersag', 'itbersag'], note: 'Nine Bersaglieri and two Breda 30s.' },
+    jp_plhq: { name: 'Shōtai Honbu', nation: 'jp', w: 0.4, rp: 4, cat: 'command', from: 99, vet: 1, toe: 1,
+      men: ['jpofficer', 'jprifle'], note: 'The platoon leader and his liaison sergeant (TM-E 30-480).' },
+    jp_gd: { name: 'Tekidantō Buntai', nation: 'jp', w: 0.4, rp: 12, cat: 'mortar', from: 99, vet: 1, toe: 1,
+      men: ['jpknee', 'jpknee', 'jpknee', 'jprifle', 'jprifle', 'jprifle', 'jprifle', 'jprifle', 'jprifle', 'jprifle', 'jprifle', 'jprifle', 'jprifle'], note: 'The platoon’s fourth section: thirteen men and three Type 89 grenade dischargers.' },
+    // <<< round 122 establishments
   };
   // `w` is the template's share WITHIN its doctrinal category. Without it the
   // buyer picks the dearest thing in the category every time and a rifle
@@ -1303,14 +1451,22 @@
       // default, is the campaign's huddle round the point.
       var sp = opts.spacing > 1 ? opts.spacing : 1;
       var units = [];
+      // (round 122) `opts.clear(x, z, type, tight)` says where this one may stand:
+      // a hull off every building's floor and clear of its walls, inside the
+      // side's zone. Asked strictly near by, then less so further out, and in
+      // the end not at all: a man is never left off the field.
+      var clear = opts.clear || null, tiers = clear ? 4 : 1;
       for (var i = 0; i < men.length; i++) {
         var placed = null;
-        for (var r = 0; r < 50 && !placed; r++) {
-          var steps = Math.max(1, r * 6);
-          for (var a = 0; a < steps && !placed; a++) {
-            var an = a / steps * 6.2832;
-            var x = Math.round(cx + Math.cos(an) * r * sp), z = Math.round(cz + Math.sin(an) * r * sp);
-            if (free(x, z)) placed = { x: x, z: z };
+        for (var q = 0; q < tiers && !placed; q++) {
+          var reach = clear && q < 3 ? Math.ceil((q + 1) * 18 / sp) : 50;
+          for (var r = 0; r < reach && !placed; r++) {
+            var steps = Math.max(1, r * 6);
+            for (var a = 0; a < steps && !placed; a++) {
+              var an = a / steps * 6.2832;
+              var x = Math.round(cx + Math.cos(an) * r * sp), z = Math.round(cz + Math.sin(an) * r * sp);
+              if (free(x, z) && (!clear || q === 3 || clear(x, z, men[i], q))) placed = { x: x, z: z };
+            }
           }
         }
         if (!placed) continue;

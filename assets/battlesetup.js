@@ -146,10 +146,16 @@
     }
     return best;
   }
+  /** (round 122) The squads written for the establishments (`toe: 1`, assets/squads.js) are the formations' own:
+   *  with `game.toe122` off this screen does not know them, and nothing it guesses is ever one of them. */
+  function toeOn() { var g = root118(); return !!(g && g.toe122 === true); }
+  /** The day and front the lists keep to ({ date, front }), or null for no limits. Set by the screen. */
+  var DAY = null;
+  function ofTheDay(id) { return !DAY || !toeOn() || !window.Toe122 || window.Toe122.existed(id, DAY.date, DAY.front); }
   /** An army's templates: by arm, the commonest first. */
   function templatesOf(nation) {
-    var all = TPL(), out = [];
-    for (var k in all) if (all[k].nation === nation) out.push(all[k]);
+    var all = TPL(), out = [], toe = toeOn();
+    for (var k in all) if (all[k].nation === nation && (toe || !all[k].toe)) out.push(all[k]);
     var hq = function (t) { return /_hq$/.test(t.id) ? 0 : 1; };   // the company HQ heads its arm
     out.sort(function (a, b) {
       return (CAT_ORDER[a.cat] - CAT_ORDER[b.cat]) || (hq(a) - hq(b)) || (b.w - a.w) || (a.rp - b.rp) || (a.id < b.id ? -1 : 1);
@@ -190,7 +196,7 @@
     var best = null, bestOwn = 0, all = TPL();
     for (var k in all) {
       var t = all[k];
-      if (t.nation !== nation || t.cat !== cat) continue;
+      if (t.nation !== nation || t.cat !== cat || t.toe || !ofTheDay(k)) continue;
       if (cat === 'command' && !/_hq$/.test(k)) continue;
       if (want === 'veh' && !isVeh(t.men[0])) continue;
       if (want === 'foot' && isVeh(t.men[0])) continue;
@@ -222,7 +228,7 @@
    *  on the field is one of the commonest template he keys, which takes its
    *  bearers out of the pool; what is left of the riflemen is rifle squads. */
   function approxOne(units, team, nation) {
-    var all = TPL(), list = templatesOf(nation), counts = {}, pool = {};
+    var all = TPL(), list = templatesOf(nation).filter(function (t) { return !t.toe; }), counts = {}, pool = {};
     for (var i = 0; i < units.length; i++) {
       var u = units[i];
       if (u.alive && u.team === team) pool[u.type] = (pool[u.type] || 0) + 1;
@@ -267,7 +273,7 @@
   function approx(units, team, nation) {
     var order = comrades(nation), home = {}, parts = {}, out = {}, i, a, id;
     for (i = order.length - 1; i >= 0; i--) {   // last write wins: the lead army last
-      templatesOf(order[i]).forEach(function (t) { t.men.forEach(function (m) { home[m] = t.nation; }); });
+      templatesOf(order[i]).forEach(function (t) { if (!t.toe) t.men.forEach(function (m) { home[m] = t.nation; }); });
     }
     for (i = 0; i < units.length; i++) {
       if (units[i].team !== team) continue;
@@ -310,6 +316,8 @@
     who[nation] = 1;
     for (var a in who) { var o = FS_NATION[BLOC[a] || 'allied']; if (o) own[o] = true; }
     for (var k in FS) { var n = FS[k].nation; if (n === 'both' || own[n]) out.push(k); }
+    // (round 122) …and what those armies had by then: no napalm before July 1944, no 120 mm mortars for an American
+    if (DAY && toeOn() && window.Toe122) out = out.filter(function (k) { return window.Toe122.fireOk(k, Object.keys(who), DAY.date, DAY.front); });
     return out;
   }
   /** What `_grantMapSupport` would give this army. */
@@ -456,8 +464,156 @@
   }
 
   // ---------------------------------------------------------------------------
+  // (round 122) THE MISSION AND THE DEPLOYMENT PHASE — other modules' parts of
+  // the way into a battle (.claude/wip122/DESIGN.md). Each is asked for only
+  // where it is loaded and switched on; without them this is round 121's setup.
+  // ---------------------------------------------------------------------------
+  /** Missions122 (assets/missions122.js), when `game.missions122` is on. */
+  function missionsOf(g) {
+    var M = window.Missions122;
+    return M && typeof M.setup === 'function' && g && g.missions122 === true ? M : null;
+  }
+  /** The mission of this battle, built before the forces are laid: its zones
+   *  are where they are laid. A module that throws leaves today's battle. */
+  function setMission(g, st) {
+    var M = missionsOf(g);
+    if (!M || !st || !st.mission) return null;
+    try { M.setup(g, st.mission); } catch (e) { console.warn('[BattleSetup] mission setup failed:', e); g.mission122 = null; }
+    return g.mission122 || null;
+  }
+  /** A side's deployment zone in cells, or null where no mission gives one. */
+  function zoneCells(g, T, G) {
+    var M = missionsOf(g), rs = null;
+    if (!M || !g.mission122 || !M.zoneRects) return null;
+    try { rs = M.zoneRects(T); } catch (e) { return null; }
+    if (!rs || !rs.length) return null;
+    return rs.map(function (r) {
+      var x0 = A.worldToCell(Math.min(r.x0, r.x1)), x1 = A.worldToCell(Math.max(r.x0, r.x1));
+      var z0 = A.worldToCell(Math.min(r.z0, r.z1)), z1 = A.worldToCell(Math.max(r.z0, r.z1));
+      return { x0: Math.max(2, x0), z0: Math.max(2, z0), x1: Math.min(G - 3, x1), z1: Math.min(G - 3, z1), prep: !!r.prep };
+    }).filter(function (r) { return r.x1 - r.x0 >= 4 && r.z1 - r.z0 >= 4; });
+  }
+  function inCells(rects, x, z) {
+    for (var i = 0; i < rects.length; i++) { var r = rects[i]; if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return true; }
+    return false;
+  }
+  /** Start lines across a zone: three over a broad one, one over a narrow one,
+   *  near its forward edge, so the rows behind them are still inside it. */
+  function zoneLines(rects, fwd) {
+    var out = [], px = -fwd.z, pz = fwd.x;
+    rects.forEach(function (r) {
+      var cx = (r.x0 + r.x1) / 2, cz = (r.z0 + r.z1) / 2, hw = (r.x1 - r.x0) / 2, hd = (r.z1 - r.z0) / 2;
+      var wide = Math.abs(px) * hw + Math.abs(pz) * hd, deep = Math.abs(fwd.x) * hw + Math.abs(fwd.z) * hd;
+      var up = Math.max(0, deep - 6), n = rects.length === 1 && wide >= 36 ? 3 : wide >= 60 ? 2 : 1;
+      for (var i = 0; i < n; i++) {
+        var lat = n === 1 ? 0 : (i / (n - 1) - 0.5) * 2 * wide * (n === 3 ? 0.62 : 0.5);
+        out.push({ cx: Math.round(cx + px * lat + fwd.x * up), cz: Math.round(cz + pz * lat + fwd.z * up), w: 1 });
+      }
+    });
+    return out;
+  }
+  /** Every squad on ground it can stand on: inside the zone if there is one,
+   *  dry, passable, and not on top of a squad already put down. The nearest
+   *  such place to where the plan wants it. */
+  // WHERE A HULL CAN STAND. A ruin's floor is passable, to men; a half-track set down on it stood in somebody's kitchen.
+  // `tight` 0: nothing built in the eight cells round it; 1: off every building's floor and clear ahead and behind, as in
+  // a street a cell or two wide; 2: off the floor.
+  function hullRoom(g, x, z, G, tight, fwd) {
+    var S = g.structures, B = S && S.bid, M = S && S.mask;
+    var floor = function (a, c) { return a < 0 || c < 0 || a >= G || c >= G || !!(g._house117 ? g._house117(a, c) : B && B[c * G + a]); };
+    if (floor(x, z)) return false;
+    if (tight >= 2) return true;
+    if (tight === 1) { var ex = fwd && Math.abs(fwd.x) > Math.abs(fwd.z) ? 1 : 0, ez = 1 - ex; return !floor(x + ex, z + ez) && !floor(x - ex, z - ez); }
+    for (var c = z - 1; c <= z + 1; c++) for (var a = x - 1; a <= x + 1; a++) if (floor(a, c) || (M && M[c * G + a])) return false;
+    return true;
+  }
+  /** Does it need that room: a vehicle, or a gun on its wheels? */
+  function isHull(t) { var d = DEF(t); return !!(d && (d.vehicle || d.towed)); }
+  /** `spawnSquad`'s `clear` for a side: men anywhere in the zone, hulls where they fit. */
+  function clearFor(g, rects, G, fwd) {
+    return function (x, z, type, tight) { return (!rects || inCells(rects, x, z)) && (!isHull(type) || hullRoom(g, x, z, G, tight, fwd)); };
+  }
+  function settle(g, spots, rects, G, fwd) {
+    var pf = g.pathfinder, T = g.terrain, W = A.waterType == null ? -1 : A.waterType, taken = [], hull = false, tight = 0;
+    var good = function (x, z, gap) {
+      if (hull && !hullRoom(g, x, z, G, tight, fwd)) return false;
+      if (x < 2 || z < 2 || x > G - 3 || z > G - 3) return false;
+      if (rects && !inCells(rects, x, z)) return false;
+      if (pf && pf.passable && !pf.passable(x, z)) return false;
+      if (W >= 0 && T && T.type && T.type[z * G + x] === W) return false;
+      for (var i = 0; i < taken.length; i++) { var dx = taken[i].x - x, dz = taken[i].z - z; if (dx * dx + dz * dz < gap * gap) return false; }
+      return true;
+    };
+    spots.forEach(function (s) {
+      var best = null;
+      hull = !!s.hull;
+      for (var pass = 0; pass < 3 && !best; pass++) {
+        tight = pass;
+        var gap = pass === 0 ? 6 : pass === 1 ? 4 : 0, far = pass === 2 ? G : 60;
+        for (var r = 0; r <= far && !best; r += 2) {
+          var n = r === 0 ? 1 : Math.max(8, Math.round(r * 1.6));
+          for (var k = 0; k < n; k++) {
+            var a = k / n * 6.283185, x = Math.round(s.x + Math.cos(a) * r), z = Math.round(s.z + Math.sin(a) * r);
+            if (good(x, z, gap)) { best = { x: x, z: z }; break; }
+          }
+        }
+      }
+      if (best) { s.x = best.x; s.z = best.z; }
+      taken.push({ x: s.x, z: s.z });
+    });
+    return spots;
+  }
+  /** Is anything of round 122 in play, so the squads need their platoons? */
+  function organised122(g) {
+    return !!(window.Toe122 && g && (g.toe122 === true || g.mission122 || typeof window.BattleSetup.onFinish === 'function'));
+  }
+
+  // ---------------------------------------------------------------------------
   // APPLYING A PLAN — on the Game
   // ---------------------------------------------------------------------------
+  /** (round 122) A side about to be replaced loses its squads first: men taken off
+   *  the field one at a time each left a squad whose leader had "gone down", and
+   *  the player was told so of soldiers who had only been swapped for others. */
+  function dissolve(g, T) {
+    for (var i = (g.squads || []).length - 1; i >= 0; i--) {
+      var sq = g.squads[i], m = sq.members || [];
+      if (!m.length || m[0].team !== T) continue;
+      m.forEach(function (u) { u.squad = null; if (u._squadRing) u._squadRing.visible = false; });
+      sq.members = []; sq.leader = null;
+      g.squads.splice(i, 1);
+    }
+  }
+  /** (round 122) A FORMATION ON THE FIELD (assets/toe122.js): its platoons on
+   *  the start lines or in the mission's zone, each squad with its platoon, its
+   *  company and a name an order can remember (`uid`), at the strength and
+   *  quality chosen. Returns how many squads stood up; 0 leaves the side alone. */
+  function layFormation(g, s, T, lines, fwd, rects, G, plan) {
+    var X = window.Toe122, when = plan.when || X.whenOf(g.mapDef), c = X.clean(s.toe, when, plan.all), all = TPL();
+    if (!c) return 0;
+    var groups = X.build(c, when, plan.all).filter(function (gr) { return gr.squads.some(function (q) { return q.on; }); });
+    if (!groups.length) return 0;
+    var spots = X.lay(groups, lines, fwd, G), clear = clearFor(g, rects, G, fwd);
+    spots.forEach(function (p) { p.hull = p.s.men.some(isHull); });
+    settle(g, spots, rects, G, fwd);
+    var co = X.companyName(X.FORMATIONS[c.id], c), n = 0;
+    dissolve(g, T);
+    for (var i = g.units.length - 1; i >= 0; i--) if (g.units[i].team === T) g.removeUnit(g.units[i]);
+    // in the order they are commanded, so the order of battle reads the same way
+    var at = function (p) { return groups.indexOf(p.g) * 1000 + p.g.squads.indexOf(p.s); };
+    spots.sort(function (a, b) { return at(a) - at(b); });
+    spots.forEach(function (p) {
+      var gi = groups.indexOf(p.g), q = p.s;
+      var sq = g.spawnSquad(q.t, T, p.x, p.z, {
+        spacing: q.veh ? 6 : 2, clear: clear, men: q.men, vet: q.vet, name: q.name, initial: q.full,
+        platoon: gi, platoonName: p.g.name, uid: 'T' + T + '-' + gi + '-' + (p.g.squads.indexOf(q) + 1),
+      });
+      if (!sq) return;
+      sq.formationName = co;
+      sq.arm122 = all[q.t] && all[q.t].cat === 'command' ? 'hq' : p.g.arm;
+      n++;
+    });
+    return n;
+  }
   /** Put a plan on the field: a side that is not the map's own loses what it
    *  has and gets its squads on the map's start lines; each side's fire
    *  support is set to the plan's. Returns {team: squads placed}. */
@@ -470,17 +626,33 @@
       if (!zones[T] || !zones[T].length) zones[T] = fieldZones(g.units, T, G);
       cen[T] = centroid(zones[T]);
     }
+    // (round 122) a mission's zones take the place of the map's start lines
+    var rects = { 1: zoneCells(g, 1, G), 2: zoneCells(g, 2, G) };
+    for (T = 1; T <= 2; T++) if (rects[T]) cen[T] = centroid(rects[T].map(function (r) { return { cx: (r.x0 + r.x1) / 2, cz: (r.z0 + r.z1) / 2 }; }));
+    for (T = 1; T <= 2; T++) if (rects[T]) zones[T] = zoneLines(rects[T], facing(cen[T], cen[T === 1 ? 2 : 1], T));
     for (T = 1; T <= 2; T++) {
       var s = plan && plan.sides && plan.sides[T];
+      if (s && s.mode === 'toe' && window.Toe122) {   // (round 122) a company, laid by its platoons
+        var laid = layFormation(g, s, T, zones[T], facing(cen[T], cen[T === 1 ? 2 : 1], T), rects[T], G, plan);
+        if (laid) { placed[T] = laid; touched = true; }
+        continue;
+      }
       if (!s || s.mode !== 'custom') continue;
       var list = expand(s.army ? cleanCounts(s.counts, s.army) : (s.counts || {}));   // the line holds however the plan was drawn
       if (!list.length) continue;           // a side is never emptied (the screen will not start one)
+      dissolve(g, T);
       for (var i = g.units.length - 1; i >= 0; i--) if (g.units[i].team === T) g.removeUnit(g.units[i]);
       var spots = layout(list, zones[T], facing(cen[T], cen[T === 1 ? 2 : 1], T), G), n = 0;
+      var fw = facing(cen[T], cen[T === 1 ? 2 : 1], T);
+      if (organised122(g)) spots.forEach(function (p) { p.hull = TPL()[p.id].men.some(isHull); });
+      if (rects[T]) settle(g, spots, rects[T], G, fw);
       for (var j = 0; j < spots.length; j++) {
         var p = spots[j];
         var sq = g.spawnSquad(p.id, T, p.x, p.z, {
-          spacing: 2, platoon: p.platoon, platoonName: p.platoon == null ? null : ordinal(p.platoon + 1) + ' Platoon',
+          spacing: 2,
+          clear: organised122(g) ? clearFor(g, rects[T], G, fw) : null,
+          // (round 122) a start line is not a platoon: `Toe122.organise` makes the platoons, and calls a patrol a patrol
+          platoon: organised122(g) ? null : p.platoon, platoonName: organised122(g) || p.platoon == null ? null : ordinal(p.platoon + 1) + ' Platoon',
         });
         if (sq) n++;
       }
@@ -549,9 +721,11 @@
     return out;
   }
 
+  var lastPlan = null;       // (round 122) what the last battle here was started with, for a restart
   function initialState(g, reason) {
     var name = g.mapDef ? g.mapDef.name : '(this field)';
     var mem = loadAll()[name] || null;
+    if (toeOn() && reason === 'restart' && lastPlan && lastPlan.map === name) mem = lastPlan;
     // A field changed in the editor is the player's own scenario: its sides
     // start as they stand rather than as remembered for the stock map.
     var edited = reason === 'play' && !!(g.editor && g.editor.undoStack && g.editor.undoStack.length);
@@ -559,6 +733,7 @@
     // (round 118) …and a memory of the map as it fielded something else is not this map's
     st.fp = forcesPrint(g.units);
     if (mem && g.setupMem118 !== false && reason !== 'restart' && mem.fp !== st.fp) mem = { support: mem.support };
+    firstMission(g, st, name, reason);   // (round 122) before the sides: what each is there to do suggests what it brings
     for (var T = 1; T <= 2; T++) {
       var army = sideArmy(g.units, T);
       var side = { team: T, mapArmy: army, army: army || (T === 2 ? 'ger' : 'us'), mode: 'map', counts: {}, preset: 'map', view: 'all' };
@@ -567,6 +742,7 @@
         side.mode = 'custom'; side.army = m.army; side.counts = cleanCounts(m.counts, m.army); side.preset = m.preset || null;
       }
       st.sides[T] = side;
+      if (toeOn() && window.Toe122) toeSide(g, st, side, m, mem, reason);
       var sup = {};
       if (mem && mem.support && mem.support[T]) sup = mem.support[T];
       else if (reason === 'restart') {
@@ -578,11 +754,127 @@
       }
       st.support[T] = cleanSupport(adaptSupport(sup, side.army, side.counts), side.army, side.counts);
     }
+    if (st.when) resuggest(g, st);
     return st;
   }
+  /** (round 122) The mission: what was chosen here last time, or the map's own. */
+  function firstMission(g, st, name, reason) {
+    var M = missionsOf(g);
+    if (!M) return;
+    var was = reason === 'restart' && lastPlan && lastPlan.map === name ? lastPlan : loadAll()[name], mi = was && was.mission;
+    try { st.mission = mi && mi.type ? { type: mi.type, attacker: mi.attacker | 0 } : (M.defaultFor ? M.defaultFor(g.mapDef) : null); } catch (e) { st.mission = null; }
+  }
 
+  // ---------------------------------------------------------------------------
+  // (round 122) THE FORMATION FIRST — `game.toe122`, assets/toe122.js
+  // ---------------------------------------------------------------------------
+  // A side's `mode` is 'toe' (a formation: `toe` is the choice, `auto` while its
+  // attachments are the ones its role suggests), 'map' (the map's own men) or
+  // 'custom' (the free list, squad by squad).
+  /** What the side is there to do: the mission's role, or the map's attacker. */
+  function roleIn(g, st, T) {
+    var M = missionsOf(g), mi = st && st.mission, t = M && mi && M.byId && M.byId[mi.type];
+    if (t) return mi.attacker ? (mi.attacker === T ? t.att : t.def) : t.sym || t.sym0 ? 'meet' : t.def;
+    var a = g.mapDef && g.mapDef.brief && g.mapDef.brief.attacker;
+    return !a ? 'meet' : a === T ? 'attack' : 'defend';
+  }
+  /** The army most of a side is, British armour counted as British. */
+  function armyOfSide(units, T) {
+    var X = window.Toe122, c = {}, best = null, bn = 0;
+    for (var i = 0; i < units.length; i++) {
+      var u = units[i], a = u.alive && u.team === T ? X.armyOf(u.type) : null;
+      if (a && (c[a] = (c[a] || 0) + 1) > bn) { bn = c[a]; best = a; }
+    }
+    return best;
+  }
+  /** What the map itself gave each side: men, and armour. Read off its own
+   *  deploy() (what stands on the field may be the last battle's companies), or
+   *  for a field without one off the men. */
+  function mapGave(g) {
+    var md = g.mapDef, o = { 1: { men: 0, veh: 0 }, 2: { men: 0, veh: 0 } }, n = 0, G = A.grid();
+    var add = function (t, T) { var d = DEF(t); if (!o[T] || !d) return; n++; if (d.vehicle && d.kind !== 'apc' && d.kind !== 'suicide') o[T].veh++; else o[T].men++; };
+    try {
+      if (md && typeof md.deploy === 'function') md.deploy({ gx: function (f) { return Math.round(G * f); }, deploy: function (cx, cz, T, list) { (list || []).forEach(function (t) { add(t, T); }); } });
+    } catch (e) { n = 0; o = { 1: { men: 0, veh: 0 }, 2: { men: 0, veh: 0 } }; }
+    if (!n) g.units.forEach(function (u) { if (u.alive) add(u.type, u.team); });
+    return o;
+  }
+  // How many times the defender's strength a computer's attack is brought up to: the missions' own figures
+  // (missions122.js, `echelon`), which leave a force of formations as it was chosen.
+  var ODDS122 = { assault: 2.5, hasty: 1.7, counter: 1.6, breakthrough: 2.7, crossing: 2.4, urban: 2.4, laststand: 2.1, relief: 2.1, breakout: 1.4, delay: 2.1, armour: 1.2 };
+  function gaveOf(g, st) { return st.gave || (st.gave = mapGave(g)); }
+  function weighSide(g, st, T) {
+    var s = st.sides[T], n = 0, all = TPL();
+    if (s.mode === 'toe') return window.Toe122.weigh(s.toe, st.when, st.all);
+    if (s.mode === 'custom') { for (var k in s.counts) if (all[k]) all[k].men.forEach(function (t) { n += (s.counts[k] | 0) * (isVeh(t) ? 4 : 1); }); return n; }
+    return gaveOf(g, st)[T].men + 4 * gaveOf(g, st)[T].veh;
+  }
+  // THE SIZE OF A BATTLE. A stock map fields a platoon or so a side, and the frame is budgeted for about that. The default
+  // is the real formation of that size (`Toe122.fit`), never a company thinned out; whole companies are the player's to
+  // ask for. FIELD is the missions' own ceiling for a computer's second wave, and where the screen says what more costs.
+  var FIELD122 = 230, WAVE122 = 90;
+  function headsSide(g, st, T) {
+    var s = st.sides[T], n = 0, all = TPL();
+    if (s.mode === 'toe') return window.Toe122.headsOf(s.toe, st.when, st.all);
+    if (s.mode === 'custom') { for (var k in s.counts) if (all[k]) n += (s.counts[k] | 0) * all[k].men.length; return n; }
+    return gaveOf(g, st)[T].men + gaveOf(g, st)[T].veh;
+  }
+  /** What a side is offered: as much of the formation as the map's own force is worth, with what its own history lent it
+   *  or what its task asks for; and to a computer's attack its second wave. */
+  function offer(g, st, T) {
+    var X = window.Toe122, s = st.sides[T], c = s.toe, foe = T === 1 ? 2 : 1, mi = missionsOf(g) ? st.mission : null, k, big = g._forceScale || 1, gave = gaveOf(g, st);
+    var want = (gave[T].men + 4 * gave[T].veh) * big;
+    var att = s.hist && s.base ? JSON.parse(JSON.stringify(s.base)) : X.suggest(c.id, roleIn(g, st, T), st.when, { own: gave[T].veh, foe: gave[foe].veh, type: mi ? mi.type : null });
+    if (s.sized) c.att = c.n ? X.shareAtt(att, c.n) : att; else X.fit(c, att, want, st.when);
+    k = mi && mi.attacker === T && T !== g.playerTeam ? ODDS122[mi.type] : 0;
+    if (k && !s.sized) X.wave(c, weighSide(g, st, foe) * k, st.when, Math.min(WAVE122 * big, FIELD122 * big - headsSide(g, st, 1) - headsSide(g, st, 2)));
+  }
+  /** Every side that nobody has changed, the attacker last: its wave is weighed against the other. */
+  function resuggest(g, st) {
+    var at = st.mission && st.mission.attacker;
+    (at === 1 ? [2, 1] : [1, 2]).forEach(function (T) { var s = st.sides[T]; if (s.mode === 'toe' && s.toe && (s.auto || s.hist)) offer(g, st, T); });
+  }
+  /** A formation for an army here: who was there, or what the map's men are most like. */
+  function freshToe(g, st, T, army, own) {
+    var X = window.Toe122, th = own ? X.thereOf(g.mapDef, T, st.when) : null, s = st.sides[T];
+    var c = th || X.choice(X.defaultFormation(army, st.when, own ? g.units : [], T, g.mapDef, missionsOf(g) && st.mission ? st.mission.type : null));
+    s.auto = !th || !Object.keys(c.att).length;
+    s.hist = !s.auto;                                  // what the map's own history lent it, until somebody changes it
+    s.base = s.hist ? JSON.parse(JSON.stringify(c.att)) : null;
+    s.sized = !!c.sized; delete c.sized;
+    return c;
+  }
+  function toeSide(g, st, s, m, mem, reason) {
+    var X = window.Toe122, T = s.team, new122 = !!(mem && mem.v === 122), c = null;
+    if (!st.when) { st.when = X.whenOf(g.mapDef); st.all = new122 && !!mem.all; DAY = st.all || !st.when.date ? null : st.when; }
+    if (s.mode === 'custom') return;                                   // a list chosen squad by squad, this round's or an old one
+    if (m && m.mode === 'toe') c = X.clean(m.toe, st.when, st.all);
+    if (c) {
+      s.mode = 'toe'; s.army = X.FORMATIONS[c.id].nat; s.toe = c; s.auto = m.auto !== false;
+      var was = m.hist ? X.thereOf(g.mapDef, T, st.when) : null;
+      s.hist = !!was && was.id === c.id && Object.keys(was.att).length > 0; s.base = s.hist ? was.att : null; if (s.hist) s.auto = false;
+      s.sized = m.sized !== false;                                   // the size it was left at
+      return;
+    }
+    // the player's own field stays as he placed it; so does one he kept, now or the last time
+    if (st.edited || (m && new122 && m.mode === 'map') || (!mem && reason === 'restart')) return;
+    var th = X.thereOf(g.mapDef, T, st.when), army = th ? X.FORMATIONS[th.id].nat : armyOfSide(g.units, T) || s.army;
+    s.mode = 'toe'; s.army = army; s.preset = null; s.toe = freshToe(g, st, T, army, true);
+  }
+  /** The formation as template counts: where the free list starts. */
+  function countsOfToe(s, st) {
+    var out = {}, all = TPL();
+    window.Toe122.build(s.toe, st.when, st.all).forEach(function (gr) {
+      gr.squads.forEach(function (q) { if (q.on) out[q.t] = (out[q.t] || 0) + (q.veh ? Math.max(1, Math.round(q.men.length / all[q.t].men.length)) : 1); });
+    });
+    return out;
+  }
+
+  var ROLE_SAYS = { attack: 'attacks', defend: 'defends', meet: 'meets the enemy', recon: 'reconnoitres', screen: 'screens', delay: 'delays', pursue: 'pursues', ambush: 'lies in ambush',
+    column: 'marches in column', relieve: 'relieves', garrison: 'holds out', encircle: 'holds the ring', breakout: 'breaks out', raid: 'raids', guard: 'guards' };
   function sideRole(g, T) {
-    var br = g.mapDef && g.mapDef.brief, a = br && br.attacker;
+    var br = g.mapDef && g.mapDef.brief, a = br && br.attacker, mi = UI && UI.state && UI.state.mission;
+    if (mi && mi.type !== 'open' && missionsOf(g)) { var ro = roleIn(g, UI.state, T); return (window.Missions122.ROLE_NAME || {})[ro] || ROLE_SAYS[ro] || ''; }   // (round 122) the mission chosen above, not the map's
     if (!a) return '';
     return a === T ? 'attacks' : 'defends';
   }
@@ -609,8 +901,105 @@
       + '</u><i data-d="1" title="one more (shift: five)">+</i></span>';
   }
 
+  // --- the formation, as its platoons and squads -------------------------------
+  function chips(name, list, T, title) {
+    return '<span class="bt-o"' + (title ? ' title="' + esc(title) + '"' : '') + '><u>' + name + '</u>' + list.map(function (o) {
+      return '<i data-' + o[0] + '="' + o[1] + '" data-t="' + T + '" class="' + (o[3] ? 'on' : '') + '"' + (o[4] ? ' title="' + esc(o[4]) + '"' : '') + '>' + esc(o[2]) + '</i>';
+    }).join('') + '</span>';
+  }
+  var KIND_NAME = { infantry: 'Infantry', airborne: 'Airborne', engineers: 'Engineers', armour: 'Armour', recon: 'Reconnaissance' };
+  function formationSelect(T) {
+    var X = window.Toe122, st = UI.state, s = st.sides[T], list = X.formationsFor(s.army, st.when, st.all), by = {}, order = [];
+    if (!list.some(function (f) { return f.id === s.toe.id; })) list.unshift(X.FORMATIONS[s.toe.id]);
+    list.forEach(function (f) { if (!by[f.kind]) { by[f.kind] = []; order.push(f.kind); } by[f.kind].push(f); });
+    return '<select class="bt-sel" data-form="' + T + '" title="The formation this side fights as">' + order.map(function (k) {
+      return '<optgroup label="' + (KIND_NAME[k] || k) + '">' + by[k].map(function (f) {
+        return '<option value="' + f.id + '"' + (f.id === s.toe.id ? ' selected' : '') + '>' + esc(f.name + ', ' + f.years) + '</option>';
+      }).join('') + '</optgroup>';
+    }).join('') + '</select>';
+  }
+  function squadChip(q, T, lent) {
+    var star = q.vet >= 2 ? '★ ' : q.vet === 0 ? '○ ' : '', n = q.men.length, cut = q.on && n < q.full;
+    return '<i class="bt-q' + (q.on ? '' : ' x') + (q.vet >= 2 ? ' v' : q.vet === 0 ? ' g' : '') + '"' + (lent ? '' : ' data-sq="' + q.key + '" data-t="' + T + '"')
+      + ' title="' + esc(q.name + ': ' + (q.on ? n + (cut ? ' of ' + q.full : '') + (q.veh ? (n === 1 ? ' vehicle' : ' vehicles') : n === 1 ? ' gun and its crew' : ' men') + (q.vet >= 2 ? ', veterans' : q.vet === 0 ? ', green' : '') : q.lost ? 'lost' : q.ride ? 'left behind' : 'not there: the company is under strength')
+        + (lent ? '' : '. Click: veterans, lost, as it was.')) + '">' + star + esc(q.name) + '<b>' + (q.on ? n : '–') + '</b></i>';
+  }
+  function renderFormation(T) {
+    var X = window.Toe122, st = UI.state, s = st.sides[T], c = s.toe, f = X.FORMATIONS[c.id], G = X.build(c, st.when, st.all), t = X.tally(G, DEF), h = '';
+    var own = G.filter(function (x) { return !x.att; }), ride = own.some(function (x) { return x.squads.some(function (q) { return q.ride; }); });
+    var tanks = X.tanksOf(f, st.when.date, st.when.front, st.all), arm = f.kind === 'armour' || f.kind === 'recon', k;
+    var late = st.when.date && !X.formationOk(f, st.when.date, st.when.front);
+    h += '<div class="bt-pick">' + formationSelect(T) + '</div>';
+    var line = X.lineOf(f), one = c.n === 1 && G[0] ? f.parts[line[0]].name + ', ' : '';
+    h += '<div class="bt-id"><b>' + esc(one + X.companyName(f, c)) + '</b><span title="' + (f.sure === 'secondary' ? 'The figures come from secondary accounts: the table itself was not seen.' : 'The figures were checked against this table.') + '">' + esc(f.table + (f.sure === 'secondary' ? ' · from secondary accounts' : '') + (f.tableFrom && st.when.date && st.when.date < f.tableFrom ? ' (the earlier table was not found)' : '')) + '</span></div>';
+    h += '<div class="bt-line" title="' + esc(f.line) + '">' + esc(f.line) + '</div>';
+    // strength on paper and on the field, with the reason for the difference
+    h += '<div class="bt-str">' + (arm ? '<b>' + t.ownV + ' of ' + t.fullV + ' vehicles</b>, ' + (c.n ? 'the company ' : '') + f.paper + ' men on paper' : '<b>' + t.own + ' men</b> of ' + (c.n ? 'the company’s ' : '') + f.paper + ' on paper')
+      + '<span title="' + esc('Not on the field: ' + f.rear + (f.lacks ? '. Not in the game: ' + f.lacks : '') + '.') + '">' + esc(f.rear ? ' · behind: ' + f.rear : '') + (f.lacks ? ' · not in the game: ' + esc(f.lacks) : '') + '</span></div>';
+    if (late) h += '<div class="bt-late">Not in the field on ' + esc(st.when.text) + '.</div>';
+    h += '<div class="bt-opts">' + (line.length > 1 ? chips('Size', [[1, 'Platoon']].concat(line.length > 2 ? [[2, 'Two platoons']] : [], [[0, 'Company']]).map(function (o) {
+      return ['n', o[0], o[1], c.n === o[0], o[0] ? 'With its share of the company’s own weapons' : 'All of it. More men on the field than the maps were made for: the frame may suffer'];
+    }).concat(c.n > 2 ? [['n', c.n, c.n + ' platoons', true]] : []), T) : '') + chips('Strength', [[1, 'Full'], [0.85, '85%'], [0.6, '60%'], [0.4, '40%']].map(function (o) {
+      return ['str', o[0], o[1], Math.abs(c.str - o[0]) < 0.02];
+    }).concat([1, 0.85, 0.6, 0.4].some(function (v) { return Math.abs(c.str - v) < 0.02; }) ? [] : [['str', c.str, Math.round(c.str * 100) + '%', true]]), T, 'Squads under strength keep their leader and their machine gun')
+      + chips('Men', [['x', 'As raised', c.q == null], [0, 'Green', c.q === 0], [1, 'Regular', c.q === 1], [2, 'Veteran', c.q === 2]].map(function (o) { return ['q', o[0], o[1], o[2]]; }), T)
+      + (tanks.length > 1 ? chips('Tanks', tanks.map(function (x, i) { return ['tank', i, x.name, i === Math.min(c.tank, tanks.length - 1)]; }), T) : '')
+      + (ride ? chips('Vehicles', [['ride', 1, 'With', c.ride], ['ride', 0, 'Left behind', !c.ride]], T, 'The half-tracks they came in') : '') + '</div>';
+    // three panes, so each fits a small window: the company, what is lent to it, the guns behind it
+    var pane = s.pane || 'co', nAtt = 0, nFs = 0;
+    for (k in c.att) nAtt += Math.ceil(c.att[k]);
+    for (k in st.support[T]) nFs += st.support[T][k] | 0;
+    h += '<div class="bt-panes">' + [['co', c.n === 1 ? 'Platoon' : 'Company', arm ? t.ownV : t.own, 'Its platoons and squads'], ['att', 'Attached', nAtt, 'What the battalion and the division lend it'], ['fs', 'Fire support', nFs, 'The batteries it can call on']].map(function (o) {
+      return '<i data-pane="' + o[0] + '" class="' + (pane === o[0] ? 'on' : '') + '" title="' + o[3] + '">' + o[1] + '<b>' + o[2] + '</b></i>';
+    }).join('') + '</div>';
+    if (pane === 'fs') return h + '<div class="bs-list bt-list" data-list="' + T + '">' + renderSupport(T) + '</div>';
+    h += '<div class="bs-list bt-list" data-list="' + T + '">';
+    if (pane === 'co') own.forEach(function (x) {
+      var on = 0, full = 0;
+      x.squads.forEach(function (q) { full += q.full; if (q.on) on += q.men.length; });
+      if (!x.squads.length) return;
+      h += '<div class="bt-pl' + (x.off ? ' off' : '') + '"><u data-pl="' + x.key + '" data-t="' + T + '" title="' + (x.off ? 'Bring it' : 'Leave it out') + '">' + (x.off ? '☐' : '☑') + '</u><b>' + esc(x.name) + '</b><em>' + (x.off ? 'left out' : on + '/' + full) + '</em>'
+        + '<div>' + x.squads.map(function (q) { return squadChip(q, T); }).join('') + '</div></div>';
+    });
+    if (pane === 'co') {
+      var lent = G.filter(function (x) { return x.att; });
+      h += '<div class="bt-pl lent"><u></u><b>Attached</b><em>' + (s.auto ? 'as suggested' : s.hist ? 'as on the day' : 'your choice') + '</em><div>' + (lent.length ? lent.map(function (x) {
+        var n = 0;
+        x.squads.forEach(function (q) { if (q.on) n += q.men.length; });
+        return '<i class="bt-q" data-pane="att" title="' + esc(x.name + ': ' + x.squads.map(function (q) { return q.name; }).join(', ')) + '">' + esc(x.name) + '<b>' + n + '</b></i>';
+      }).join('') : '<i class="bt-q" data-pane="att">nothing: choose</i>') + '</div></div>';
+      return h + '</div>';
+    }
+    // what the battalion and the division could lend, against what they had
+    h += '<div class="bs-cat"><span>Attached, of what there was to lend</span><span>' + (s.base ? '<u data-att="day" data-t="' + T + '" class="' + (s.hist ? 'on' : '') + '" title="What it had with it in this battle">as on the day</u> · ' : '') + '<u data-att="sug" data-t="' + T + '" class="' + (s.auto ? 'on' : '') + '" title="What this side’s task asks for">suggested</u> · <u data-att="none" data-t="' + T + '">none</u></span></div>';
+    var A2 = X.attachmentsFor(f.nat, st.when, st.all);
+    X.ACATS.forEach(function (cat) {
+      var rows = A2.filter(function (a) { return a.cat === cat[0]; });
+      if (!rows.length) return;
+      h += '<div class="bt-ac">' + cat[1] + '</div><div class="bt-ag">';
+      rows.forEach(function (a) {
+        // tanks are counted as tanks, and come by the half platoon: "Halbzug, 2 Panther"
+        var size = X.vehiclesOf(a), n = size ? Math.round((c.att[a.id] || 0) * size) : c.att[a.id] | 0, most = a.max * (size || 1);
+        h += '<div class="bs-row' + (n ? ' has' : '') + '" data-aid="' + a.id + '" title="' + esc((a.note ? a.note + ' ' : '') + 'The ' + a.lvl + ' could lend ' + (size > 1 ? most + ' vehicles.' : a.max + '.')) + '"><b>' + esc(a.name) + '<small>' + esc(size && n ? X.lentText(a, n / size, st.when) : a.lvl) + '</small></b>'
+          + '<span class="bs-ctl"><i data-d="-1" title="' + (size > 1 ? 'half a platoon fewer (shift: a whole one)' : 'one fewer') + '">−</i><u' + (n ? '' : ' class="z"') + '>' + n + '<s>/' + most + '</s></u><i data-d="1" title="' + (size > 1 ? 'half a platoon more (shift: a whole one)' : 'one more') + '">+</i></span></div>';
+      });
+      h += '</div>';
+    });
+    h += '</div>';
+    return h;
+  }
+  /** The tabs, and the way each says what the side has. */
+  function renderTabs(T) {
+    var st = UI.state, s = st.sides[T], h = '<div class="bs-pre bt-tabs">';
+    [['toe', 'Formation', 'A company as its army organised it'], ['map', st.edited ? 'As placed' : 'Map’s forces', st.edited ? 'The men you put on the field in the editor' : 'What this map deploys'],
+      ['custom', 'Free pick', 'Squad by squad, from the whole alliance']].forEach(function (o) {
+      h += '<i data-tab="' + o[0] + '" class="' + (s.mode === o[0] ? 'on' : '') + '" title="' + o[2] + '">' + o[1] + '</i>';
+    });
+    return h + '</div>';
+  }
+
   function renderSide(T) {
-    var g = UI.g, st = UI.state, s = st.sides[T], h = '';
+    var g = UI.g, st = UI.state, s = st.sides[T], h = '', toe = !!s.toe || !!st.when;
     var you = T === g.playerTeam, role = sideRole(g, T);
     var col = g.teamColorCss ? g.teamColorCss(T) : '#888';
     var opts = (s.mapArmy ? '' : '<option value=""' + (s.mode === 'map' ? ' selected' : '') + '>the map’s own</option>')
@@ -623,15 +1012,22 @@
     h += '<div class="bs-sh"><i class="bs-sw" style="background:' + col + '"></i><b>Side ' + T
       + (you ? ' · you' : ' · enemy') + (role ? ' · ' + role : '') + '</b>'
       + '<select data-army="' + T + '" title="The army this side is built on: the presets and the batteries are its own. Any army of its alliance can stand beside it, from the list below.">' + opts + '</select></div>';
-    h += '<div class="bs-pre"><i data-p="map" class="' + (s.mode === 'map' ? 'on' : '') + '" title="'
-      + (st.edited ? 'The men you put on the field in the editor' : 'What this map deploys') + '">'
-      + (st.edited ? 'As placed' : 'Map’s forces') + '</i>';
-    PRESETS.forEach(function (p) {
-      h += '<i data-p="' + p.id + '" class="' + (s.mode === 'custom' && s.preset === p.id ? 'on' : '') + '" title="' + esc(p.note) + '">' + p.name + '</i>';
-    });
-    h += '<i data-p="clear" class="' + (s.mode === 'custom' && s.preset === 'clear' ? 'on' : '') + '" title="Nothing — add squads one at a time">Clear</i></div>';
+    if (toe) h += renderTabs(T);
+    if (!toe || s.mode === 'custom') {
+      h += '<div class="bs-pre">' + (toe ? '' : '<i data-p="map" class="' + (s.mode === 'map' ? 'on' : '') + '" title="'
+        + (st.edited ? 'The men you put on the field in the editor' : 'What this map deploys') + '">'
+        + (st.edited ? 'As placed' : 'Map’s forces') + '</i>');
+      PRESETS.forEach(function (p) {
+        h += '<i data-p="' + p.id + '" class="' + (s.mode === 'custom' && s.preset === p.id ? 'on' : '') + '" title="' + esc(p.note) + '">' + p.name + '</i>';
+      });
+      h += '<i data-p="clear" class="' + (s.mode === 'custom' && s.preset === 'clear' ? 'on' : '') + '" title="Nothing — add squads one at a time">Clear</i></div>';
+    }
     var missions = 0;
     for (var k in st.support[T]) missions += st.support[T][k] | 0;
+    if (s.mode === 'toe') {
+      var tl = window.Toe122.tally(window.Toe122.build(s.toe, st.when, st.all), DEF);
+      return h + '<div class="bs-sum">' + sumLine(tl, missions, tl.squads) + '</div>' + renderFormation(T) + '</div>';
+    }
     if (s.mode === 'map') {
       var f = onField(g.units, T);
       h += '<div class="bs-sum">' + sumLine(f, missions, null) + '</div>';
@@ -641,7 +1037,8 @@
       var names = types.slice(0, 12).map(function (t) { var d = DEF(t); return esc(d ? d.name : t) + ' ×' + f.types[t]; });
       if (types.length > 12) names.push('…');
       h += '<div class="bs-own">' + (names.length ? names.join(' · ') : 'Nobody on the field for this side yet.')
-        + '<br>Pick a preset or add squads below to choose this side’s forces instead.</div>';
+        + (toe ? '<br>The men stand where the map puts them.</div>' : '<br>Pick a preset or add squads below to choose this side’s forces instead.</div>');
+      if (toe) return h + '<div class="bs-list bt-list"></div>' + renderSupport(T) + '</div>';
     } else {
       var c = counted(s.counts);
       h += '<div class="bs-sum">' + sumLine(c, missions, c.squads) + '</div>';
@@ -665,6 +1062,8 @@
       var ts = byCat[cat[0]];
       if (!ts) return;
       var key = T + ':' + cat[0], all = !!st.more[key];
+      ts = ts.filter(function (t) { return ofTheDay(t.id) || (s.mode === 'custom' && s.counts[t.id] > 0); });   // (round 122) what was in the field that day
+      if (!ts.length) return;
       var vis = ts.filter(function (t) { return all || t.w >= COMMON_W || (s.mode === 'custom' && s.counts[t.id] > 0); });
       var hidden = ts.length - vis.length, rare = ts.some(function (t) { return t.w < COMMON_W; });
       h += '<div class="bs-cat"><span>' + cat[1] + '</span>'
@@ -673,12 +1072,16 @@
       vis.forEach(function (t) {
         var n = s.mode === 'custom' ? (s.counts[t.id] | 0) : 0;
         h += '<div class="bs-row' + (tagged ? ' tg' : '') + (n ? ' has' : '') + '" data-id="' + t.id + '" title="' + esc(NAT_NAME[t.nation] + (t.note ? '. ' + t.note : ''))
-          + '">' + (tagged ? '<em>' + TAG[t.nation] + '</em>' : '') + '<b>' + esc(t.name)
+          + '">' + (tagged ? '<em>' + TAG[t.nation] + '</em>' : '') + '<b>' + esc(toeOn() && !t.toe && window.Toe122 ? window.Toe122.nameOf(t.id, DAY && DAY.date) : t.name)
           + '</b><span class="bs-men">' + menLabel(t) + '</span>' + ctl(n) + '</div>';
       });
     });
     h += '</div>';
-    // fire support
+    return h + renderSupport(T) + '</div>';
+  }
+  /** The batteries this side can call on. */
+  function renderSupport(T) {
+    var st = UI.state, s = st.sides[T], h = '';
     h += '<div class="bs-fs"><h4><span>Fire support</span><span><u data-fs="def" title="What a side gets on a map nobody requisitioned for">standard</u>'
       + ' · <u data-fs="none">none</u></span></h4><div class="bs-fsg">';
     // two to a row: a side's batteries are up to eight, and the squad list
@@ -688,8 +1091,7 @@
       h += '<div class="bs-row' + (n ? ' has' : '') + '" data-fs="' + k + '" title="' + esc((fsd.note || '') + ' (' + fsd.rounds + ' rounds a mission)')
         + '"><b>' + esc(fsd.ic || '') + ' ' + esc(fsd.name) + '</b>' + ctl(n) + '</div>';
     });
-    h += '</div></div></div>';
-    return h;
+    return h + '</div></div>';
   }
 
   function render() {
@@ -699,20 +1101,33 @@
     Array.prototype.forEach.call(el.querySelectorAll('.bs-list'), function (l) { keep[l.dataset.list] = l.scrollTop; });
     var order = g.playerTeam === 2 ? [2, 1] : [1, 2];
     var others = (g.units || []).some(function (u) { return u.alive && (u.team === 3 || u.team === 4); });
-    var h = '<div class="bs-card">';
+    var h = '<div class="bs-card' + (st.when ? ' bt' : '') + '">', w = st.when;
     h += '<div class="bs-head"><div><div class="bs-op">Battle setup</div><div class="bs-title">' + esc(st.map) + '</div>'
-      + '<div class="bs-sub">Choose what each side fights with and the fire support it can call. Any armies of one alliance can fight side by side.</div></div>'
-      + '<div class="bs-keys">Enter — start the battle<br>Esc — keep the field as it is</div></div>';
+      + (w ? '<div class="bs-sub">' + (w.date ? esc(w.text) + (w.front ? ', ' + esc(window.Toe122.FRONTS[w.front] || '') : '') : 'No date: every formation and weapon is open')
+          + (w.date ? ' · <label class="bt-all"><input type="checkbox" data-all="1"' + (st.all ? ' checked' : '') + '> no date limits</label>' : '') + '</div></div>'
+        : '<div class="bs-sub">Choose what each side fights with and the fire support it can call. Any armies of one alliance can fight side by side.</div></div>')
+      + '<div class="bs-keys">Enter — ' + (typeof window.BattleSetup.onFinish === 'function' ? 'deploy' : 'start the battle') + '<br>Esc — keep the field as it is</div></div>';
+    h += missionRow(g, st);
     h += '<div class="bs-body">' + order.map(renderSide).join('') + '</div>';
     if (others) h += '<div class="bs-note3">Sides 3 and 4 fight with the map’s own forces.</div>';
-    h += '<div class="bs-foot"><span class="bs-warn">' + esc(UI.warn || '') + '</span>'
+    var heads = st.when ? headsSide(g, st, 1) + headsSide(g, st, 2) : 0, many = heads > FIELD122 * (g._forceScale || 1) * 1.02;
+    h += '<div class="bs-foot"><span class="bs-warn">' + esc(UI.warn || (many ? heads + ' men and vehicles in all: the frame may suffer.' : '')) + '</span>'
       + '<button data-keep="1" title="Esc">Keep the field as it is</button>'
-      + '<button data-go="1" class="go" title="Enter">Start the battle ▸</button></div>';
+      + '<button data-go="1" class="go" title="Enter">' + (w && typeof window.BattleSetup.onFinish === 'function' ? 'Deploy ▸' : 'Start the battle ▸') + '</button></div>';
     h += '</div>';
     el.innerHTML = h;
     Array.prototype.forEach.call(el.querySelectorAll('.bs-list'), function (l) {
       if (keep[l.dataset.list] != null) l.scrollTop = keep[l.dataset.list];
     });
+  }
+
+  /** (round 122) What kind of battle: Missions122 draws and answers its own
+   *  row; the choice is `st.mission`. */
+  function missionRow(g, st) {
+    var M = missionsOf(g), html = '';
+    if (!M || typeof M.renderRow !== 'function') return '';
+    try { html = M.renderRow(st, g) || ''; } catch (e) { console.warn('[BattleSetup] mission row failed:', e); }
+    return html ? '<div class="bs-mission">' + html + '</div>' : '';
   }
 
   function setPreset(T, id) {
@@ -737,10 +1152,16 @@
     var t = e.target;
     if (t.closest('[data-go]')) { start(); return; }
     if (t.closest('[data-keep]')) { keepField(); return; }
+    if (t.closest('.bs-mission')) {   // (round 122) the mission row's own controls
+      var M = missionsOf(UI.g);
+      try { if (M && M.onSetupClick && M.onSetupClick(t, UI.state, UI.g)) { UI.warn = ''; if (UI.state.when) resuggest(UI.g, UI.state); render(); } } catch (er) { console.warn('[BattleSetup] mission click failed:', er); }
+      return;
+    }
     var sideEl = t.closest('.bs-side');
     if (!sideEl) return;
     var T = +sideEl.dataset.team, st = UI.state, s = st.sides[T];
     UI.warn = '';
+    if (st.when && toeClick(t, T, st, s, e)) { render(); return; }
     var p = t.closest('[data-p]');
     if (p) { setPreset(T, p.dataset.p); render(); return; }
     var fv = t.closest('[data-v]');
@@ -780,13 +1201,93 @@
       render();
     }
   }
+  /** (round 122) A click in the formation's own controls. True when it was one. */
+  function toeClick(t, T, st, s, e) {
+    var X = window.Toe122, g = UI.g, o = t.closest('[data-tab]'), k;
+    if (o) {
+      var tab = o.dataset.tab;
+      if (tab === s.mode) return true;
+      if (tab === 'map') { s.mode = 'map'; if (s.mapArmy) s.army = s.mapArmy; }
+      else if (tab === 'toe') {
+        var fresh = !s.toe || X.FORMATIONS[s.toe.id].nat !== s.army;
+        if (fresh) { var own = armyOfSide(g.units, T) === s.army || !s.toe; s.toe = freshToe(g, st, T, s.army, own); }
+        s.mode = 'toe'; s.army = X.FORMATIONS[s.toe.id].nat;
+        if (fresh) offer(g, st, T);
+      } else {
+        if (s.mode === 'toe') { s.counts = cleanCounts(countsOfToe(s, st), s.army); s.preset = null; }
+        else if (!Object.keys(s.counts).length) s.counts = approx(g.units, T, s.army);
+        s.mode = 'custom';
+      }
+      st.support[T] = cleanSupport(adaptSupport(st.support[T], s.army, s.counts), s.army, s.mode === 'custom' ? s.counts : null);
+      return true;
+    }
+    if (s.mode !== 'toe') return false;
+    var c = s.toe;
+    if ((o = t.closest('[data-pane]'))) {
+      s.pane = o.dataset.pane;
+      var sc = document.querySelector('#bsetup [data-list="' + T + '"]');
+      if (sc) sc.scrollTop = 0;
+      return true;
+    }
+    if ((o = t.closest('[data-pl]'))) { if (c.off[o.dataset.pl]) delete c.off[o.dataset.pl]; else c.off[o.dataset.pl] = 1; return true; }
+    if ((o = t.closest('[data-sq]'))) {                 // as raised -> veterans -> lost -> as raised
+      k = o.dataset.sq;
+      if (c.lost[k]) { delete c.lost[k]; delete c.vet[k]; } else if (c.vet[k] === 2) { delete c.vet[k]; c.lost[k] = 1; } else c.vet[k] = 2;
+      return true;
+    }
+    if ((o = t.closest('[data-n]'))) {                  // how much of it is here; what goes with it follows, unless it was picked by hand
+      c.n = +o.dataset.n; s.sized = true; c.off = {}; c.lost = {}; c.vet = {};
+      if (s.auto || s.hist) offer(g, st, T);
+      return true;
+    }
+    if ((o = t.closest('[data-str]'))) { c.str = +o.dataset.str; return true; }
+    if ((o = t.closest('[data-q]'))) { c.q = o.dataset.q === 'x' ? null : +o.dataset.q; return true; }
+    if ((o = t.closest('[data-tank]'))) { c.tank = +o.dataset.tank; return true; }
+    if ((o = t.closest('[data-ride]'))) { c.ride = o.dataset.ride === '1'; return true; }
+    if ((o = t.closest('[data-att]'))) { s.auto = o.dataset.att === 'sug'; s.hist = o.dataset.att === 'day' && !!s.base; if (s.auto || s.hist) offer(g, st, T); else c.att = {}; return true; }
+    if ((o = t.closest('[data-aid]'))) {
+      var d = t.closest('[data-d]'), a = X.ATTACH[o.dataset.aid], n;
+      if (!d || !a) return true;
+      var size = X.vehiclesOf(a), up = +d.dataset.d;
+      if (size) {
+        var L = X.ladder(a), v = Math.round((c.att[a.id] || 0) * size), to = v;
+        if (e.shiftKey) to = v + up * size; else if (up > 0) to = L.filter(function (x) { return x > v; })[0]; else to = L.filter(function (x) { return x < v; }).pop();
+        n = to == null ? v / size : clampI(to, 0, a.max * size) / size;
+      } else n = clampI((c.att[a.id] | 0) + up * (e.shiftKey ? 5 : 1), 0, a.max);
+      if (n) c.att[a.id] = n; else delete c.att[a.id];
+      s.auto = false; s.hist = false;
+      return true;
+    }
+    return false;
+  }
   function onChange(e) {
     if (!UI || !UI.open) return;
     var sel = e.target;
+    if (sel && sel.dataset && UI.state.when) {            // (round 122) the formation, and the date limits
+      var S = UI.state, X = window.Toe122;
+      if (sel.dataset.form) {
+        var q = S.sides[+sel.dataset.form], str = q.toe.str, ql = q.toe.q;
+        q.toe = X.choice(sel.value, { str: str, q: ql }); q.auto = true; q.hist = false; q.base = null; q.sized = false; UI.warn = '';
+        offer(UI.g, S, +sel.dataset.form);
+        render(); return;
+      }
+      if (sel.dataset.all) {
+        S.all = !!sel.checked; DAY = S.all || !S.when.date ? null : S.when; UI.warn = '';
+        for (var z = 1; z <= 2; z++) if (S.sides[z].toe) S.sides[z].toe = X.clean(S.sides[z].toe, S.when, S.all);
+        render(); return;
+      }
+    }
     if (!sel || !sel.dataset || !sel.dataset.army) return;
     var T = +sel.dataset.army, st = UI.state, s = st.sides[T], army = sel.value;
     UI.warn = '';
     if (!NAT_NAME[army]) { setPreset(T, 'map'); render(); return; }
+    if (st.when && s.mode !== 'custom') {                  // (round 122) another army: its own company of the day
+      s.army = army; s.mode = 'toe'; s.toe = freshToe(UI.g, st, T, army, armyOfSide(UI.g.units, T) === army);
+      if (X122(s.toe).nat !== army) s.toe = freshToe(UI.g, st, T, army, false);
+      offer(UI.g, st, T);
+      st.support[T] = cleanSupport(adaptSupport(st.support[T], army), army);
+      render(); return;
+    }
     var was = s.preset, built = s.mode === 'custom' && was == null && sameSide(army, s.army);
     s.army = army; s.view = 'all';
     // (round 114) a force built by hand keeps its squads when the lead changes
@@ -802,6 +1303,7 @@
     s.mode = 'custom'; s.preset = keep; s.counts = preset(army, keep);
     render();
   }
+  function X122(c) { return window.Toe122.FORMATIONS[c.id] || {}; }
   function onKey(e) {
     if (!UI || !UI.open) return;
     if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); start(); return; }
@@ -814,7 +1316,8 @@
     var st = UI.state, g = UI.g;
     for (var T = 1; T <= 2; T++) {
       var s = st.sides[T];
-      if (s.mode === 'custom' && !counted(s.counts).squads) {
+      if ((s.mode === 'custom' && !counted(s.counts).squads)
+        || (s.mode === 'toe' && !window.Toe122.build(s.toe, st.when, st.all).some(function (x) { return x.squads.some(function (q) { return q.on; }); }))) {
         UI.warn = 'Side ' + T + ' has nothing to fight with — pick a preset or add squads.';
         render();
         return;
@@ -829,12 +1332,23 @@
       },
       support: st.support,
     };
+    if (st.mission) all[st.map].mission = st.mission;   // (round 122)
+    if (st.when) {                                       // (round 122) `v: 122`: 'map' here was a choice, not the lack of one
+      all[st.map].v = 122; all[st.map].all = !!st.all;
+      for (T = 1; T <= 2; T++) { all[st.map].sides[T].toe = st.sides[T].toe || null; all[st.map].sides[T].auto = st.sides[T].auto !== false; all[st.map].sides[T].hist = !!st.sides[T].hist; all[st.map].sides[T].sized = !!st.sides[T].sized; }
+      lastPlan = JSON.parse(JSON.stringify(all[st.map])); lastPlan.map = st.map;
+    }
     if (!st.edited) saveAll(all);
     close();
-    var placed = g.applyBattleSetup({ sides: st.sides, support: st.support });
+    setMission(g, st);                                   // (round 122) its zones first, then the forces in them
+    var placed = g.applyBattleSetup({ sides: st.sides, support: st.support, when: st.when, all: st.all });
     finish(true, placed);
   }
-  function keepField() { close(); finish(false, null); }
+  function keepField() {
+    var st = UI.state;
+    if (st && st.when) lastPlan = { map: st.map, v: 122, all: !!st.all, sides: { 1: { mode: 'map' }, 2: { mode: 'map' } }, support: st.support, mission: st.mission };
+    close(); setMission(UI.g, UI.state); finish(false, null);
+  }
   function close() {
     if (!UI) return;
     UI.open = false;
@@ -846,23 +1360,75 @@
    *  readies the flags and the defence and takes the restart snapshot; on a
    *  field already in play that is done here. */
   function finish(applied, placed) {
-    var g = UI.g, then = UI.then;
+    var g = UI.g, then = UI.then, st = UI.state, reason = UI.reason, ready = false;
     UI = null;
-    if (then) { then(); }
-    else {
-      if (applied) {
-        g._setupVictoryPoints();
-        g._prepareDefence();
-        if (g._activateRoutes) g._activateRoutes();
-        g.battleSnapshot = g.serialize();
-        g.battleOver = false; g.battleActive = false;
+    if (organised122(g)) for (var T = 1; T <= 2; T++) window.Toe122.groups(g, T);   // (round 122) every squad its platoon
+    /** Into play. `proceed({ paused: true })` does all of it and leaves the
+     *  game paused — for the deployment phase, which goes on from there; the
+     *  second call starts the clock, with the restart snapshot taken again
+     *  where the player has put his men. */
+    var proceed = function (opts) {
+      proceedNow(opts);
+      if (organised122(g) && g.battleSnapshot) g.battleSnapshot.org122 = orgOf(g);
+    };
+    var proceedNow = function (opts) {
+      if (ready) g.battleSnapshot = g.serialize();
+      else {
+        ready = true;
+        if (then) { then(); }
+        else if (applied || g.mission122) {
+          g._setupVictoryPoints();
+          g._prepareDefence();
+          if (g._activateRoutes) g._activateRoutes();
+          g.battleSnapshot = g.serialize();
+          g.battleOver = false; g.battleActive = false;
+        }
+        if (applied && placed && g.ui && g.ui.toast) {
+          var n = (placed[1] || 0) + (placed[2] || 0);
+          if (n) g.ui.toast('Battle setup: ' + n + ' squads deployed');
+        }
       }
       g.paused = false;
+      if (opts && opts.paused) g.paused = true;
+    };
+    // (round 122) `BattleSetup.onFinish(state, proceed)`: whoever sets it takes
+    // the battle from here (the deployment phase) and calls `proceed` when it
+    // is done. One that returns false, or throws, leaves the battle to start.
+    var hook = window.BattleSetup.onFinish;
+    if (typeof hook === 'function') {
+      var s = { game: g, reason: reason, applied: !!applied, placed: placed || null, map: st && st.map, mission: (st && st.mission) || null,
+        sides: st && st.sides, support: st && st.support };
+      try { if (hook(s, proceed) !== false) return; } catch (e) { console.warn('[BattleSetup] onFinish failed:', e); }
     }
-    if (applied && placed && g.ui && g.ui.toast) {
-      var n = (placed[1] || 0) + (placed[2] || 0);
-      if (n) g.ui.toast('Battle setup: ' + n + ' squads deployed');
-    }
+    proceed();
+  }
+
+  /** (round 122) THE ORDER OF BATTLE, FOR A RESTART. A snapshot keeps the men
+   *  and not their squads, so ↺ Battle used to come back cut into sections by
+   *  the squad layer: no platoons, no names, and an order drawn for "1st Squad"
+   *  had nobody to go to. The squads are written down by the men's places in the
+   *  snapshot's own list and put together again. */
+  function orgOf(g) {
+    var ix = new Map(), n = 0;
+    g.units.forEach(function (u) { if (u.alive) ix.set(u, n++); });
+    return { n: n, squads: g.squads.map(function (sq) {
+      var o = { m: sq.members.filter(function (u) { return ix.has(u); }).map(function (u) { return ix.get(u); }) };
+      ['name', 'tmpl', 'group', 'vet', 'uid', 'platoon', 'platoonName', 'formationName', 'arm122', 'initial'].forEach(function (k) { if (sq[k] !== undefined) o[k] = sq[k]; });
+      return o;
+    }).filter(function (o) { return o.m.length; }) };
+  }
+  function restoreOrg(g) {
+    var org = g.battleSnapshot && g.battleSnapshot.org122, men = g.units.filter(function (u) { return u.alive; });
+    if (!org || men.length !== org.n || !g.squads.length) return false;
+    var C = g.squads[0].constructor;
+    org.squads.forEach(function (o) {
+      var sq = new C(g, o.m.map(function (i) { return men[i]; }));
+      if (sq.ccInit) sq.ccInit();
+      for (var k in o) if (k !== 'm') sq[k] = o[k];
+      g.squads.push(sq);
+    });
+    g.squads = g.squads.filter(function (sq) { return sq.members.length; });
+    return true;
   }
 
   function whenBriefingClosed(fn) {
@@ -899,6 +1465,7 @@
     }
     if (UI && UI.open) close();
     syncArmies();
+    if (reason === 'restart') { try { restoreOrg(g); } catch (e) { console.warn('[BattleSetup] order of battle not restored:', e); } }   // (round 122)
     g.paused = true;
     var me = UI = { g: g, reason: reason || 'play', then: then || null, open: false, pending: true, warn: '' };
     whenBriefingClosed(function () {
@@ -972,6 +1539,52 @@
       '.bs-fsg .bs-row{grid-template-columns:minmax(0,1fr) 66px}',
       '.bs-fs h4{display:flex;justify-content:space-between;font:10px/1 ui-monospace,Menlo,monospace;letter-spacing:2px;',
       '  text-transform:uppercase;color:#c8a060;margin:6px 0 4px;font-weight:normal}',
+      '.bs-mission{flex:none}',
+      // (round 122) the formation: the select, the company, its platoons as rows of squad chips
+      '.bs-card.bt{max-width:1240px}',
+      '.bt-all{font-style:normal;cursor:pointer;white-space:nowrap}.bt-all input{vertical-align:-2px;margin:0 2px 0 0;accent-color:#c8a060}',
+      '.bt-pick{display:flex;margin:6px 0 5px}',
+      '#bsetup .bt-sel{flex:1;min-width:0;font:700 14px var(--u7-font,ui-serif,Georgia,serif);padding:6px 8px;background:var(--u7-raise,#121a22);color:var(--u7-text,#e8dcc4);border:1px solid var(--u7-khaki-dim,#c8a060);border-radius:3px}',
+      '.bt-id{display:flex;flex-wrap:wrap;align-items:baseline;gap:1px 10px}.bt-id b{color:var(--u7-khaki,#e2c088);font-size:13px}.bt-id span{font-size:10.5px;color:var(--u7-faint,#6f8598)}',
+      '.bt-line{font-size:11.5px;line-height:1.4;color:var(--u7-dim,#93a7b8);margin:2px 0 3px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}',
+      '.bt-str{font-size:11px;color:var(--u7-dim,#8a9dad);line-height:1.4;margin-bottom:4px}.bt-str b{color:var(--u7-text,#cfe0ee)}.bt-str span{color:var(--u7-faint,#6f8598)}',
+      '.bt-late{font-size:11px;color:var(--u7-warn,#e8944a);margin-bottom:4px}',
+      '.bt-opts{display:flex;flex-wrap:wrap;gap:4px 14px;margin:1px 0 5px}',
+      '.bt-o{display:inline-flex;flex-wrap:wrap;align-items:center;gap:3px}.bt-o u{text-decoration:none;font-size:10px;letter-spacing:.4px;color:var(--u7-faint,#6f8598);margin-right:3px}',
+      '.bt-o i,.bt-q{font-style:normal;font-size:10.5px;line-height:1;padding:4px 6px;border:1px solid var(--u7-line,#2f4050);border-radius:2px;color:var(--u7-dim,#9fb3c4);cursor:pointer;user-select:none}',
+      '.bt-o i:hover,.bt-q[data-sq]:hover{border-color:var(--u7-khaki-dim,#c8a060);color:var(--u7-text,#fff)}',
+      '.bt-o i.on{border-color:var(--u7-khaki,#c8a060);color:var(--u7-khaki,#e2c088);background:rgba(200,160,96,.13)}',
+      '.bt .bs-side>*{flex:none}.bt .bs-side>.bs-list{flex:1 1 auto}',
+      '.bt-list{min-height:120px}.bt-list .bs-fs{border-top:0;margin-top:0}',
+      '.bt-panes{display:flex;gap:2px;border-bottom:1px solid var(--u7-line,#2f4050);margin-top:2px}',
+      '.bt-panes i{font-style:normal;font-size:12px;font-weight:600;line-height:1;padding:7px 11px 6px;cursor:pointer;user-select:none;color:var(--u7-dim,#8a9dad);border:1px solid transparent;border-bottom:0;border-radius:3px 3px 0 0}',
+      '.bt-panes i b{margin-left:6px;font-size:11px;color:var(--u7-faint,#6f8598)}.bt-panes i:hover{color:var(--u7-text,#fff)}',
+      '.bt-panes i.on{color:var(--u7-text,#e8dcc4);background:var(--u7-raise,#141c25);border-color:var(--u7-line,#2f4050)}.bt-panes i.on b{color:var(--u7-khaki,#c8a060)}',
+      '#bsetup:has(.bt){color-scheme:dark}',
+      '.bt-pl{display:grid;grid-template-columns:17px minmax(84px,118px) minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 6px;align-items:start;padding:5px 0 4px;border-bottom:1px solid rgba(80,96,90,.28)}',
+      '.bt-pl>u{grid-row:1/3;text-decoration:none;cursor:pointer;font-size:14px;line-height:17px;color:var(--u7-khaki,#c8a060)}.bt-pl.lent>u{cursor:default}',
+      '.bt-pl>b{color:var(--u7-text,#e8dcc4);font-size:12px;line-height:1.25;padding-top:1px;overflow-wrap:anywhere}',
+      '.bt-pl>em{grid-column:2;font-style:normal;font-size:10px;line-height:1.3;color:var(--u7-faint,#6f8598)}',
+      '.bt-pl>div{grid-column:3;grid-row:1/3;display:flex;flex-wrap:wrap;gap:3px}',
+      '.bt-pl.off>b,.bt-pl.off>div{opacity:.4}',
+      '.bt-q{background:var(--u7-raise,#141c25);color:var(--u7-text,#cfe0ee);padding:4px 5px 4px 7px;white-space:nowrap}.bt-q b{font-weight:700;color:var(--u7-khaki,#c8a060);margin-left:5px}',
+      '.bt-q.v{border-color:var(--u7-khaki,#c8a060)}.bt-q.g{color:var(--u7-dim,#93a7b8)}.bt-q.x{text-decoration:line-through;opacity:.5;border-style:dashed}.bt-q.x b{color:inherit}',
+      '.bs-cat u.on{color:var(--u7-khaki,#c8a060)}',
+      '.bt-ac{font-size:10px;letter-spacing:.3px;color:var(--u7-faint,#6f8598);padding:6px 2px 1px}',
+      '.bt-ag{display:grid;grid-template-columns:1fr 1fr;column-gap:16px}',
+      '.bt-ag .bs-row{grid-template-columns:minmax(0,1fr) 82px}',
+      '.bt-ag .bs-row small{display:block;font-weight:400;font-size:9.5px;line-height:1.2;color:var(--u7-faint,#6f8598)}.bt-ag .bs-ctl u{min-width:26px}.bt-ag .bs-ctl u s{text-decoration:none;font-weight:400;color:var(--u7-faint,#6f8598)}',
+      // a low window: the words go before the squads do
+      '@media (max-height:800px){#bsetup .bt .bs-head{padding:7px 22px 6px}#bsetup .bt .bs-op{display:none}#bsetup .bt .bs-title{font-size:18px;margin:0}#bsetup .bt .bs-side{padding:7px 16px 6px}#bsetup .bt .bs-sh{margin-bottom:5px}',
+      '  .bt-line{-webkit-line-clamp:1}#bsetup .bt .bs-foot{padding:6px 22px}#bsetup .bt .bs-pre{margin:0 0 4px}#bsetup .bt .bs-sum{padding:2px 2px 4px}.bt-pick{margin:4px 0 3px}#bsetup .bt-sel{padding:4px 8px}}',
+      // a narrow one: the squads go under the platoon's name
+      '@media (max-width:1100px){.bt-pl{grid-template-columns:17px minmax(0,1fr) auto;row-gap:3px}.bt-pl>em{grid-column:3;grid-row:1;padding-top:2px}.bt-pl>div{grid-column:2/4;grid-row:2}}',
+      '@media (max-width:900px){.bt-ag{grid-template-columns:1fr}}',
+      // the mission row (assets/missions122.js) in this screen's own letters
+      'body.ui117.u7m #bsetup .m122 i{font:600 var(--u7-t-sm)/1 var(--u7-font);letter-spacing:.2px;padding:5px 8px;border-color:var(--u7-line);border-radius:2px;color:var(--u7-text)}',
+      'body.ui117.u7m #bsetup .m122 i.on{border-color:var(--u7-khaki);background:var(--u7-khaki);color:#14150f}',
+      'body.ui117.u7m #bsetup .m122-h{font:700 var(--u7-t-cap)/1 var(--u7-font);letter-spacing:1.6px;color:var(--u7-khaki)}body.ui117.u7m #bsetup .m122{border-color:var(--u7-line)}',
+      'body.ui117.u7m #bsetup .m122-s{color:var(--u7-dim);font-size:12px;margin-top:6px}body.ui117.u7m #bsetup .m122-s b{color:var(--u7-text)}body.ui117.u7m #bsetup .m122-s em{font:600 10px/1 var(--u7-font);color:var(--u7-khaki)}',
       '.bs-note3{font-size:11px;color:#6f8598;font-style:italic;padding:0 22px 10px}',
       '.bs-foot{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:10px 22px;border-top:1px solid #22303d;flex:none}',
       '.bs-warn{flex:1;color:#e8944a;font-size:12px}',
@@ -983,7 +1596,7 @@
       // a narrow window stacks the sides and lets the whole card scroll
       '@media (max-width:760px){.bs-card{max-height:none}.bs-body{grid-template-columns:1fr}.bs-fsg{grid-template-columns:1fr}',
       '  .bs-side+.bs-side{border-left:0;border-top:1px solid #22303d}.bs-list{max-height:50vh}',
-      '  .bs-head{flex-direction:column;align-items:flex-start}.bs-keys{text-align:left}}',
+      '  .bs-head{flex-direction:column;align-items:flex-start}.bs-keys{text-align:left}.bt-list{max-height:none}}',
     ].join('\n');
     document.head.appendChild(st);
   }
@@ -1005,9 +1618,13 @@
     install: install, use: use,
     armyOf: armyOf, sideArmy: sideArmy, templatesOf: templatesOf, baseOf: baseOf, preset: preset, approx: approx,
     counted: counted, onField: onField, supportFor: supportFor, defaultSupport: defaultSupport, adaptSupport: adaptSupport,
-    harvestZones: harvestZones, fieldZones: fieldZones, facing: facing, expand: expand, layout: layout,
+    hullRoom: hullRoom, mapGave: mapGave, headsSide: headsSide, FIELD122: FIELD122, harvestZones: harvestZones, fieldZones: fieldZones, facing: facing, expand: expand, layout: layout,
     comrades: comrades, sameSide: sameSide, rosterOf: rosterOf, perArmy: perArmy, cleanCounts: cleanCounts, syncArmies: syncArmies,
     PRESETS: PRESETS, NATIONS: NATIONS, ALLIANCES: ALLIANCES, STORE: STORE,
+    onFinish: null,          // (round 122) function (state, proceed): the deployment phase takes the battle from here
+    zoneCells: zoneCells, zoneLines: zoneLines, settle: settle, missionsOf: missionsOf,
+    initialState: initialState, roleIn: roleIn, orgOf: orgOf, restoreOrg: restoreOrg, countsOfToe: countsOfToe,
+    state: function () { return UI && UI.open ? UI.state : null; }, forget: function () { lastPlan = null; },
     isOpen: function () { return !!(UI && (UI.open || UI.pending)); },
   };
 })();
