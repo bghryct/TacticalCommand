@@ -1126,8 +1126,9 @@
     'Hell\'s Highway': { 1: { id: 'us_para_44', name: '501st Parachute Infantry' } },
     'Noville': { 1: { id: 'us_para_44', name: 'Company B, 506th PIR', att: { us_tanks: 1, us_tds: 1, us_hmg: 1, us_baz: 1, us_fo: 1 } }, 2: { id: 'ger_pzgren_gp', name: '2. Panzer-Division', att: { ger_panth: 1, ger_smgs: 1, ger_8cm: 1, ger_pion: 1, ger_snip: 1 } } },
     'Remagen — the Ludendorff Bridge': { 1: { id: 'us_armd_43', name: 'Company A, 27th AIB', att: { us_persh: 4, us_eng: 1, us_81: 1, us_fo: 1 } }, 2: { id: 'ger_vsturm_45', att: { ger_f20: 2, ger_pion: 1, ger_smgs: 1 } } },
-    'Cologne, March 1945': { 1: { id: 'us_armd_43', name: 'Task Force Doan, 3rd Armored', att: { us_tanks: 1, us_persh: 1, us_eng: 1, us_81: 1, us_snip: 1, us_fo: 1 } },
-      2: { id: 'ger_vg_44', name: '363. Volksgrenadier-Division', str: 0.6, att: { ger_vspl: 1, ger_panth: 0.5, ger_schreck: 2, ger_pak40: 1, ger_smgs: 1, ger_snip: 1 } } },
+    // (the map's own `hist122.forces` wins over this row; the two are kept the same by tools/test_round122_cologne.js)
+    'Cologne, March 1945': { 1: { id: 'us_armd_43', n: 0, ride: false, off: { 3: 1, 4: 1 }, name: '36th Armored Infantry with tanks of the 32nd Armored', att: { us_tanks: 1.4, us_persh: 1, us_eng: 1, us_81: 1, us_fo: 1 } },
+      2: { id: 'ger_vg_44', n: 0, str: 0.6, off: { 0: 1, 3: 1, 4: 1 }, lost: { '1:1': 1, '1:2': 1, '5:1': 1, '5:2': 1 }, name: 'Volksgrenadiers and 9. Panzer remnants', att: { ger_vspl: 1, ger_panth: 0.25, ger_schreck: 2, ger_pak40: 1 } } },
     // --- Italy and Africa
     'Monte Cassino': { 1: { id: 'uk_pol_44', name: '3rd Carpathian Rifle Division' }, 2: { id: 'ger_fj_44', name: '1. Fallschirmjäger-Division' } },
     'Ortona': { 1: { id: 'uk_can_44', name: 'Loyal Edmonton Regiment', att: { uk_sherman: 1, uk_6pdr: 1, uk_re: 1, uk_3in: 1, uk_snip: 1 } }, 2: { id: 'ger_fj_44', name: 'Fallschirmjäger-Regiment 3' } },

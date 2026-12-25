@@ -47,7 +47,7 @@
     var a = g.ask122;
     if (!a || !live(g)) return false;
     g.ask122 = null;
-    return g.callFireMission(g.playerTeam, a.key, a.x, a.z, { observed: a.observed });
+    return g.callFireMission(g.playerTeam, a.key, a.x, a.z, { observed: a.observed, safe: true });
   }
   function drop(g, why) {
     var a = g.ask122;

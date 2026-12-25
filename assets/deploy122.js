@@ -2240,7 +2240,8 @@
     if (V.tool && V.tool.down) { V.tool.down = false; stop(e); if (V.tool.stroke) toolDone(); return; }
     if (V.hand) { stop(e); var a = V.hand.a; a.target = D.flagNear(V.g, endOf(a).x, endOf(a).z); D.again(V.g, a); V.hand = null; D.onPlan(V.g); paint(); return; }
     if (V.drag) { stop(e); endDrag(V.drag.at && !V.drag.turn ? null : e, V.drag.right ? e.button === 2 : e.target === V.g.renderer.domElement); return; }
-    if (V.press) { var pr = V.press; V.press = null; if (pr.group) { selectSquads(pr.squads, pr.shift); return; } stop(e); if (Art.sel) { Art.sel = null; Art.dirty = true; } selectSquads([pr.sq], pr.shift); return; }
+    if (V.press) { var pr = V.press; V.press = null; if (pr.group) { if (Art.sel) { Art.sel = null; Art.dirty = true; } selectSquads(pr.squads, pr.shift); return; }   // the order chosen last is let go: the next key is for this group (CAMPAIGN's find)
+    stop(e); if (Art.sel) { Art.sel = null; Art.dirty = true; } selectSquads([pr.sq], pr.shift); return; }
     if (e.button === 0) setTimeout(paint, 0);              // the game's box has just chosen
   }
   function onWheel(e) {

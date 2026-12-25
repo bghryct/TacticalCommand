@@ -704,7 +704,7 @@
       var L = [], i, me = this, b = d.b; if (!d.task) return L;
       for (i = 0; i < g.squads.length; i++) {
         var q = g.squads[i], t = q._task, m = q.members; if (q === sq || !t || !m || !m.length || m[0].team !== d.team || (t.kind !== 'reserve' && !(t.kind === 'fire' && hyp(t.x - b.cx, t.z - b.cz) < 25)) || (q._dr122 && !q._dr122.over && q._dr122.phase) || (q._hlp122 && q._hlp122.d !== d && now - q._hlp122.t < 3 && now >= q._hlp122.t)) continue;
-        var men = m.filter(function (u) { return u.alive && !u.downed && !u.surrendered && !u.def.vehicle && !u.def.towed && !u.garrison && !u.embarkedIn && u.ccState !== 'routed' && u.ccState !== 'broken'; }); if (!men.length || !men[0]._underAI()) continue;
+        var men = m.filter(function (u) { return u.alive && !u.downed && !u.surrendered && !u.def.vehicle && !u.def.towed && !u.garrison && !u.embarkedIn && u.ccState !== 'routed' && u.ccState !== 'broken' && !(u._vol122 && now - u._vol122.t < 3) && !u._keep122; }); if (!men.length || !men[0]._underAI()) continue;
         var x = 0, z = 0; for (var j = 0; j < men.length; j++) { x += men[j].pos.x / men.length; z += men[j].pos.z / men.length; } var dd = me._rectD(b, x, z); if (dd < me.HELP) L.push({ q: q, men: men, d: dd });
       }
       L.sort(function (p, r) { return p.d - r.d || p.q.uid - r.q.uid; }); return L.slice(0, 2);
@@ -905,7 +905,7 @@
     CU: { FAR: 45, LAST: 9, PAD: 10, HOLE: 2, DOOR: 10, EARLY: 1, LOOK: 70, FOES: 8, SEE: 3, ROOM: 0.35, HID: 0.25, T: 15, PACE: 0.4, TMAX: 170, LAG: 10, MAX: 64, SUSF: 6, SUS: 0.5, AGAIN: 3, LEGS: 6, LEG: 10, REST: 0.45, RESTS: 12 },
     _apNew: function (g, d, out, team, now) {
       var b = d.b, C = this.CU, i, x0 = worldToCell(b.x0 + 0.1) - C.PAD, x1 = worldToCell(b.x1 - 0.1) + C.PAD, z0 = worldToCell(b.z0 + 0.1) - C.PAD, z1 = worldToCell(b.z1 - 0.1) + C.PAD;
-      var all = out; d.team = team; if (!d.fp && out.length && out[0].squad) this._helpers(g, d, out[0].squad, now).forEach(function (h) { all = all.concat(h.men); });
+      var all = out; d.team = team; if ((!d.fp || out.length < 8) && out.length && out[0].squad) this._helpers(g, d, d.sq || out[0].squad, now).forEach(function (h) { all = all.concat(h.men); });
       for (i = 0; i < all.length; i++) { var gx = worldToCell(all[i].pos.x), gz = worldToCell(all[i].pos.z); x0 = Math.min(x0, gx - 3); x1 = Math.max(x1, gx + 3); z0 = Math.min(z0, gz - 3); z1 = Math.max(z1, gz + 3); }
       // (one man far behind does not stretch the map out of all size: the ground within half of MAX of the house, and he is not in the plan)
       var hx = worldToCell(b.cx), hz = worldToCell(b.cz), H = C.MAX / 2; x0 = Math.max(1, x0, hx - H); z0 = Math.max(1, z0, hz - H); x1 = Math.min(GRID - 2, x1, hx + H - 1); z1 = Math.min(GRID - 2, z1, hz + H - 1);
@@ -993,6 +993,19 @@
         if (cut && stop > 0) { J = R[stop]; A.final = false; A.hole = null; To = this._apFlow(g, A, [J], b.id); }
         var n1 = 0; for (i = 0; i < R.length && R[i] !== J; i++) if (A.V[R[i]] > C.HID) n1++; A.dash = A.V[who] > C.HID && n1 <= 6;      // (thirty-odd metres of it)
       }
+      // THE START LINE while the tanks have the house: of this leg, the last place out of sight that is OFF u from it. In sight all the way: the nearest hidden
+      // place that far, if it is near; else where he is, if that is far enough; too near and nowhere to go, nobody waits
+      A.line = A.stay = false; A.tk = this._tkWait(g, d, d.team, now);
+      if (A.tk) {
+        var Kt = this.TK, far = function (q4) { return me._rectD(b, cellCenter(A.x0 + q4 % A.w), cellCenter(A.z0 + (q4 / A.w | 0))) >= Kt.OFF; }, R2 = [who], a2 = who, s2 = -1, L2 = -1; while (a2 !== J && To.p[a2] >= 0 && R2.length < 400) { a2 = To.p[a2]; R2.push(a2); }
+        for (i = 0; i < R2.length && far(R2[i]); i++) if (A.V[R2[i]] <= C.HID) s2 = i;
+        if (i < R2.length) {
+          if (s2 > 3) { L2 = R2[s2]; A.free = true; for (i = 0; i < s2; i++) if (A.V[R2[i]] > C.HID) A.free = false; }
+          else if (s2 >= 0) A.stay = true;
+          else { var M2 = this._apFlow(g, A, [who], b.id), b2 = Infinity; for (i = 0; i < A.V.length; i++) if (A.ok[i] && A.V[i] <= C.HID && M2.c[i] < b2 && M2.l[i] * TILE <= Kt.BACK && far(i)) { b2 = M2.c[i]; L2 = i; } if (L2 < 0) { if (far(who)) A.stay = true; else { A.tk = false; d.tk.over = now; d.tk.why = 'too near'; } } else A.dash = true; }
+          if (L2 >= 0) { J = L2; A.line = true; A.final = false; A.hole = null; To = this._apFlow(g, A, [J], b.id); }
+        }
+      }
       for (i = 0; i < A.V.length; i++) if (To.c[i] < Infinity && To.l[i] <= 5.2 && (!A.hole || this._hid(g, A.x0 + i % A.w, A.z0 + (i / A.w | 0)) === A.hole)) idx.push(i);
       idx.sort(function (p2, q2) { return (To.l[p2] + 12 * A.V[p2]) - (To.l[q2] + 12 * A.V[q2]) || p2 - q2; });
       var men = out.filter(function (u) { return !KIND_EMPLACED.has(u.def.kind) && u.suppState !== 'Pinned' && u._cc().rank < 3; }).map(function (u) { return { u: u, q: at(worldToCell(u.pos.x), worldToCell(u.pos.z)) }; }).filter(function (m) { return m.q >= 0 && To.c[m.q] < Infinity; }); men.sort(function (p3, q3) { return To.c[p3.q] - To.c[q3.q] || p3.u.id - q3.u.id; });
@@ -1066,8 +1079,8 @@
     /** Is he closing up (sent, with a way to go, and that is still what his section is doing)? Then he does not stop to fight (`Unit._entryWalk119`). */
     closing: function (u) {
       if (u._close122 == null || !u.path.length) return false; if (u._post122) return u._post122.at == null && u.game.time - u._close122 < 3; if (!u._ap122) return false;      // (to his window, `_toPost`)
-      var d = (u._clear119 && u._clear119.dr122) || (u.squad && u.squad._dr122);      // (told to do something else meanwhile, he is a free man)
-      return !!(d && !d.over && (d.phase === 'close' || (u._fol122 && u._fol122.id === d.b.id)) && d.b && d.b.id === u._ap122.id && (!d.task || (u.squad && u.squad._task === d.task)));
+      var d = this._drOf(u);      // (told to do something else meanwhile, he is a free man)
+      return !!(d && !d.over && (d.phase === 'close' || (u._fol122 && u._fol122.id === d.b.id)) && d.b && d.b.id === u._ap122.id && this._his(u, d));
     },
     /** From how far off the drill has the section: the way there is its business too, unless it has just found none. */
     _farOf: function (g, d) { return this.rush !== 'old' && g.window122 === true && !(g.time - d.noAp < 12) ? this.CU.FAR : this.DR.NEAR; },
@@ -1077,10 +1090,12 @@
       if (A.st === 'look') { if (this._apLook(g, A, say ? 5 : 1)) A.st = 'plan'; return false; }                    // (the player's drill has two looks a second)
       if (A.st === 'plan') {
         // who goes and who fires, for the whole of it; a man off the map of it (far behind) is not picked to go
-        var on = live.filter(function (u) { var x = worldToCell(u.pos.x), z = worldToCell(u.pos.z); return x >= A.x0 && z >= A.z0 && x < A.x0 + A.w && z < A.z0 + A.h; }); if (!(d.legs && d.told && live.filter(function (u) { return d.told.go.has(u); }).length >= 2)) { var hm = 0; if (D0.COVH < 0.5) this._helpers(g, d, live[0].squad, now).forEach(function (h) { hm += h.men.length; }); d.told = this._split(g, on.length >= 3 ? on : live, hm >= 8 ? D0.COVH : 0.5); d.told.t = now; } live.forEach(function (u) { if (!d.told.go.has(u)) d.told.cover.add(u); });
-        this._apPlan(g, d, A, out.filter(function (u) { return d.told.go.has(u); }), now); if (A.st === 'go') { A.st = 'wait'; A.t0 = now; d.thr = null; d.lane = null; } return A.st === 'none';
+        var on = live.filter(function (u) { var x = worldToCell(u.pos.x), z = worldToCell(u.pos.z); return x >= A.x0 && z >= A.z0 && x < A.x0 + A.w && z < A.z0 + A.h; }); if (!(d.told && (A.In || (d.legs && live.filter(function (u) { return d.told.go.has(u); }).length >= 2)))) { var hm = 0; if (D0.COVH < 0.5) this._helpers(g, d, live[0].squad, now).forEach(function (h) { hm += h.men.length; }); d.told = this._split(g, on.length >= 3 ? on : live, hm >= 8 ? D0.COVH : 0.5); d.told.t = now; } live.forEach(function (u) { if (!d.told.go.has(u)) d.told.cover.add(u); }); if (!say && d.told.t === now) this._fill(g, d, d.sq || live[0].squad, out, now);
+        this._apPlan(g, d, A, out.filter(function (u) { return d.told.go.has(u); }), now); if (A.st === 'go') { A.st = 'wait'; A.t0 = now - (A.back || 0); A.back = 0; d.thr = null; d.lane = null; } return A.st === 'none';
       }
       if (A.st === 'none') return true;
+      // THE TANKS FIRST: the leg that would go nearer than TK.OFF is not walked till they have done; then the way on is planned from here, and the time waited was fire
+      if (A.st === 'wait') { var tk = this._tkWait(g, d, team, now); if (tk ? !A.tk && this._rectD(d.b, A.J.x, A.J.z) < this.TK.OFF : A.tk) { A.st = 'plan'; A.back = tk || !d.tk.t ? 0 : Math.min(D0.FIRE_MAX, now - d.tk.t); return false; } if (A.stay && d.tk.t == null) d.tk.t = now; }
       if (this.FP.R && !say && d.task) { var up0 = !!(d.fp && d.fp.up); if (!this._fpStep(g, d, live[0].squad, out.filter(function (u) { return !d.told.go.has(u); }), now)) { if (A.st === 'wait' && !A.free) { if (!A.dash && (!d.fp || d.fp.st !== 'go')) return false; A.t0 = now; } } else if (!up0 && d.fp && d.fp.up) A.t0 = now; }
       if (d.wonT != null && now >= d.wonT && now - d.wonT < 0.45) return false; d.wonT = now;
       // more of him has shown himself than the way was chosen for: look again
@@ -1092,6 +1107,7 @@
         blind = this._lay(g, out, thr, now); var el = now - A.t0, max = this._most(el), need = !thr.length ? 0 : thr.every(function (t) { return t.sus; }) || d.legs ? 3 : D.FIRE_MIN, blown = 0;
         if (blind.length) this._shift(g, blind.filter(function (u) { return cov.indexOf(u) >= 0; }), thr, now);
         if (thr.length && el < 20) this._shift(g, this._bare(g, cov, thr), thr, now);
+        if (A.stay) { A.t0 = now; d.why = 'at the start line: the tanks have it, ' + d.tk.n + ' shells, ' + Math.round(now - d.tk.t) + ' s'; return false; }
         if (d.E > max && el >= 2) this._screen(g, d, live, thr, lane, now);
         d.why = 'waiting E ' + d.E.toFixed(2) + ' of ' + thr.length + ' blind ' + blind.length + (d.fp ? ' posts ' + (d.fp.there | 0) + '/' + (d.fp.n | 0) + (d.fp.up ? '' : ' not up') : '');
         // (out of breath, out of sight: they rest first)
@@ -1112,7 +1128,7 @@
         else if (u.suppState !== 'Pinned' && a.n < 4) this._apSend(u, now); else there += 0.5;
       }
       d.why = 'closing ' + there + ' of ' + n + ' to ' + A.J.last.toFixed(0) + ' u, E ' + d.E.toFixed(2) + ' of ' + thr.length;
-      if (n < 2 && live.length >= 4 && !say && (d.tries = (d.tries | 0) + 1) < D.TRIES) { d.told = null; d.legs = 0; d.ap = null; return false; }      // (another party)
+      if (n < 2 && live.length >= 4 && !say && (d.formed = (d.formed | 0) + 1) < D.TRIES) { d.told = null; d.legs = 0; d.ap = null; return false; }      // (another party)
       // (half of them there: the others have LAG s more; all but one of three or more is all)
       if (there >= n / 2 && n > 1) { if (A.half == null) A.half = now; } else A.half = null;
       if (n && there < n * 0.75 && !(there >= 2 && there >= n - 1) && !(A.half != null && now - A.half > C.LAG) && now - A.goT < A.T) return false;
@@ -1142,7 +1158,20 @@
      *   held   nobody known in it for HOLD_S s and every storey walked: each man to a window. If the enemy holds another
      *          house of the objective, that one is next. When the section is sent on, a pair stays (`leave`).
      * Beaten back (the party down to one, or nobody in after RUSH_MAX s) it goes back to the fire, TRIES times. */
-    DR: { NEAR: 24, FIRE_MIN: 7, FIRE_MAX: 25, QUIET: 5, BEATEN: 0.3, WARY: 5, GIVE_UP: 60, RUSH_MAX: 45, JOIN: 4, HOLD_S: 5, SWEEP_MAX: 25, COVH: 0.5, FOLLOW: 1, LOW: 1, TRIES: 3, KNOW_S: 40 },
+    DR: { NEAR: 24, FIRE_MIN: 7, FIRE_MAX: 25, QUIET: 5, BEATEN: 0.3, WARY: 5, GIVE_UP: 60, RUSH_MAX: 45, JOIN: 4, HOLD_S: 5, SWEEP_MAX: 25, COVH: 0.5, FOLLOW: 1, LOW: 0, TRIES: 3, KNOW_S: 40, HELD_S: 8, SHUT: 0.6, SHUT_S: 30, ON: 0.5, PARTY: 5, VOLS: 6, HOLEN: 1 },
+    /* THE TANKS FIRST (main's decision, 25 Dec; `Tanks122.laidOn`, `Tanks122.shells`). With a tank laid on the house, or on its way to a
+     * place from where it can be, the storm party comes no nearer than OFF u (30 m) till the house has had SHELLS shells or S s have gone. It waits out of
+     * sight (`_apPlan`: the start line; BACK u of way to one behind it at most), and the section fires on the windows meanwhile. Nothing of the sort about:
+     * no wait. The player's order goes at once: he said so. */
+    TK: { OFF: 7.5, SHELLS: 5, S: 60, BACK: 6 },
+    _tkWait: function (g, d, team, now) {
+      var T = window.Tanks122, K = this.TK, k = d.tk, L; if (!K.S || !d.task || !T || !T.laidOn || (k && k.over != null)) return false;
+      if (k && now - k.q < 0.9) return true; L = T.laidOn(g, team, d.b.cx, d.b.cz); L = L ? L.on + L.coming : 0;
+      if (!k) { if (!(L > 0)) return false; k = d.tk = { q: now, seen: now, t: null, over: null, n: 0 }; g._tkWait122 = (g._tkWait122 || 0) + 1; }
+      k.q = now; if (L > 0) k.seen = now; k.n = T.shells(g, team, d.b.cx, d.b.cz, d.t0);
+      k.why = k.n >= K.SHELLS ? 'shelled' : now - k.seen > 2 ? 'no tank' : k.t != null && now - k.t >= K.S ? 'time' : null; if (!k.why) return true;
+      k.over = now; g._tkOver122 = g._tkOver122 || {}; g._tkOver122[k.why] = (g._tkOver122[k.why] || 0) + 1; return false;
+    },
     /** The house a side should take at (x, z): the one within `r` it knows most of the enemy in, else the nearest. */
     houseFor: function (g, team, x, z, r, not) {
       var S = g.structures; if (!S || !S.any) return null;
@@ -1189,6 +1218,25 @@
       if (rest.length < 2) while (rest.length < 2 && cover.length > 1 && !KIND_EMPLACED.has(cover[cover.length - 1].def.kind)) rest.push(cover.pop());
       return { cover: new Set(cover), go: new Set(rest) };
     },
+    /** THE STORM PARTY IS THE PLATOON'S, not one section's. (Measured, 48 streets of Cologne: a first party of five or more takes the house 87 times in a hundred, one of three or four
+     *  52; and a section of eleven had two or three left in the end, with the next one, eleven strong, firing it in all the while.) When the section's own half is fewer than PARTY it is
+     *  filled up from the sections that fire it in (`_helpers`: six men or more, riflemen, the nearest first, half of them at most, not the leader; VOLS for one house). They are the
+     *  drill's, and nobody else's to task (`_vol122`, `keepers`), till it is over. The computer's sections only: whom the player sends, he has chosen. */
+    _fill: function (g, d, sq, out, now) {
+      var P = this.DR.PARTY, go = d.told.go, b = d.b, me = this, n = 0, k = 0; go.forEach(function (u) { if (u.alive && !u.downed) k++; }); if (!P || !d.task || k >= P || !sq) return 0;
+      this._helpers(g, d, sq, now).forEach(function (h) {
+        if (h.men.length < 6) return; var fit = h.men.filter(function (u) { return u !== h.q.leader && me._rifle(u) && u._cc().rank < 2 && u.suppState !== 'Pinned' && !u._stack && !u._keep122; });
+        fit.sort(function (p, q) { return me._rectD(b, p.pos.x, p.pos.z) - me._rectD(b, q.pos.x, q.pos.z) || p.id - q.id; });
+        for (var i = 0; i < fit.length && i < h.men.length >> 1 && k < P && (d.vn | 0) < me.DR.VOLS; i++) { var u = fit[i]; me._unpost(u); u._vol122 = { d: d, t: now }; (d.vol || (d.vol = [])).push(u); d.vn = (d.vn | 0) + 1; go.add(u); if (out.indexOf(u) < 0) out.push(u); n++; k++; }
+      });
+      if (n) g._vols122 = (g._vols122 || 0) + n; return n;
+    },
+    _rifle: function (u) { return !KIND_EMPLACED.has(u.def.kind) && !u.def.heavyMg && !u.def.autoRifle && u.def.kind !== 'sniper' && u.def.kind !== 'rocket' && u.def.kind !== 'medic' && !u.def.observer; },
+    /** Those of them still fit to go on with drill `d` (and still its men). */
+    _vols: function (d, now) { return (d && d.vol || []).filter(function (u) { if (!u.alive || u.downed || u.surrendered || u._keep122 || !u._vol122 || u._vol122.d !== d || u.ccState === 'routed' || u.ccState === 'broken') return false; u._vol122.t = now; return true; }); },
+    /** The drill a man is on: his section's, the player's, or the one he has gone over to; and is it still what he was told to do? */
+    _drOf: function (u) { return u._vol122 ? u._vol122.d : (u._clear119 && u._clear119.dr122) || (u.squad && u.squad._dr122); },
+    _his: function (u, d) { return !d.task || !!u._vol122 || !!(u.squad && u.squad._task === d.task); },
     /** The same of the men who have come up (within UP u of the wall): who has not is no part of a rush, he covers from where he is. */
     UP: 18,
     _party: function (g, b, live) {
@@ -1208,11 +1256,22 @@
       }
       return n;
     },
+    /** THROUGH THE HOLE, A GRENADE FIRST. The men who waited for a hole in the party wall were walked through it the moment it was cut, one after another, into a room the
+     *  side knew to be held. Now the nearest of them with a grenade in hand puts one through it, and they go in on its burst: the seconds they wait; 0 when nobody
+     *  is known in that house, or nobody has one. (A charge is its own grenade.) `h` is the hole of `_mouseHole119`: cell (x, z) of the next house, wall e, ours beyond it. */
+    holeNade: function (g, h) {
+      if (!this.DR.HOLEN || h.charge || !g._held117) return 0; var d = EDGE_D[h.e], hx = cellCenter(h.x) + d[0] * TILE * 0.5, hz = cellCenter(h.z) + d[1] * TILE * 0.5, who = null, bd = 3;
+      for (var i = 0; i < h.men.length; i++) { var u = h.men[i].u; if (!u.alive || u.downed || u._strSpot !== h.men[i].key || !(u.nades > 0) || !u.def.grenade || u.grenadeCd > 0 || u.suppState === 'Pinned') continue; var l = hyp(u.pos.x - hx, u.pos.z - hz); if (l < bd) { bd = l; who = u; } }
+      if (!who || !g._held117(who.team, h.x, h.z, true)) return 0;
+      var from = new THREE.Vector3(hx + d[0] * TILE * 0.18, who.pos.y + who.def.size * 1.1, hz + d[1] * TILE * 0.18);
+      if (!who._throwGrenade(hx - d[0] * TILE * 0.6, hz - d[1] * TILE * 0.6, 1.4, from)) return 0;
+      g._holeNades122 = (g._holeNades122 || 0) + 1; return clamp(g._burstIn117(who), 0.1, 4);
+    },
     /** One look at the drill `d` = { b, phase, ... } by its men. True while it has the section. */
     step: function (g, d, live, team, cmd, say) {
       var now = g.time, me = this, D = this.DR, b = d.b, inH = live.filter(function (u) { return me.inHouse(g, u, b.id); });
       var out = live.filter(function (u) { return inH.indexOf(u) < 0; }), foes = this._foesIn(g, team, b);
-      if (!d.phase) { d.phase = this.rush !== 'old' && g.window122 === true ? 'close' : 'fire'; d.t = now; d.tries = 0; d.smokeN = 0; d.ap = null; d.re = 0; d.legs = 0; if (this.rush !== 'old') this._halt(g, live); if (say) say('fire', live.length); }
+      if (d.t0 == null) d.t0 = now; if (!d.phase) { d.phase = this.rush !== 'old' && g.window122 === true ? 'close' : 'fire'; d.t = now; d.tries = 0; d.smokeN = 0; d.ap = null; d.re = 0; d.legs = 0; if (this.rush !== 'old') this._halt(g, live); if (say) say('fire', live.length); }
       if (d.phase === 'close') {
         if (inH.length < 2 && !this._closeUp(g, d, out, live, team, foes, now, say)) return true;
         // no way there by cover, and too far off to fire on the windows: nearer first, the old way, and look again from there
@@ -1234,13 +1293,13 @@
             d.t = now - Math.max(D.FIRE_MIN, D.GIVE_UP - 12); if (this._giveUp(g, d, team, now)) return true;
           }
           if (won) {
-            var s = NEW ? d.told && live.filter(function (u) { return d.told.go.has(u); }).length >= 2 ? d.told : this._party(g, b, live) : this._split(g, live);
+            var late = [], s = NEW ? d.told && live.filter(function (u) { return d.told.go.has(u); }).length >= 2 ? d.told : this._party(g, b, live) : this._split(g, live);
             // (nobody runs from further off than UP while there is a way to come up under cover)
             if (NEW && !say && d.ap && d.ap.st !== 'none' && !inH.length) { var fr = 0; s.go.forEach(function (u) { fr += me._rectD(b, u.pos.x, u.pos.z) / s.go.size; }); if (fr > this.UP && (d.far = (d.far | 0) + 1) < D.TRIES) { d.phase = null; d.told = null; return true; } }
-            if (NEW && d.ap && d.ap.hole) { var aw = this._atWall(g, d, Array.from(s.go)); if (aw.length >= 2) s.go.forEach(function (u) { if (aw.indexOf(u) < 0) { s.go.delete(u); s.cover.add(u); } }); }
+            if (NEW && d.ap && d.ap.hole) { var aw = this._atWall(g, d, Array.from(s.go)); if (aw.length >= 2) { if (D.FOLLOW && d.ap.Tp) s.go.forEach(function (u) { if (aw.indexOf(u) < 0) late.push(u); }); else s.go.forEach(function (u) { if (aw.indexOf(u) < 0) { s.go.delete(u); s.cover.add(u); } }); } }
             d.cover = s.cover; d.go = s.go;
             if (!NEW && cmd && now - (d.smokeT || -99) > 30) { d.smokeT = now; g._aiAssaultSmoke(cmd, live, b.cx, b.cz); }
-            var n = this._go(g, Array.from(d.go), b, now);
+            var n = this._go(g, Array.from(d.go).filter(function (u) { return late.indexOf(u) < 0; }), b, now); if (n && late.length) { this._follow(g, d, late, b, now); n += late.length; g._late122n = (g._late122n || 0) + late.length; }      // (who is not at the wall yet comes by the party's way, not round by the street)
             if (!n) { d.phase = null; d.over = true; return false; }          // no way into it: the old drill's business
             d.phase = 'rush'; d.t = now; d.sent = n; g._rush122 = (g._rush122 || 0) + 1;
             if (say) say('rush', n);
@@ -1250,13 +1309,14 @@
       if (d.phase === 'rush') {
         var go = Array.from(d.go).filter(function (u) { return u.alive && !u.downed && live.indexOf(u) >= 0; });
         for (var i = 0; i < go.length; i++) {
-          var u = go[i];
+          var u = go[i]; if (u._fol122) continue;
           // nobody lies down in the street he is crossing, short of being pinned in it
           if (!me._in(g, u, b) && u.path.length && u.suppState !== 'Pinned' && !(u._stack && u._stack.at >= 0)) { if (u.posture !== 'normal') u.posture = 'normal'; u._proneReflex = false; if (u.moveMode !== 'fast' && u.moveMode !== 'sneak') u.moveMode = 'fast'; }
           // …and a man whose walk has gone is sent again, with a claim or without one: sent from inside another house he
           // counted as indoors to everybody who asks again (`_entryTick119`), and stood there with his claim for the whole rush
           else if (!me._in(g, u, b) && !u.path.length && !u._stack && now - (u._rush122 || 0) > 3 && now - (d.again || -9) >= 1 && !me._atHole(g, u)) { d.again = now; if (!me._go(g, [u], b, now)) u._rush122 = now; }
         }
+        if (D.FOLLOW) this._folTick(g, d, go, b, now);
         var cov = out.filter(function (u) { return d.cover.has(u); });
         if (this.rush !== 'old' && g.window122 === true && cov.length) { if (!(now - d.wonT < 0.45)) { d.wonT = now; if (d.fp && d.fp.st === 'go') this._fpStep(g, d, live[0].squad, [], now); var th = this._threats(g, team, d, this._lane(g, d, go.filter(function (u) { return !me._in(g, u, b); }).concat(cov.slice(0, 1)), now), now); this._dash(cov, now); this._ours(cov, now); this._lay(g, cov, th, now); d.team = team; this._help(g, d, live[0].squad, now); if (!th.length && foes.length) g._squadFire(cov, b.cx, b.cz, false, true); } }
         else if (foes.length) g._squadFire(cov, b.cx, b.cz, false, true);
@@ -1274,7 +1334,7 @@
         else if (!d.joined && foes.length) g._squadFire(out.filter(function (q) { return q._strSpot == null; }), b.cx, b.cz, false, true);
         if (d.joined && D.FOLLOW) this._folTick(g, d, out, b, now);
         if (foes.length) d.quiet = now; else { if (d.quiet == null) d.quiet = d.t; this._sweep(g, d, inH, now); }
-        if (!foes.length && now - d.quiet >= D.HOLD_S && (!d.left || now - d.quiet > D.SWEEP_MAX)) { d.phase = 'held'; d.t = d.held = now; g._held122 = (g._held122 || 0) + 1; if (say) say('held', inH.length); }
+        if (!foes.length && now - d.quiet >= D.HOLD_S && (!d.left || now - d.quiet > D.SWEEP_MAX)) { d.phase = 'held'; d.t = d.held = now; g._held122 = (g._held122 || 0) + 1; if (d.task && live[0].squad) live[0].squad._had122 = { b: b, t: now }; if (say) say('held', inH.length); }
       } else if (d.phase === 'held') {
         if (!inH.length) { d.joined = null; this._again(g, d, live, b, now); return true; }
         if (foes.length) { d.phase = 'in'; d.t = now; d.quiet = now; return true; }
@@ -1289,14 +1349,20 @@
     _giveUp: function (g, d, team, now) {
       (d.gave || (d.gave = {}))[d.b.id] = now; var not = new Set(); for (var q in d.gave) if (now - d.gave[q] < 120) not.add(+q);
       var other = this.houseFor(g, team, d.task.x, d.task.z, (d.task.r || 10) + 8, not); g._gaveUp122 = (g._gaveUp122 || 0) + 1; d.smokeN = 0;
-      if (!other) return false; if (d.fp) this._fpFree(d.fp.posts); d.fp = null; d.b = other; d.phase = null; d.ap = null; d.told = null; d.legs = 0; return true;
+      if (!other) return false; if (d.fp) this._fpFree(d.fp.posts); d.fp = null; d.b = other; d.phase = null; d.ap = null; d.told = null; d.legs = 0; d.t0 = d.tk = null; return true;
+    },
+    /** The storm party has left its start line: it is on a leg that goes nearer than TK.OFF, or has got there. */
+    _within: function (d) {
+      var O = this.TK.OFF, A = d.ap, me = this, near = function (u) { return u.alive && !u.downed && me._rectD(d.b, u.pos.x, u.pos.z) < O; };
+      if (d.phase === 'close' && A && A.st === 'go' && A.J && me._rectD(d.b, A.J.x, A.J.z) < O) return true;
+      return (d.phase === 'fire' || (d.legs | 0) > 0) && !!d.told && Array.from(d.told.go).some(near);
     },
     /** FOR WHOEVER SHELLS A HOUSE FROM OUTSIDE THE SECTION (tanks, guns, mortars): what is a section of this side doing about the house at (x, z)?
-     *  'fire': it is working up to it and waits for its windows to be shut, so every shell helps; 'lift': its party is up and running for it, in it, or
+     *  'fire': it is working up to it and waits for its windows to be shut, so every shell helps; 'lift': its party has left its start line for it, is in it, or
      *  holds it: not one more into that house; null: nobody of ours is at it, or it is no house. */
     lift: function (g, team, x, z) {
       var gx = worldToCell(x), gz = worldToCell(z), id = inGrid(gx, gz) ? this._hid(g, gx, gz) : 0, r = null; if (!id || g.drill122 !== true) return null;
-      var look = function (d) { if (!d || d.over || !d.phase || !d.b || d.b.id !== id) return; if (d.phase === 'rush' || d.phase === 'in' || d.phase === 'held') r = 'lift'; else if (!r) r = 'fire'; };
+      var look = function (d) { if (!d || d.over || !d.phase || !d.b || d.b.id !== id) return; if (d.phase === 'rush' || d.phase === 'in' || d.phase === 'held' || me._within(d)) r = 'lift'; else if (!r) r = 'fire'; }, me = this;
       for (var i = 0; i < g.squads.length; i++) { var q = g.squads[i], d = q._dr122; if (d && d.b && d.b.id === id && q.members && q.members.some(function (u) { return u.alive && u.team === team; }) && (!d.task || q._task === d.task)) look(d); }
       if (g._clears119) g._clears119.forEach(function (c) { if (c.team === team) look(c.dr122); });
       return r;
@@ -1377,7 +1443,7 @@
     },
     /** THE LAST LEG IS A SPRINT: 4.5 m/s on a street, 2.5 over rubble (Move Fast is the 3.4 and 1.9 a man with kit keeps up for minutes), and it tires as one. */
     SPRINT: 1.35,
-    sprint: function (u) { var d = (u._clear119 && u._clear119.dr122) || (u.squad && u.squad._dr122); return d && d.phase === 'rush' && this.rush !== 'old' && u.game.time - u._rush122 < 20 && !(u.fatigue > 0.9) ? this.SPRINT : 1; },
+    sprint: function (u) { var d = this._drOf(u); return d && d.phase === 'rush' && this.rush !== 'old' && u.game.time - u._rush122 < 20 && !(u.fatigue > 0.9) ? this.SPRINT : 1; },
     /** On the rush (sent in the last 30 s, a way to run or a place in a stack, not inside yet, not broken): the wall is
      *  the cover he is running for, and lying down in the street 30 m short of it is what gets him killed. */
     rushing: function (u) {
@@ -1386,8 +1452,8 @@
     /** A section on the drill keeps its grenades for the rooms: twelve were thrown at the front from thirty metres in one
      *  assault of the range, every one burst at the foot of the wall, and there was none left at the door. */
     holdNade: function (u) {
-      var d = (u.squad && u.squad._dr122) || (u._clear119 && u._clear119.dr122);
-      if (!(d && d.b && !d.over && d.phase && (!d.task || (u.squad && u.squad._task === d.task)))) return false;
+      var d = this._drOf(u);
+      if (!(d && d.b && !d.over && d.phase && this._his(u, d))) return false;
       return this._rectD(d.b, u.pos.x, u.pos.z) > this.NADE.G;      // (at the wall: `nadeIn` finds the window, or he keeps it)
     },
     /** A grenade for somebody in a house, thrown from outside it. Into a ground-floor window from up to 15 m, a first-floor
@@ -1422,8 +1488,7 @@
     },
     /** Is he one of a section taking a house now (rushing it, in it, or just come to hold it)? */
     assaulting: function (u) {
-      var d = (u.squad && u.squad._dr122) || (u._clear119 && u._clear119.dr122); if (!d || !d.b || d.over) return false;
-      if (d.task && (!u.squad || u.squad._task !== d.task)) return false;
+      var d = this._drOf(u); if (!d || !d.b || d.over || !this._his(u, d)) return false;
       return d.phase === 'rush' || d.phase === 'in' || (d.phase === 'held' && u.game.time - d.held < 20);
     },
     /* A TAKEN HOUSE IS KEPT. A section sent on gave up every claim it held, walked out, and the enemy walked back in behind
@@ -1432,22 +1497,43 @@
      * known there for KEEP.T s; then they follow their section. */
     KEEP: { MIN: 5, NEAR: 45, T: 60, MAX: 420 },
     leave: function (g, rec, kind) {
-      var d = rec.sq._dr122, me = this, live = rec.live, S = g.structures;
-      if (!d || !d.b || d.over || d.phase !== 'held' || kind === 'withdraw' || live.length < this.KEEP.MIN || !g._knownFoeAt(live[0].team, d.b.cx, d.b.cz, this.KEEP.NEAR, 90)) return;
+      var d = rec.sq._dr122; if (!d || !d.b || d.over || d.phase !== 'held') return;
+      rec.sq._had122 = null; if (kind !== 'withdraw') this._keep(g, rec, d.b);
+    },
+    /** …and one that is given its next house, by its own drill or by somebody who has wiped the last (`sq._dr122 = null`), leaves them too; not when it is the same house again. */
+    _guard: function (g, rec, next) {
+      var sq = rec.sq, had = sq._had122; if (!had || (next && next.id === had.b.id)) return 0;
+      sq._had122 = null; return g.time - had.t > this.KEEP.MAX ? 0 : this._keep(g, rec, had.b);
+    },
+    _keep: function (g, rec, b) {
+      var me = this, live = rec.live, S = g.structures, n = 0; if (live.length < this.KEEP.MIN || !g._knownFoeAt(live[0].team, b.cx, b.cz, this.KEEP.NEAR, 90)) return 0;
       var fv = function (u) { return S.firingValue(worldToCell(u.pos.x), worldToCell(u.pos.z), u.lvl | 0); };
-      var men = live.filter(function (u) { return u._strSpot != null && u !== rec.sq.leader && !KIND_EMPLACED.has(u.def.kind) && me.inHouse(g, u, d.b.id) && g._atStrSpot(u) && fv(u) > 0; }).sort(function (p, q) { return fv(q) - fv(p) || p.id - q.id; });
-      for (var i = 0; i < men.length && i < (live.length >= 8 ? 2 : 1); i++) { men[i]._keep122 = { id: d.b.id, x: d.b.cx, z: d.b.cz, t: g.time, seen: g.time }; g._kept122 = (g._kept122 || 0) + 1; }
+      var men = live.filter(function (u) { return u._strSpot != null && u !== rec.sq.leader && !KIND_EMPLACED.has(u.def.kind) && !u._keep122 && me.inHouse(g, u, b.id) && g._atStrSpot(u) && fv(u) > 0; }).sort(function (p, q) { return fv(q) - fv(p) || p.id - q.id; });
+      for (var i = 0; i < men.length && i < (live.length >= 8 ? 2 : 1); i++) { men[i]._keep122 = { id: b.id, x: b.cx, z: b.cz, t: g.time, seen: g.time }; g._kept122 = (g._kept122 || 0) + 1; n++; }
+      return n;
+    },
+    /** Closed up in the house it took: SHUT of its men on foot are in it, or SHUT_S s have gone. */
+    _shut: function (g, d, live) {
+      var n = 0, m = 0, me = this; if (g.time - d.held > this.DR.SHUT_S) return true;
+      live.forEach(function (u) { if (KIND_EMPLACED.has(u.def.kind) || !u.alive || u.downed || u._keep122) return; m++; if (me.inHouse(g, u, d.b.id)) n++; }); return n >= m * this.DR.SHUT;
+    },
+    /** FOR WHOEVER GIVES THE SECTIONS THEIR HOUSES: this one has house `id` (any, without it) and is closed up in it: it can be given the next. */
+    ready: function (g, sq, id) { var d = sq._dr122; return !!(d && !d.over && d.b && d.phase === 'held' && (id == null || d.b.id === id) && g.time - d.held > this.DR.HELD_S && this._shut(g, d, sq.members)); },
+    /** An order that names a house (`t.house`, or a point in the middle of one and no more room than it takes) means that one, whatever is known of the next. */
+    _named: function (g, t) {
+      var b = t.house || (t.r != null && t.r < 10) ? this.buildingAt(t.x, t.z, 1) : null;
+      return b && b.cells && b.id && (t.house ? t.house === b.id : hyp(b.cx - t.x, b.cz - t.z) < 1.5) ? b : null;
     },
     /** A man told to hold at the jump-off (`_closeUp`) is not left there when the drill is over, or was never finished. */
     _letGo: function (u, ask) {
-      var q = u.squad && u.squad._dr122; if (ask && q && !q.over && q.phase && q.task && u.squad._task === q.task) return;
+      var q = u._vol122 ? u._vol122.d : u.squad && u.squad._dr122; if (ask && q && !q.over && q.phase && q.task && this._his(u, q)) return;
       u._jump122 = null; if (u._gunSpot && u._ap122 && u._gunSpot.x === u._ap122.x && u._gunSpot.z === u._ap122.z) u._gunSpot = null;
       if (u.hold && u._strSpot == null) { u.hold = false; if (u.posture === 'defend') u.posture = 'normal'; }
     },
     /** Each doctrine tick: the men left in houses are nobody's to task, and those no longer needed go back to their section. */
     keepers: function (g, T, claimed) {
       for (var i = 0; i < g.units.length; i++) {
-        var u = g.units[i], k = u._keep122; if (u._post122 && u.team === T && g.time - u._post122.s > 5) { if (u._strSpot == null) this._unpost(u); else u._post122 = null; } if (u._jump122 != null && u.team === T) this._letGo(u, true); else if (u._gunSpot && u._gunSpot.s122 != null && u.team === T && g.time - u._gunSpot.s122 > 5) { u._gunSpot = null; if (u._strSpot == null) u.hold = false; } if (!k || u.team !== T) continue;
+        var u = g.units[i], k = u._keep122; if (u._vol122 && u.team === T) { if (g.time - u._vol122.t > 3 || g.time < u._vol122.t || !u.alive) { u._vol122 = null; u._fol122 = null; if (u._strSpot == null) { u.hold = false; if (u.posture === 'defend') u.posture = 'normal'; } } else claimed.add(u); } if (u._post122 && u.team === T && g.time - u._post122.s > 5) { if (u._strSpot == null) this._unpost(u); else u._post122 = null; } if (u._jump122 != null && u.team === T) this._letGo(u, true); else if (u._gunSpot && u._gunSpot.s122 != null && u.team === T && g.time - u._gunSpot.s122 > 5) { u._gunSpot = null; if (u._strSpot == null) u.hold = false; } if (!k || u.team !== T) continue;
         if (!u.alive || u.downed || u._strSpot == null) { u._keep122 = null; continue; }
         if (g._knownFoeAt(T, k.x, k.z, this.KEEP.NEAR, 20)) k.seen = g.time;
         if (g.time - k.seen > this.KEEP.T || g.time - k.t > this.KEEP.MAX) { u._keep122 = null; u._strSpot = null; u.hold = false; continue; }
@@ -1514,29 +1600,31 @@
     reset: function (g) {
       g._shell122 = null; g._celT122 = 0; g._cellar122 = 0; g._steps122 = 0; g._gave122 = 0; if (g._inCel122) g._inCel122.clear(); this._cels = null;
       g._late122 = null; g._drs122 = null; g._close122 = 0; g._shift122 = 0; g._legs122 = 0; g._screen122 = 0; g._rush122 = 0; g._held122 = 0; g._rushFail122 = 0; g._gaveUp122 = 0; this._fronts = null; g._kept122 = 0; g._wDownN122 = 0; g._backblast122 = 0;
-      this._marks = null;
+      this._marks = null; g._tkWait122 = 0; g._tkOver122 = null; g._next122 = 0; g._vols122 = 0; g._late122n = 0; g._holeNades122 = 0;
       if (g.shell122 === true && g.structures) g.structures._hid119 = null;                 // the houses are numbered when the map is finished, not while it is being laid
     },
     /** The computer's assault onto a house: from `Game._squadRun`'s 'assault' case. False: no house, or not near it yet. */
     assaultHouse: function (g, rec, t, cmd) {
       var sq = rec.sq, d = sq._dr122, r = (t.r || 10) + 8;
       if (d && d.task === t && d.over) return false;
-      var live = rec.live.filter(function (u) { return B.canSeat(u) && !u.garrison && u.ccState !== 'routed'; });
+      var men = function () { return rec.live.filter(function (u) { return B.canSeat(u) && !u.garrison && !u._keep122 && !u._vol122 && u.ccState !== 'routed'; }); }, live = men(); if (d && d.vol && d.task === t && live.length) live = live.concat(this._vols(d, g.time));
       if (live.length < 3) return false;
       var team = live[0].team;
       if (!d || d.task !== t) {
-        var h = this.houseFor(g, team, t.x, t.z, r);
-        d = sq._dr122 = { task: t, b: h, over: !h };
+        var h = this._named(g, t) || this.houseFor(g, team, t.x, t.z, r);
+        if (this._guard(g, rec, h)) live = men();
+        d = sq._dr122 = { task: t, b: h, over: !h, n0: live.length, sq: sq };
         if (!h) return false;
       }
       var inside = live.some(function (u) { return B.inHouse(g, u, d.b.id); });
       if (!inside && this._rectD(d.b, rec.cx, rec.cz) > this._farOf(g, d)) { d.phase = null; return false; }   // the approach first
-      if (d.phase === 'held' && g.time - d.held > 8) {
+      // the next held house of the objective: not before they are closed up in this one, not with fewer than half of those who began, and a pair stays here
+      if (d.phase === 'held' && g.time - d.held > this.DR.HELD_S && live.length >= Math.max(4, (d.n0 || 0) * this.DR.ON) && this._shut(g, d, live)) {
         var nx = this.houseFor(g, team, t.x, t.z, r, new Set([d.b.id]));
-        if (nx) d = sq._dr122 = { task: t, b: nx };
+        if (nx) { if (this._guard(g, rec, nx)) live = men().concat(this._vols(d, g.time)); var nd = { task: t, b: nx, n0: d.n0, sq: sq, vol: d.vol }; (d.vol || []).forEach(function (u) { if (u._vol122 && u._vol122.d === d) u._vol122.d = nd; }); d = sq._dr122 = nd; g._next122 = (g._next122 || 0) + 1; }
       }
       if (!this.step(g, d, live, team, cmd, null)) return false;
-      sq.task = d.phase === 'close' ? 'CLOSING UP ON THE HOUSE' : d.phase === 'fire' ? 'FIRE ON THE WINDOWS' : d.phase === 'rush' ? 'RUSHING THE HOUSE' : d.phase === 'held' ? 'HOLDING THE HOUSE' : 'CLEARING THE HOUSE';
+      sq.task = d.phase === 'close' ? d.ap && d.ap.stay ? 'AT THE START LINE: THE TANKS FIRST' : 'CLOSING UP ON THE HOUSE' : d.phase === 'fire' ? 'FIRE ON THE WINDOWS' : d.phase === 'rush' ? 'RUSHING THE HOUSE' : d.phase === 'held' ? 'HOLDING THE HOUSE' : 'CLEARING THE HOUSE';
       return true;
     },
 

@@ -587,6 +587,7 @@
     return b;
   }
   function ownerOf(M, fr, o) {
+    if (M.held) for (var T in M.held) if (M.held[T].indexOf(o.v.label) >= 0 || M.held[T].indexOf(o.v.name) >= 0) return +T;      // who had it that day, where the sources say so: `hist122.held122`
     if (M.attacker === 0 || M.type === 'ambush') return 0;
     var x = o.v.x, z = o.v.z, dd = rectDist(M.zones[M.dt], x, z), da = rectDist(M.zones[M.at], x, z);
     var pk = (M.zones[M.at] || []).filter(function (r) { return r.part === 'pocket'; });
@@ -721,6 +722,7 @@
     // the clock: the map's own for its own battle, else the engagement's and the march
     M.clock = h122 && h122.clockMin && hist ? h122.clockMin : clockFor(type, fr.gap);
     M.cut = hist && h122 && h122.cut122 && h122.cut122.length ? h122.cut122.slice() : null;      // the sides that were cut off that day: `hist122.cut122: [team]`; no bombs come up to their tubes (`Game._ammoTrain`)
+    M.held = hist && h122 && h122.held122 || null;      // ground a side already has when the map's own battle opens: `hist122.held122: { team: [names of its flags] }`; the attacker's own there do not count toward a win
     if (!both && type.id !== 'ambush') M.moved = relocate(game, M, fr, type.id === 'laststand' ? 1 : 3);
     var ranked = rankFlags(game, type, fr, M.keep);
     M.rules = winRules(type, M, ranked.length);
@@ -3405,6 +3407,6 @@
     shell: shell, LIVE: LIVE, judge: judge, status: status, holds: holds, heldHouse: heldHouse, windowFor: windowFor, spots: spots, going: going, drives: drives, run: run, doctrine: doctrine, objectivesFor: objectivesFor, noDetach: noDetach, noFire: noFire,
     urgencyFloor: urgencyFloor, opensEarly: opensEarly, reset: reset, marksOf: marksOf, drawMarks: drawMarks, mini: mini, fit: fit, power: power,
     // the parts, for the tests
-    _frame: frame, _bandRects: bandRects, _zonesFor: zonesFor, _surrounds: surrounds, _roadRoute: roadRoute, _place: place, _squadsOf: squadsOf, _kindOf: kindOf, _apart: apart,
+    _frame: frame, _bandRects: bandRects, _zonesFor: zonesFor, _surrounds: surrounds, _roadRoute: roadRoute, _place: place, _squadsOf: squadsOf, _kindOf: kindOf, _apart: apart, _ownerOf: ownerOf,
   };
 })();

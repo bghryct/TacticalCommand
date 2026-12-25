@@ -383,10 +383,23 @@
     };
   };
 
+  /** A data file that did not come is asked for once more when the page has loaded, before anybody picks its map. Returns the cities asked for. */
+  CM.again = function () {
+    var L = [], Q = document.querySelectorAll('script[src*="122.data.js"]'), i, m, s;
+    for (i = 0; i < Q.length; i++) if ((m = /maps\/(\w+)122\.data\.js/.exec(Q[i].getAttribute('src'))) && !(window.CITY_DATA122 && window.CITY_DATA122[m[1]])) { L.push(m[1]); s = document.createElement('script'); s.src = 'assets/maps/' + m[1] + '122.data.js?again=1'; document.head.appendChild(s); }
+    if (L.length) console.warn('city data asked for again: ' + L.join(', '));
+    return L;
+  };
+  if (typeof window.addEventListener === 'function') window.addEventListener('load', function () { CM.again(); });
+
   /** A CITY MAP'S terrain(): see the head of the file. `opts`: { dress(c, C, off) } for the city's own touches. */
   CM.lay = function (c, key, opts) {
     var C = CM.open(key), S = c.STR; opts = opts || {};
-    if (!C) { console.warn('city map "' + key + '": no data (assets/maps/' + key + '122.data.js, built by tools/citymap122)'); return; }
+    if (!C) {      // …and he is told: without its data the city is an empty plain, and the battle opened on it without a word (INTEGRATE2)
+      console.warn('city map "' + key + '": no data (assets/maps/' + key + '122.data.js, built by tools/citymap122)');
+      var ui = window.game && window.game.ui; if (ui && ui.toast) { ui.toast('The ground of this map could not be loaded. Check the connection, reload the page and start the battle again.', 'bad'); ui.toastT = 12; }
+      return;
+    }
     CM.THIN = opts.thin || 0; var off = Math.max(0, Math.floor((c.G - C.N) / 2)); CM.live = { key: key, C: C, off: off }; if (S) CM.keep(Object.getPrototypeOf(S));
     CM.ground(c, C, off);
     if (S) {

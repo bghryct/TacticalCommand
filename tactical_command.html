@@ -10164,6 +10164,17 @@ const MORTAR_REG_T = 25;
  *  hear it and go to ground; whoever stays where he was seen gets the effect. */
 const MORTAR_ADJ_OPEN = 2.4, MORTAR_ADJ_MAXERR = 18, MORTAR_ADJ_N = 3, MORTAR_ADJ_FFE = 0.6, MORTAR_ADJ_T = 9, MORTAR_ADJ_SEE = 70;
 const MORTAR_ADJ_K = { fo: 0.4, seen: 0.6, none: 0.92 };
+/** (round 122, `game.safeFire122`) THE GUNS AND ONE'S OWN MEN. On the map of Berlin both sides' 105s were called 0.3 and 1.7 s after H, and
+ *  the shells of a side hit 25 of its own men in three battles: the commander asked for 72 m between the point and his men, the first ranging
+ *  round falls up to 72 m off it, and it bursts over 38. ON:
+ *   a. no battery of either side fires in the first SAFE_FIRE_T s of a battle (the guns are being laid, the wire is run), unless the map says
+ *      that a side had a preparation (`hist122.prep122: [team]`);
+ *   b. the commander takes a point only where no round can reach a man of his own, SAFE_FIRE_MOVE u for men who move included, and none whose way
+ *      ends there before the last round: the best of the points that are safe, not the best and then nothing (`_safePick122`);
+ *   c. the ranging rounds are laid OVER, on the far side of the target from his own men (`_layOver122`);
+ *   d. a round under which his own men have come is held, "check firing", and after SAFE_FIRE_HOLD s the mission ends.
+ *  What the player calls with his own hand is his business: a and c hold for it, b and d do not. */
+const SAFE_FIRE_T = 120, SAFE_FIRE_MOVE = 2, SAFE_FIRE_HOLD = 20;
 /** (round 116) Fragments a low line (sandbags, a low wall) stops between a burst and a man behind it. */
 const FRAG_LINE116 = 0.15;
 // How long an officer or medic sticks with the man he set out to steady. Long
@@ -28187,7 +28198,7 @@ const UD119_FLAG_R = 30, UD119_FLAG_K = 1.5;
 // (round 115) how far a man's middle keeps off a wall: half his width (0.28 m)
 // and half the wall's thickness, in world units (`Game._wallClamp`)
 const MAN_CLEAR = 0.28 / METERS_PER_UNIT + 0.18 * K_BLD * 0.5;
-const DOOR_STEP122 = 0.2;   // (round 122) how far before and behind the wall the two points of a doorway lie
+const PASS_S122 = 2.5;       // (round 122) how long a man who was held up by his own mates is not shoved by them
 /** …and how far from his muzzle, in cells, the opening may be: his own room's
  *  wall or the next room's (a man a room back fires through the front room). */
 const WINDOW_REACH = 2.2;
@@ -37850,7 +37861,7 @@ class Unit {
       this._crushPower(), this.def.amphib);
     if (this.def.vehicle && path.length) this._firstLegFix(path);
     this.path = path; this.pathIdx = 0; this.stuckT = 0;
-    if (this.game.doorway122 === true && !this.def.vehicle && path.length) this.path = this._doorPoints122(path);   // (round 122) square through the doorways
+    if (this.game.legs122 === true && !this.def.vehicle && path.length) this.path = this._legs122(path);   // (round 122) a way he can walk from where he stands
     // A search that ran out of budget hands back the best route it found. The
     // unit walks it and asks again on arrival — see the arrival branch in
     // _move(). Without this a long order across a big map stops halfway.
@@ -37897,43 +37908,50 @@ class Unit {
   }
 
   /**
-   * (round 122, `doorway122`) A MAN'S WAY LEADS SQUARE THROUGH A DOORWAY. The search proves each leg from the middle of a cell to the middle of a cell, a man's width
-   * off the jambs, and he does not walk that line: he turns for the next point 0.6 u before he has reached the last, so his own line meets the wall beside the opening.
-   * The clamp stops him, the slide (`Game._toDoor122`) brings him to the opening, his step takes him along the wall past it again: 2.6 u walked in 15 s and none of it
-   * forward, four men in ten with a way to go inside a house (Ortona, Saint-Lo; `probe_jam122.js`). So the way itself gets two points at each opening it goes through,
-   * on its middle, one before the wall and one behind it (`_atDoor122`: lined up; through).
+   * (round 122, `legs122`) A MAN WALKS THE LINE THAT WAS PROVEN, OR ONE HE HAS LOOKED ALONG. The search proves each leg from the middle of a cell to the middle of a cell,
+   * a man's width off the jambs; he starts from where he stands and turns for the next point 0.6 u before he has reached the last, so the line he walks is another one, and
+   * near a house it meets the wall beside the opening. The clamp holds him there, and he walks on the spot (trace.js, six battles: ten of the 32 men still held up when
+   * nobody crawled and mates let each other by; own step 5.2 u in 15 s, taken back 5.1). And a step across a corner is open to the search when a DOOR is in one of its
+   * walls (`canCross` asks `edgeBlocks`), where there is brick: the door is in the middle of it.
+   * So near a house: at a walled corner he goes round by the cell between (`_legs122`); if the first leg is not free from where he stands he goes to the middle of his cell
+   * first; and he has reached a point when the next leg is free from where he is, or he stands on it (`_updateMove`).
    */
-  _doorPoints122(path) {
+  _legs122(path) {
     const S = this.game.structures; if (!S || !S.any || !S.wallM) return path;
-    const H = TILE * 0.5; let out = null, L = this.lvl | 0, x1 = cellCenter(worldToCell(this.pos.x)), z1 = cellCenter(worldToCell(this.pos.z));
+    let out = null, L = this.lvl | 0, ax = worldToCell(this.pos.x), az = worldToCell(this.pos.z);
+    const w0 = path[0], l0 = w0.lvl === undefined ? L : w0.lvl | 0;
+    if (l0 === L && S.has(ax, az) && (worldToCell(w0.x) !== ax || worldToCell(w0.z) !== az) && !this._legFree122(this.pos.x, this.pos.z, w0.x, w0.z, L)) out = [{ x: cellCenter(ax), z: cellCenter(az), lvl: L, tight: true }];
     for (let i = 0; i < path.length; i++) {
-      const w = path[i], wl = w.lvl === undefined ? L : w.lvl | 0;
-      if (wl === L) {
-        const dx = w.x - x1, dz = w.z - z1, ex = worldToCell(w.x), ez = worldToCell(w.z); let cx = worldToCell(x1), cz = worldToCell(z1);
-        for (let n = 0; n < 2 * GRID && (cx !== ex || cz !== ez); n++) {
-          const tx = dx ? (cellCenter(cx) + Math.sign(dx) * H - x1) / dx : Infinity, tz = dz ? (cellCenter(cz) + Math.sign(dz) * H - z1) / dz : Infinity;
-          const byX = tx < tz, t = byX ? tx : tz; if (!(t <= 1)) break;
-          const nx = cx + (byX ? Math.sign(dx) : 0), nz = cz + (byX ? 0 : Math.sign(dz));
-          if (S.has(cx, cz) || S.has(nx, nz)) {
-            const e = byX ? (dx > 0 ? 1 : 3) : (dz > 0 ? 2 : 0), along = byX ? z1 + dz * t - (cellCenter(cz) - H) : x1 + dx * t - (cellCenter(cx) - H);
-            if (S.moveSpan(cx, cz, L, e, along) === 2) {
-              const mid = (S.spanLo + S.spanHi) * 0.5, sg = byX ? Math.sign(dx) : Math.sign(dz), wall = (byX ? cellCenter(cx) : cellCenter(cz)) + sg * H;
-              if (!out) out = path.slice(0, i);
-              for (const o of [-DOOR_STEP122, DOOR_STEP122]) out.push(byX ? { x: wall + sg * o, z: cellCenter(cz) - H + mid, lvl: L, tight: true, door122: e, thru: o > 0 } : { x: cellCenter(cx) - H + mid, z: wall + sg * o, lvl: L, tight: true, door122: e, thru: o > 0 });
-            }
-          }
-          cx = nx; cz = nz;
+      const w = path[i], bx = worldToCell(w.x), bz = worldToCell(w.z), wl = w.lvl === undefined ? L : w.lvl | 0, dx = bx - ax, dz = bz - az;
+      if (wl === L && Math.abs(dx) === 1 && Math.abs(dz) === 1 && (S.has(ax, az) || S.has(bx, bz))) {
+        const ex = dx > 0 ? 1 : 3, ez = dz > 0 ? 2 : 0, H = TILE * 0.5;
+        const x1 = S.moveSpan(ax, az, L, ex, H), x2 = S.moveSpan(bx, az, L, ez, H), z1 = S.moveSpan(ax, az, L, ez, H), z2 = S.moveSpan(ax, bz, L, ex, H);
+        if (x1 !== 1 || x2 !== 1 || z1 !== 1 || z2 !== 1) {
+          const byX = x1 && x2, byZ = z1 && z2, x = byX && (!byZ || x1 + x2 <= z1 + z2) ? bx : ax;      // by the side with fewer doors in it
+          if (byX || byZ) { if (!out) out = path.slice(0, i); out.push({ x: cellCenter(x), z: cellCenter(x === bx ? az : bz), lvl: L }); }
         }
       }
       if (out) out.push(w);
-      x1 = w.x; z1 = w.z; L = wl;
+      ax = bx; az = bz; L = wl;
     }
     return out || path;
   }
-  /** Is he there? Before the wall: lined up with the middle of the opening, however near the wall he is. Behind it: through, wherever he was shoved. */
-  _atDoor122(wp, dx, dz) {
-    const e = wp.door122, hz = e === 0 || e === 2, f = (hz ? dz : dx) * (e === 1 || e === 2 ? 1 : -1);
-    return wp.thru ? f < 0.06 : f < 0.4 && Math.abs(hz ? dx : dz) < 0.08;
+  /** Is the straight line from (x1, z1) to (x2, z2) on storey `L` free for a man: through no wall, and through each opening a man's width off its jambs? */
+  _legFree122(x1, z1, x2, z2, L) {
+    const S = this.game.structures, H = TILE * 0.5, dx = x2 - x1, dz = z2 - z1, ex = worldToCell(x2), ez = worldToCell(z2);
+    let cx = worldToCell(x1), cz = worldToCell(z1);
+    for (let n = 0; n < 2 * GRID && (cx !== ex || cz !== ez); n++) {
+      const tx = dx ? (cellCenter(cx) + Math.sign(dx) * H - x1) / dx : Infinity, tz = dz ? (cellCenter(cz) + Math.sign(dz) * H - z1) / dz : Infinity;
+      const byX = tx < tz, t = byX ? tx : tz; if (!(t <= 1)) break;
+      const nx = cx + (byX ? Math.sign(dx) : 0), nz = cz + (byX ? 0 : Math.sign(dz));
+      if (S.has(cx, cz) || S.has(nx, nz)) {
+        const along = byX ? z1 + dz * t - (cellCenter(cz) - H) : x1 + dx * t - (cellCenter(cx) - H), k = S.moveSpan(cx, cz, L, byX ? (dx > 0 ? 1 : 3) : (dz > 0 ? 2 : 0), along);
+        if (k === 0) return false;
+        if (k === 2) { const rr = Math.min(MAN_CLEAR, (S.spanHi - S.spanLo) * 0.45); if (along < S.spanLo + rr - 1e-3 || along > S.spanHi - rr + 1e-3) return false; }
+      }
+      cx = nx; cz = nz;
+    }
+    return true;
   }
   /** A ROUTE IS STRING-PULLED FROM THE CENTRE OF HIS CELL, AND A VEHICLE IS
    *  NOT STANDING THERE (round 105).
@@ -43956,7 +43974,11 @@ class Unit {
     if (arrive > 0.2 && this.game.turnIn122 === true && !this.def.vehicle) {
       const S = this.game.structures; if (S && S.any && S.has(worldToCell(wp.x), worldToCell(wp.z))) arrive = 0.2;
     }
-    if (wp.door122 !== undefined && this._atDoor122(wp, dx, dz)) arrive = d + 1e-6;      // (round 122) lined up with a doorway, or through it
+    // (round 122, `legs122`) near a house he turns for the next point when the way to it is free from where he stands, not before
+    if (arrive > 0.15 && d < arrive && d >= 0.15 && this.game.legs122 === true && !this.def.vehicle && this.pathIdx < this.path.length - 1) {
+      const S = this.game.structures, q = this.path[this.pathIdx + 1], L = this.lvl | 0;
+      if (S && S.any && (wp.lvl === undefined || (wp.lvl | 0) === L) && (q.lvl === undefined || (q.lvl | 0) === L) && S.has(worldToCell(wp.x), worldToCell(wp.z)) && !this._legFree122(this.pos.x, this.pos.z, q.x, q.z, L)) arrive = 0.15;
+    }
     // (round 113) a waypoint on a tree's cell is reached beside the tree:
     // `_separate` keeps him `footR` off the trunk
     if (!this.def.vehicle && arrive < 0.6) {
@@ -44235,6 +44257,7 @@ class Unit {
       this.pos.z += wz;
       this.targetFace = Math.atan2(dx, dz);
       if (this.game._wallClamp(this) && this.game.door122 === true) this.game._toDoor122(this, dx, dz, step);   // (round 115) his width off the walls; (round 122) …and along the wall to the doorway he is making for
+      if (this.game.pass122 === true) this._undone122(step);
     }
     // (round 108) the step reached its waypoint with time to spare: the rest
     // of it goes on (see above), not into the ground
@@ -44321,6 +44344,7 @@ class Unit {
     const rate = g2._sepRate != null ? g2._sepRate : SEPARATE_RATE;
     const byMass = g2._sepMass !== false;
     const myMass = byMass ? this.def.size * this.def.size * this.def.size : 1;
+    const passing = this._passT122 > game.time && game.pass122 === true;
     for (let i = 0; i < list.length; i++) {
       const u = list[i];
       if (u === this || !u.alive || u.embarkedIn || u.downed) continue;
@@ -44329,6 +44353,7 @@ class Unit {
       const d = hyp(dx, dz);
       const minD = (this.def.size + u.def.size) * 0.52;
       if (d >= minD || d <= 0.001) continue;
+      if (passing && !u.def.vehicle && u.team === this.team) continue;          // (round 122) squeezing past a mate: see `_undone122`
       // My share of the correction. Both of us run this, so the two shares sum
       // to one and the pair separates at the full rate however lopsided it is.
       const theirMass = byMass ? u.def.size * u.def.size * u.def.size : 1;
@@ -44374,6 +44399,19 @@ class Unit {
     }
   }
 
+  /**
+   * (round 122, `pass122`) TWO MEN IN A PASSAGE LET EACH OTHER BY. Men of one side met head on in a room, a passage or on the stairs, each with his way beyond the
+   * other, and `_separate` took back from both exactly what they stepped, for minutes (eight of the nine men who pressed on at full step and got nowhere on Saint-Lo:
+   * own 5.25 u in 15 s, pushed back 5.24). Nobody plans round a man, and there is no room to slide. So a man on foot who finds that what he walked was undone goes
+   * on for PASS_S122 without being shoved by his own mates: shoulder to shoulder, as two men in a doorway do. By what was undone and not by the clock: a man who
+   * crawls is slow and gets where he is going.
+   */
+  _undone122(step) {
+    const q = this._pg122 || (this._pg122 = { x: this.pos.x, z: this.pos.z, own: 0 });
+    q.own += step; if (q.own < 0.4) return;
+    if (hyp(this.pos.x - q.x, this.pos.z - q.z) < 0.16) this._passT122 = this.game.time + PASS_S122;
+    q.x = this.pos.x; q.z = this.pos.z; q.own = 0;
+  }
   /** Move by (dx, dz) if the ground allows it. Returns whether it happened. */
   _nudge(dx, dz) {
     if (!dx && !dz) return false;
@@ -45741,7 +45779,7 @@ class Unit {
       // He stops where he is. This is not a morale failure — his legs are gone.
       this.path = []; this.moveMode = 'normal';
       if (this.posture !== 'prone') this._reflexDown(); else this._proneReflex = true;
-      if (this.team === this.game.playerTeam && this.game.time - (this.game._fatToastT || -99) > 6) {
+      if (this.team === this.game.playerTeam && this.game.time - (this.game._fatToastT || -99) > 6 && this._saysBlown122()) {
         this.game._fatToastT = this.game.time;
         this.game.ui.toast(((this.squad && this.squad.name) || this.def.name) + ': out of breath, they need a minute');
       }
@@ -45749,6 +45787,16 @@ class Unit {
     if (was === 'Fatigued' && this.fatState !== 'Fatigued' && this._proneReflex) this._reflexUp();
   }
   _fatigued() { return this.fatState === 'Fatigued'; }
+  /** (round 122) …and it is SAID once a section, when half of those on their feet are blown, not for every man of it: 45 of the 62 messages of ten minutes at
+   *  Cologne were this one, so that nobody read the other seventeen (INTEGRATE2, the battle as a player sees it). */
+  _saysBlown122() {
+    const q = this.squad, now = this.game.time, L = q && q.members ? q.members.filter(u => u.alive && !u.downed && !u.def.vehicle) : [this];
+    if (L.length > 1 && L.filter(u => u._fatigued()).length * 2 < L.length) return false;
+    const h = q || this, t = h._blownT122;
+    if (t !== undefined && now >= t && now - t < 120) return false;
+    h._blownT122 = now;
+    return true;
+  }
 
     /** The rung of the ladder this man is on right now. */
   _cc() { return CCSTATE[this.ccState] || CCSTATE.steady; }
@@ -62860,6 +62908,8 @@ class Game {
     if (this.time < (cmd.fireT || 0)) return;
     const ready = opts.filter(o => o.cd <= 0 && o.n > 0);
     if (!ready.length) return;
+    const safe122 = this.safeFire122 === true;      // (round 122) only where no round of his can reach a man of his own
+    if (safe122) ready.sort((a, b) => b.def.rp - a.def.rp);
     // The best aiming point: the densest cluster of enemy, weighted toward
     // troops that are STAYING somewhere — dug in, garrisoned, holding a flag.
     // (round 119, `game.concealKnow119`) …as each was SEEN (`_contactAt`), not where he is now
@@ -62876,13 +62926,17 @@ class Game {
         s += w; sx += ep.x; sz += ep.z; n++;
       }
       if (n < 2 || s <= bs) continue;
+      const p122 = safe122 ? this._safePick122(T, sx / n, sz / n, s, ready) : null;
+      if (safe122 && !p122) continue;
       bs = s; best = { x: sx / n, z: sz / n, n };
+      if (p122) best.pick = p122;
     }
     // Failing a concentration: a flag the enemy is lifting is worth a mission
     // on its own, because they have to stand on it.
     if (!best) {
       const vp = this.victoryPoints.find(v => v.capTeam === foe && v.cap > 0.25);
       if (vp) best = { x: vp.x, z: vp.z, n: 2 };
+      if (vp && safe122 && !(best.pick = this._safePick122(T, vp.x, vp.z, 0, ready))) best = null;
     }
     // …AND FAILING THAT, THE POSITION HE IS ABOUT TO ATTACK. Every mission
     // here needed a knot of enemy the side could SEE, and a defence dug in on
@@ -62921,6 +62975,7 @@ class Game {
           }
           if (this._fireDiscipline === false) seen = seen || o;
           if (seen) { best = { x: seen.x, z: seen.z, n: 3, prep: true }; bs = 5; }
+          if (seen && safe122 && !(best.pick = this._safePick122(T, seen.x, seen.z, bs, ready))) best = null;
         }
       }
     }
@@ -62928,7 +62983,7 @@ class Game {
     // Pick the mission: heavy stuff for a fat, slow target, mortars for a small
     // one. Never spend a 155 mission on two riflemen.
     ready.sort((a, b) => b.def.rp - a.def.rp);
-    const pick = ready.find(o => bs >= 5 && o.def.rp >= 18) || ready.find(o => bs >= 3) || ready[ready.length - 1];
+    const pick = best.pick || ready.find(o => bs >= 5 && o.def.rp >= 18) || ready.find(o => bs >= 3) || ready[ready.length - 1];
     if (!pick) return;
     // Safety: how many of OUR men would be inside the beaten zone when it lands.
     // The commander is not squeamish, but it is not stupid either.
@@ -62952,7 +63007,7 @@ class Game {
     // unless he has told it that it may fire them. The computer's side goes on calling its own
     if (T === this.playerTeam && this.playerGuns122 === true && this.autoArty122 !== true) { cmd.fireT = this.time + 8; window.Guns122.ask(this, pick, best, obs, bs, contacts); return; }
     cmd.fireT = this.time + (obs ? 11 : 26) / Math.max(0.3, D.fireFirst || 1);
-    this.callFireMission(T, pick.key, best.x, best.z, { observed: !!obs });
+    this.callFireMission(T, pick.key, best.x, best.z, { observed: !!obs, safe: safe122 });
   }
 
     /** The commander reads the scoreboard: which flag to take next, who stays
@@ -64871,7 +64926,8 @@ class Game {
       if (h.done || now < h.t) continue;
       if (!h.by || !h.by.alive || h.by.downed) { h.t = now + MHOLE_PICK_S; h.by = (h.men.find(m => m.u.alive && !m.u.downed) || {}).u || null; if (!h.by) h.made = -1e9; continue; }
       const d = SHUFFLE_EDGE[h.e], hx = cellCenter(h.x) + d[0] * TILE * 0.5, hz = cellCenter(h.z) + d[1] * TILE * 0.5, hy = S.floorY(h.x, h.z, 0) + 0.06;
-      S.punchHole({ kind: 'wall', gx: h.x, gz: h.z, L: 0, e: h.e }, A117_HOLE, hx, hy, hz);
+      if (!h.cut122) S.punchHole({ kind: 'wall', gx: h.x, gz: h.z, L: 0, e: h.e }, A117_HOLE, hx, hy, hz);
+      if (this.drill122 === true && !h.cut122) { const w122 = window.Buildings122.holeNade(this, h); h.cut122 = true; if (w122 > 0) { h.t = now + w122; continue; } }   // (round 122) a grenade through it first, and in on its burst
       h.done = true; this._mholesMade119 = (this._mholesMade119 || 0) + 1;
       if (h.charge) {
         if (this.sfx && this.sfx.boom) this.sfx.boom({ x: hx, y: hy + 0.3, z: hz }, 1.4);
@@ -67697,8 +67753,14 @@ class Game {
     const a = (this.support && this.support[team]) || {};
     return Object.keys(a).filter(k => FIRE_SUPPORT[k]).map(k => ({
       key: k, def: FIRE_SUPPORT[k], n: a[k].n || 0,
-      cd: Math.max(0, (a[k].cdUntil || 0) - this.time),
+      cd: Math.max(0, (a[k].cdUntil || 0) - this.time, this._gunsWait122(team)),
     }));
+  }
+  /** (round 122, `game.safeFire122`) Seconds until the batteries of a side may open; 0 = now. */
+  _gunsWait122(team) {
+    if (this.safeFire122 !== true) return 0;
+    const m = this.mission122, h = m && m.hist && this.mapDef && this.mapDef.hist122;
+    return h && h.prep122 && h.prep122.indexOf(team) >= 0 ? 0 : Math.max(0, SAFE_FIRE_T - (this._clock122 || 0));
   }
   /** Arm a fire mission: the next left-click on the ground is the target. */
   armFireMission(key) {
@@ -67710,6 +67772,8 @@ class Game {
       this.ui.toast(def.name + ' — battery reloading (' + Math.ceil(slot.cdUntil - this.time) + 's)');
       return;
     }
+    const w122 = this._gunsWait122(team);
+    if (w122 > 0) { this.ui.toast(def.name + ' — the guns are being laid (' + Math.ceil(w122) + 's)'); return; }
     this.pendingSmoke = false; this.pendingMove = null; this.pendingFace = false;
     this.pendingEngineer = null; this.pendingAssault = false; this.pendingReinforce = null;
     if (this.ccArmed && this.ccCancel) this.ccCancel();
@@ -67797,6 +67861,8 @@ class Game {
         if (team === this.playerTeam) this.ui.toast(def.name + ' — battery reloading (' + Math.ceil(slot.cdUntil - this.time) + 's)');
         return false;
       }
+      const w122 = this._gunsWait122(team);
+      if (w122 > 0) { if (team === this.playerTeam) this.ui.toast(def.name + ' — the guns are being laid (' + Math.ceil(w122) + 's)'); return false; }
       slot.n -= 1;
       slot.cdUntil = this.time + def.cd;
       if (slot.n <= 0) delete this.support[team][key];
@@ -67822,6 +67888,7 @@ class Game {
       plane: null,
       warned: false,
     };
+    if (this.safeFire122 === true) { mission.over122 = true; mission.safe122 = opts.safe === true; }
     (this.fireMissions = this.fireMissions || []).push(mission);
     if (team === this.playerTeam) {
       this.effects.marker(wx, wz, def.air ? 0x70c0ff : 0xff9030);
@@ -67911,6 +67978,7 @@ class Game {
     // -- firing for effect -------------------------------------------------
     if (m.fired >= d.rounds) { m._done = true; return; }
     if (m.t < m.next) return;
+    if (m.safe122 && (m.ffe || !m.fired)) { if (this._underSheaf122(m, d, m.x, m.z, true)) { this._checkFiring122(m); return; } m.hold122 = null; }
     m.next = m.t + d.interval * rand(0.72, 1.3);
     m.fired++;
     this._fireSupportRound(m);
@@ -67923,6 +67991,7 @@ class Game {
       m.adj = 0; m.err = Math.min(d.spread * MORTAR_ADJ_OPEN, MORTAR_ADJ_MAXERR); m.errA = rand(0, Math.PI * 2);
       m.nextAdj = 0; m.whAdj = -1; m.cx = m.x; m.cz = m.z;
     }
+    if (m.over122 && this._layOver122(m, d)) return true;
     if (m.adj >= MORTAR_ADJ_N || m.err <= d.spread * MORTAR_ADJ_FFE) {
       m.ffe = true;
       m.x = clamp(m.cx + Math.cos(m.errA) * m.err, -HALF + 6, HALF - 6);
@@ -67962,6 +68031,63 @@ class Game {
       if (this.sightClear(u.pos.x, u.pos.y + EYE_H, u.pos.z, m.aimX, ty, m.aimZ)) return MORTAR_ADJ_K.seen;
     }
     return MORTAR_ADJ_K.none;
+  }
+  /** (round 122) How far from the point it is called on a round of this battery can still hurt a man: the error of the call, the sheaf and the
+   *  burst (`callFireMission`, `_fireSupportRound`). Not the ranging error: `_layOver122` keeps that on the far side. */
+  _fireReach122(d, obs) { return d.spread * (obs ? 0.09 : 0.35) + this._sheaf122(d, obs ? 0.62 : 1) + d.radius; }
+  /** How far from where it is laid a round can burst: the corner of the sheaf, or half the stick a flight lets go. */
+  _sheaf122(d, tight) { return d.spread * tight * (d.kind === 'rocket' || d.air ? 1.09 : 0.931) + (d.air ? 3 : 0); }
+  /** Can a round called on (x, z) reach a man of T who is there now, or whose way ends there before the last round falls? */
+  _ownUnder122(T, x, z, d, obs) {
+    const R = this._fireReach122(d, obs) + SAFE_FIRE_MOVE, R2 = R * R, tm = d.delay + (d.air || d.kind === 'rocket' ? 0 : MORTAR_ADJ_N * MORTAR_ADJ_T) + d.rounds * d.interval;
+    for (const u of this.units) {
+      if (!u.alive || u.team !== T || u.downed) continue;
+      const dx = u.pos.x - x, dz = u.pos.z - z, q = dx * dx + dz * dz;
+      if (q < R2) return true;
+      const P = u.path;
+      if (!P || !P.length || !(u.pathIdx < P.length)) continue;
+      const e = P[P.length - 1], ex = e.x - x, ez = e.z - z, W = R + tm * (u.def.spd || 0.4);
+      if (ex * ex + ez * ez < R2 && q < W * W) return true;
+    }
+    return false;
+  }
+  /** The battery for a target worth `s`: the one the commander would pick (`_aiCallForFire`), or the heaviest lighter one that is safe there;
+   *  null when none is. `ready` runs from the heaviest down. */
+  _safePick122(T, x, z, s, ready) {
+    const first = ready.find(o => s >= 5 && o.def.rp >= 18) || ready.find(o => s >= 3) || ready[ready.length - 1], obs = !!this._observerOn(T, x, z);
+    for (let i = ready.indexOf(first); i < ready.length; i++) if (!this._ownUnder122(T, x, z, ready[i].def, obs)) return ready[i];
+    return null;
+  }
+  /** Is a man of the mission's own side under a round laid on (x, z): a ranging round, or the whole sheaf? */
+  _underSheaf122(m, d, x, z, sheaf) {
+    const r = this._sheaf122(d, sheaf ? m.tight || 1 : 0.12) + d.radius + (sheaf ? 0.5 : 1.5), r2 = r * r;      // (a ranging round is 2.4 s in the air: a man walks 1 u)
+    for (const u of this.units) {
+      if (!u.alive || u.team !== m.team || u.downed) continue;
+      const dx = u.pos.x - x, dz = u.pos.z - z;
+      if (dx * dx + dz * dz < r2) return true;
+    }
+    return false;
+  }
+  /** The next round goes OVER: to the side of the target, the nearest to where the dice had it (`m.errA`), from which it reaches no man of his
+   *  own. True when the mission is held: there is no such side now. The player's own call is laid over too, and never held. */
+  _layOver122(m, d) {
+    const effect = m.adj >= MORTAR_ADJ_N || m.err <= d.spread * MORTAR_ADJ_FFE;
+    if (!effect && (m.whAdj === m.adj || m.t < m.nextAdj - 2.5)) return false;      // not due yet, or on its way and heard
+    for (let i = 0; i < 16; i++) {
+      const a = m.errA + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 8;
+      if (this._underSheaf122(m, d, m.cx + Math.cos(a) * m.err, m.cz + Math.sin(a) * m.err, effect)) continue;
+      m.errA = a; m.hold122 = null;
+      return false;
+    }
+    if (!m.safe122) return false;
+    m.nextAdj = Math.max(m.nextAdj, m.t + 2.4);      // (the whistle comes again before the round does)
+    this._checkFiring122(m);
+    return true;
+  }
+  /** "Check firing": his own men are under it. The mission waits, and ends when they do not come out. */
+  _checkFiring122(m) {
+    if (m.hold122 == null) { m.hold122 = m.t; if (m.team === this.playerTeam && !m.said122) { m.said122 = true; this.ui.toast(m.def.name + ' — check firing, our own men are under it'); } }
+    if (m.t - m.hold122 > SAFE_FIRE_HOLD) m._done = true;
   }
   /** (round 116) A low line between a burst and a man (his own cell and the eight round it)
    *  stops most of its fragments (`FRAG_LINE116`): a man behind sandbags is far safer. */
@@ -73882,7 +74008,7 @@ class Game {
     });
   }
   _resetBattleClock() {
-    this.battleClock = 0; this._timeWarned = {};
+    this.battleClock = 0; this._timeWarned = {}; this._clock122 = 0;
     this._vpSuddenTeam = 0; this._vpSuddenT = 0;
     // (round 116) objective-seconds, the sides that took the field, and how it ended
     this.vpScore = { 1: 0, 2: 0, 3: 0, 4: 0 }; this._vp116Sides = null; this.battleResult = null; this._contact116 = null;
@@ -73967,6 +74093,7 @@ class Game {
   _updateVictoryPoints(dt) {
     if (this.battleOver) return;
     const clk0 = this.battleClock || 0;   // (round 116) where the clock stood: the score stops with it
+    this._clock122 = (this._clock122 || 0) + dt;   // (round 122) seconds since H, also where there is no limit (`_gunsWait122`)
     if (this.battleActive && this.battleDuration > 0) {
       this.battleClock += dt;
       const remain = this.battleDuration - this.battleClock;
@@ -79255,8 +79382,10 @@ Game.prototype.concealKnow119 = true;   // (round 119) ON by main's decision (15
 Game.prototype.arcFight119 = true;   // (round 119) ON by main's decision (15 Nov): a casemate or tail gun in range of armour stops, turns its hull and fights from a position; it never flanks. Rounds per contact-minute up beyond the floor on 3 of 4 maps, flanking 2.2 -> 0; kills, losses and flags inside the floor. `game.arcFight119 = false` is the old behaviour
 Game.prototype.drill122 = false;    // (round 122, BUILDINGS) a section takes a house by the drill: fire on the windows, half of it across together while the rest cover, in by the door, room by room, held (`Buildings122.assaultHouse`)
 Game.prototype.alarm122 = false;    // (round 122, HOUSE) nobody walks alone to the last contact reported: a man whose section has a task stays with it, a section with none goes as one (`Game._alarm122`); false = every idle man of the computer's, by himself
+Game.prototype.safeFire122 = false;   // (round 122, CITY-A) no battery off the map fires in a battle's first two minutes, and none where a round can reach its own side's men (`Game._safePick122`, `_layOver122`, `_checkFiring122`); OFF until battles prove it
 Game.prototype.fireMission122 = false;   // (round 122, main) a mortar section under the computer stays on one group of known enemies until its fire mission is fired (`Game._fireMission122`); OFF until battles prove it
-Game.prototype.doorway122 = false;     // (round 122, main) a man's way leads square through the middle of each doorway (`Unit._doorPoints122`)
+Game.prototype.pass122 = false;     // (round 122, main) men of one side who block each other in a passage squeeze by (`Unit._undone122`)
+Game.prototype.legs122 = false;     // (round 122, main) near a house a man walks only lines that are free from where he stands (`Unit._legs122`, `_legFree122`)
 Game.prototype.upright122 = false;     // (round 122, main) a calm man on his way through a house walks; he does not crawl (`Unit._getUp122`)
 Game.prototype.turnIn122 = false;     // (round 122, main) in a house a man's next point is reached at 0.8 m, not at 2.4 (`Unit._updateMove`)
 Game.prototype.floor122 = true;     // (round 122, main) a man dug in inside a house is drawn on its floor, not in it (`Unit._holeSink`); a picture only
