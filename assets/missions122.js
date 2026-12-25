@@ -3577,7 +3577,9 @@
   window.Missions122 = {
     install: install, use: use,
     TYPES: TYPES, byId: BY_ID, ROLE_NAME: ROLE_NAME, HIST: HIST,
-    defaultFor: function () { return null; },            // what the setup screen opens with: the standard battle, no mission
+    // What the setup screen opens with: the standard battle, no mission; a map drawn to scale (25 Dec, CITY-A) opens with its OWN battle, the one its briefing tells
+    // of and the one every judged battle on it was. What the player last fought there goes first either way (`firstMission`, battlesetup.js).
+    defaultFor: function (md) { var h = md && md.city122 && md.hist122; return h && BY_ID[h.type] ? { type: h.type, attacker: h.attacker | 0 } : null; },
     ownOf: ownOf, ASKS: ASKS, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
     prepare: prepare, briefing: briefing, winLine: winLine, renderRow: renderRow, onSetupClick: onSetupClick, autoDeploy: autoDeploy, echelon: echelon, buildIntel: buildIntel,
     // the commander's hooks and the verdicts (tactical_command.html calls these only while a mission is set)

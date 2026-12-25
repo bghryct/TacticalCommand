@@ -864,6 +864,7 @@
     var M = missionsOf(g);
     if (!M) return;
     var was = reason === 'restart' && lastPlan && lastPlan.map === name ? lastPlan : loadAll()[name], mi = was && was.mission;
+    if (was && was.std122) { st.mission = null; return; }     // (25 Dec) the standard battle was fought here by choice: it stays (a map to scale opens with its own battle)
     try { st.mission = mi && mi.type ? { type: mi.type, attacker: mi.attacker | 0 } : (M.defaultFor ? M.defaultFor(g.mapDef) : null); } catch (e) { st.mission = null; }
   }
 
@@ -1458,7 +1459,7 @@
       },
       support: st.support,
     };
-    if (st.mission) all[st.map].mission = st.mission;   // (round 122)
+    if (st.mission) all[st.map].mission = st.mission; else if (missionsOf(g)) all[st.map].std122 = true;   // (round 122)
     if (st.when) {                                       // (round 122) `v: 122`: 'map' here was a choice, not the lack of one
       all[st.map].v = 122; all[st.map].all = !!st.all;
       for (T = 1; T <= 2; T++) { all[st.map].sides[T].toe = st.sides[T].toe || null; all[st.map].sides[T].auto = st.sides[T].auto !== false; all[st.map].sides[T].hist = !!st.sides[T].hist; all[st.map].sides[T].sized = !!st.sides[T].sized; }
@@ -1472,7 +1473,7 @@
   }
   function keepField() {
     var st = UI.state;
-    if (st && st.when) lastPlan = { map: st.map, v: 122, all: !!st.all, sides: { 1: { mode: 'map' }, 2: { mode: 'map' } }, support: st.support, mission: st.mission };
+    if (st && st.when) lastPlan = { map: st.map, v: 122, all: !!st.all, sides: { 1: { mode: 'map' }, 2: { mode: 'map' } }, support: st.support, mission: st.mission, std122: !st.mission && !!missionsOf(UI.g) };
     close(); setMission(UI.g, UI.state); finish(false, null);
   }
   function close() {

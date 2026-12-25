@@ -58066,6 +58066,7 @@ class Game {
       // rear (`_aiReact`), and a bound leg walked him back at the enemy
       if (u.ccState === 'routed' && this.rout111 !== false) return;
       if (u.path.length && !opts.force) return;             // he is already on his leg
+      if (opts.back && ((u._bound && u._bound.back === opts.back) || (u.path.length && u._backLeg122 === u.path && u._backT122 === opts.back))) return;   // …or on the leg back that this withdrawal gave him, or next in line for it
       // A blown man is not ordered anywhere, and a winded one is not ordered to
       // run. Ordering him anyway is how an advance turns into twenty men lying
       // in a field unable to act: he is handed a leg, sprints it, collapses,
@@ -58090,6 +58091,7 @@ class Game {
       //
       // What made the difference was never the stride. See `_squadFire`.
       this._boundToward(u, s, opts.len || AICFG.boundLen, mode, opts.urgency, opts.onFail);
+      if (opts.back && u._bound) u._bound.back = opts.back;
     });
   }
 
@@ -59872,7 +59874,14 @@ class Game {
           if (u._assault || u.suppression > 0.8) continue;
           u.target = null;
         }
-        this._squadFormMove(rec, t.x, t.z, { form: 'loose', len: AICFG.boundLen * 1.8, mode: 'fast', force: true });
+        // (round 122, HOUSE's find) ONE ORDER TO GO BACK, NOT TEN A SECOND. `force` (an old leg must not keep him where he is) also passed the half-second between two orders and
+        // the question whether he is already on his way, so every man and vehicle going back had a new leg chosen and a new way searched at every pass: the frame's whole time for
+        // ways and legs, spent on men who had one. With the switch the leg of THIS withdrawal is walked to its end; any other way he may have is still replaced.
+        const back = this.backOnce122 === true ? t : null;
+        if (!back || issue || !t.back122) {
+          if (back) t.back122 = true;
+          this._squadFormMove(rec, t.x, t.z, { form: 'loose', len: AICFG.boundLen * 1.8, mode: 'fast', force: true, back });
+        }
         if (!t.smoked) { t.smoked = true; this._aiAssaultSmoke(cmd, live, t.from ? t.from.x : t.x, t.from ? t.from.z : t.z); }
         break;
       }
@@ -66618,7 +66627,9 @@ class Game {
       // wanted him moved is simply refused and asks again next tick. The
       // re-issue is a symptom of two systems both wanting him; silencing one of
       // them at the last gate does not make them agree.
-      if (!this._boundNow(u, b.goal, b.maxLen, b.mode, b.urgency) && b.onFail) b.onFail(u);
+      const gone = this._boundNow(u, b.goal, b.maxLen, b.mode, b.urgency);
+      if (!gone && b.onFail) b.onFail(u);
+      if (gone && b.back) { u._backLeg122 = u.path; u._backT122 = b.back; }     // (round 122) the leg of a withdrawal: he is left to walk it (`backOnce122`)
     }
   }
   /**
@@ -79556,6 +79567,7 @@ Game.prototype.drill122 = false;    // (round 122, BUILDINGS) a section takes a 
 Game.prototype.alarm122 = false;    // (round 122, HOUSE) nobody walks alone to the last contact reported: a man whose section has a task stays with it, a section with none goes as one (`Game._alarm122`); false = every idle man of the computer's, by himself
 Game.prototype.safeFire122 = true;   // ON (main, 25 Dec, after CITY-A's 18 battles; the player's own calls do not wait: main). (round 122, CITY-A) no battery off the map fires in a battle's first two minutes, and none where a round can reach its own side's men (`Game._safePick122`, `_layOver122`, `_checkFiring122`); OFF until battles prove it
 Game.prototype.fireMission122 = false;   // (round 122, main) a mortar section under the computer stays on one group of known enemies until its fire mission is fired (`Game._fireMission122`); OFF until battles prove it
+Game.prototype.backOnce122 = false;     // (round 122, main) a section going back is given its way once, not at every pass (see `case 'withdraw'` in `_squadRun`)
 Game.prototype.pass122 = false;     // (round 122, main) men of one side who block each other in a passage squeeze by (`Unit._undone122`)
 Game.prototype.legs122 = false;     // (round 122, main) near a house a man walks only lines that are free from where he stands (`Unit._legs122`, `_legFree122`)
 Game.prototype.upright122 = false;     // (round 122, main) a calm man on his way through a house walks; he does not crawl (`Unit._getUp122`)
