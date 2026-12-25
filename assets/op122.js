@@ -216,6 +216,9 @@
   // ---------------------------------------------------------------------------
   // A NEW CAMPAIGN
   // ---------------------------------------------------------------------------
+  /** A battlefield, and a battlegroup, as they stand before the first morning. */
+  function ground0(N) { return { side: N.side || 0, g: N.side === 1 ? [OBJ, 0] : N.side === 2 ? [0, OBJ] : [0, 0], dig: N.dig == null ? 1 : N.dig, since: -1 }; }
+  function group0(st, D, G) { return { st: 'wait', at: null, force: raise(st, D, G), tired: G.tired | 0, ammo: G.ammo == null ? 3 : G.ammo, order: null, back: [], came: null }; }
   function fresh(id, o) {
     var X = get(id), D = X && X.D, k;
     if (!D) return null;
@@ -226,15 +229,33 @@
     // "uncertain" weather: each day may have its neighbour's. The first day is the first day.
     if (o.weather === 'uncertain') for (var i = 1; i < st.wx.length; i++) { var j = clamp(i + Math.floor(rnd(st) * 3) - 1, 1, st.wx.length - 1), t = st.wx[i]; st.wx[i] = st.wx[j]; st.wx[j] = t; }
     st.weather = o.weather === 'uncertain' ? 'uncertain' : 'history';
-    for (k in X.N) if (!X.N[k].source) st.nodes[k] = { side: X.N[k].side || 0, g: X.N[k].side === 1 ? [OBJ, 0] : X.N[k].side === 2 ? [0, OBJ] : [0, 0], dig: X.N[k].dig == null ? 1 : X.N[k].dig, since: -1 };
+    for (k in X.N) if (!X.N[k].source) st.nodes[k] = ground0(X.N[k]);
     for (k in X.B) st.bridges[k] = { st: X.B[k].st || 'up', work: 0, blow: null };
-    D.groups.forEach(function (G) { st.groups[G.id] = { st: 'wait', at: null, force: raise(st, D, G), tired: G.tired | 0, ammo: G.ammo == null ? 3 : G.ammo, order: null, back: [], came: null }; });
+    D.groups.forEach(function (G) { st.groups[G.id] = group0(st, D, G); });
     D.fronts.forEach(function (f) { st.rp[1][f.id] = 0; st.rp[2][f.id] = 0; });
     dawn(st);
     return st;
   }
-  /** A save from disk, or null if this build cannot play it. */
-  function revive(st) { return st && st.v === 1 && get(st.op) && st.groups && st.nodes ? st : null; }
+  /** A save from disk, or null if this build cannot play it. A campaign is changed while people play it: what this build has and the save has not yet (a
+   *  battlegroup, a battlefield, a bridge, a front) is put in as it stands at the start, and what is no longer there is taken out of it; if one of today's
+   *  battles was about that, the day begins again with its orders. And a battle not fought yet is given the map there is now: one may have come, or gone. */
+  function revive(st) {
+    var X = st && st.v === 1 && get(st.op), D = X && X.D, lost = 0, k;
+    if (!X || !st.groups || !st.nodes || !st.bridges || !st.rp || !(st.day >= 0)) return null;
+    for (k in st.groups) if (!X.G[k]) { delete st.groups[k]; lost++; }
+    for (k in st.nodes) if (!X.N[k] || X.N[k].source) { delete st.nodes[k]; lost++; }
+    for (k in st.bridges) if (!X.B[k]) delete st.bridges[k];
+    for (k in X.N) if (!X.N[k].source && !st.nodes[k]) st.nodes[k] = ground0(X.N[k]);
+    for (k in X.B) if (!st.bridges[k]) st.bridges[k] = { st: X.B[k].st || 'up', work: 0, blow: null };
+    D.groups.forEach(function (G) { if (!st.groups[G.id]) st.groups[G.id] = group0(st, D, G); });
+    D.fronts.forEach(function (f) { [1, 2].forEach(function (s) { if (st.rp[s] && st.rp[s][f.id] == null) st.rp[s][f.id] = 0; }); });
+    if (lost) for (k in st.groups) { var g = st.groups[k]; if (g.at && !X.N[g.at]) { g.st = 'gone'; g.at = null; } g.order = null; }
+    st.battles = st.battles || [];
+    if (st.battles.some(function (b) { return !X.N[b.node] || [1, 2].some(function (s) { return b.sides[s].some(function (id) { return !X.G[id]; }); }); })) { st.battles = []; if (st.phase === 'battles') st.phase = 'orders'; }
+    if (lost && st.phase === 'orders') { staff(st, 1); staff(st, 2); }
+    st.battles.forEach(function (b) { if (!b.done) b.map = mapFor(st, b); });
+    return st;
+  }
 
   // ---------------------------------------------------------------------------
   // READING THE FIELD
@@ -776,7 +797,6 @@
     var X = of(st), a = b.att || b.first, d = foe(a), n = b.node, Q = st.nodes[n], ga = r.g[a - 1], out = { by: r.by, won: r.won, g: r.g.slice(), how: r.how || '', why: r.why || '', mins: r.mins || 0, node: n, att: a, losses: { 1: 0, 2: 0 }, hulls: { 1: 0, 2: 0 }, rows: [], medals: [], text: [], had: { 1: 0, 2: 0 } };
     // a live attack that the mission calls taken has taken it, whatever flag still flies in a corner
     var falls = r.won === a && (ga >= TAKE || r.by === 'live'), stays = !falls && ga >= FOOT;
-    if (r.by === 'live' && r.won === d && b.was === false && ga < 3) stays = false;
     var field = falls ? a : stays ? 0 : d;
     out.falls = falls; out.stays = stays;
     [1, 2].forEach(function (s) {
@@ -800,7 +820,7 @@
           q.men = pack(now);
           if (now.length && q.battles >= 2 && q.vet < 2 && gone < n0 * 0.5 && rnd(st) < (r.won === s ? 0.4 : 0.2)) { q.vet++; out.rows.push({ side: s, group: gid, uid: q.uid, name: q.name, lead: q.lead, up: q.vet }); }
           if (gone || (K[q.uid] | 0) > 0) out.rows.push({ side: s, group: gid, uid: q.uid, name: q.name, lead: q.lead, pl: PL[q.uid] || '', t: q.t, lost: gone, left: now.length, kills: K[q.uid] | 0, hull: hull });
-          var deed = (K[q.uid] | 0) + (r.won === s && now.length && gone >= n0 * 0.5 && !hull ? 4 : 0), set = medalsOf(X.D, X.G[gid], q.t);
+          var deed = (K[q.uid] | 0) + (r.won === s && now.length && gone >= n0 * 0.5 && !hull ? 4 : 0), set = medalsOf(X.D, X.G[gid], q);
           if (now.length && set.length && deed >= 7) { var lvl = Math.min(set.length - 1, (deed >= 14 ? 1 : 0) + (q.medals.length ? 1 : 0)); if (q.medals.indexOf(set[lvl]) < 0) { q.medals.push(set[lvl]); out.medals.push({ side: s, group: gid, lead: q.lead, name: q.name, medal: set[lvl] }); } }
         });
         g.tired = Math.min(3, g.tired + (gi === 0 && (s === a || field !== s) ? 2 : 1)); g.ammo = Math.max(0, g.ammo - 1); g.fought = st.day;
@@ -840,7 +860,12 @@
   function people(D, s) { return D.sides[s].people || D.sides[s].name; }
   /** A battlegroup inside a sentence: the 1st Parachute Brigade, Kampfgruppe Walther. */
   function un(G) { var n = low(G.name); return /^the /.test(n) ? n : /^\d/.test(n) || /(Group|Brigade|Infantry|Division|Regiment)$/.test(n) ? 'the ' + n : n; }
-  function medalsOf(D, G, t) { return (D.medals || {})[nationOf(D, G, t)] || []; }
+  /** The decorations of the army that squad q belongs to, lowest first. Where an army has one for its men and another for its officers the definition names
+   *  both, ['the men’s', 'the officers’'], and the rank of whoever leads the squad decides (a rank of its company, platoon and troop leaders is an officer's). */
+  function medalsOf(D, G, q) {
+    var n = nationOf(D, G, q.t), N = (D.names || {})[n] || {}, rank = String(q.lead || '').split(' ')[0], officer = [].concat(N.company || [], N.platoon || [], N.troop || []).indexOf(rank) >= 0;
+    return ((D.medals || {})[n] || []).map(function (m) { return typeof m === 'string' ? m : m[officer ? 1 : 0]; });
+  }
   /** The attackers move up: the lead, and whatever is on wheels. The rest go back to the start line. */
   function enter(st, b, a) {
     var X = of(st);
@@ -868,10 +893,12 @@
   function cap(s) { return String(s).charAt(0).toUpperCase() + String(s).slice(1); }
   /** Falling back costs men and guns; with nowhere to go it costs the battlegroup. */
   function retreat(st, gid, n, out) {
-    var X = of(st), G = X.G[gid], g = st.groups[gid], w = G.static ? null : way0(st, n, G.side, G) || way0(st, n, G.side, {}), f = g.force, lost = 0;
+    var X = of(st), G = X.G[gid], g = st.groups[gid], w = G.static ? null : way0(st, n, G.side, G) || way0(st, n, G.side, {}), f = g.force, men = menIn(f), guns = hullsIn(f), lost;
     if (!w) { dissolve(st, gid, 'captured', out); return; }
-    if (w.boats) lost = ferry(st, gid, true);
-    else squadsOf(f).forEach(function (q) { var m = unpack(q.men), hull = isHull(q.t), k = 0; for (var i = 0; i < m.length; i++) if (rnd(st) < (hull ? 0.2 : 0.07)) k++; if (k) { m.splice(Math.max(0, m.length - k), k); lost += k; q.lost += k; q.men = pack(m); } });
+    if (w.boats) ferry(st, gid, true);
+    else squadsOf(f).forEach(function (q) { var m = unpack(q.men), hull = isHull(q.t), k = 0; for (var i = 0; i < m.length; i++) if (rnd(st) < (hull ? 0.2 : 0.07)) k++; if (k) { m.splice(Math.max(0, m.length - k), k); q.lost += k; q.men = pack(m); } });
+    men -= menIn(f); guns -= hullsIn(f);
+    lost = [men > 0 ? men + (men === 1 ? ' man' : ' men') : '', guns > 0 ? guns + (guns === 1 ? ' vehicle or gun' : ' vehicles and guns') : ''].filter(Boolean).join(' and ');
     g.came = n; g.at = w.to; g.dug = 0; g.on = false; bury(st, gid);
     tell(st, 'back', G.side, w.to, cap(un(G)) + ' fell back to ' + low(X.N[w.to].name) + (lost ? ', leaving ' + lost + ' behind.' : '.'), { group: gid });
     if (out) out.text.push(cap(un(G)) + ' fell back to ' + low(X.N[w.to].name) + '.');
@@ -1137,6 +1164,6 @@
     ratio: ratio, chances: chances, track: track, support: support, sorted: sorted, kit: kit,
     pack: pack, unpack: unpack, count: count, isHull: isHull, squadsOf: squadsOf, menIn: menIn, hullsIn: hullsIn, estOf: estOf, strength: strength, health: health, worthOf: worthOf,
     purse: purse, costOf: costOf, replace: replace, catalogue: catalogue, buy: buy, moveSquad: moveSquad, dismiss: dismiss, autoRequisition: autoRequisition,
-    holds: holds, valueOf: valueOf, finish: finish, ending: ending, nationOf: nationOf,
+    holds: holds, valueOf: valueOf, finish: finish, ending: ending, nationOf: nationOf, medalsOf: medalsOf,
   };
 })();

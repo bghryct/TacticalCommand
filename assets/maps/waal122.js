@@ -35,6 +35,15 @@
     });
     for (i = 0; i < N * N; i++) if (C.stone[i]) T.type[(((i / N) | 0) + off) * G + i % N + off] = hsh(i % N, (i / N) | 0, 47) < 0.7 ? Y.cobble : Y.gravel;      // the groynes, pitched with stone
     T._levelLock = { y: C.D.water * HSCALE, of: window.game && window.game.mapDef };
+    boats(off);
+  }
+  /** THE FORDS ARE THE BOATS' COURSES: men go over, vehicles do not. Every cell of them gets class 1 in the layer the bridges' decks use
+   *  (`Bridges120.cap`: `Pathfinder.passable` refuses a vehicle of a higher class, men have none), so a tank sent north drives to the bank and
+   *  holds there. The Guards' tanks stood on the south shore and fired across. `Bridges120.clear` takes it away with the map. */
+  function boats(off) {
+    var B = window.Bridges120, g = window.game, n = 0; if (!B || !B._ensure || !g || !g.pathfinder || !FORD) return;
+    B._ensure(g); for (var i = 0; i < N * N; i++) if (FORD[i]) { B.cap[(((i / N) | 0) + off) * GRID + i % N + off] = 1; n++; }
+    if (n) { B.any = true; B.minCls = 1; g.pathfinder.deck120 = B.cap; }
   }
 
   function dress(c, C, off) {

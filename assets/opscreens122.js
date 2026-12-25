@@ -185,7 +185,7 @@
   function linkOf(X, a, b) { var r = null; X.adj[a].forEach(function (e) { if (e.to === b) r = e.l; }); return r; }
   function flags(X, ids, side, me) { return ids.map(function (id) { return arm(X.G[id], side === me ? 'own' : 'foe'); }).join(''); }
   function rung(st, X, r, ui, flank) {
-    var me = st.player, theirs = r.theirs.filter(function (id) { return Op().known(st, id); }), fight = r.battle || r.contested;
+    var me = st.player, theirs = r.theirs.filter(function (id) { return Op().known(st, id); }), fight = st.phase === 'battles' ? st.battles.some(function (b) { return b.node === r.node && !b.done; }) : r.battle || r.contested;
     return '<li class="rg' + (flank ? ' flank' : '') + (r.contested ? ' con' : '') + (ui.node === r.node ? ' sel' : '') + '"><button type="button" data-do="node" data-v="' + r.node + '" title="' + esc(X.N[r.node].about || '') + '">' + ring(r.g, r.side, me) +
       '<span class="rg-n">' + esc(place(X.N[r.node])) + '</span><span class="rg-f">' + flags(X, r.mine, me, me) + flags(X, theirs, 0, me) + '</span>' + (fight ? '<em>fighting</em>' : '') + '</button></li>';
   }
@@ -257,16 +257,27 @@
     att: [[1, 'Press on', 'More ground, and more men lost'], [0, 'Attack', 'As the staff would fight it'], [-1, 'Spare the men', 'Stop early: less ground, fewer men lost']],
     def: [[1, 'Hold at any price', 'More ground kept, and more men lost'], [0, 'Hold', 'As the staff would fight it'], [-1, 'Give ground', 'Fall back in time: less ground, fewer men lost']],
   };
+  /** What the place is about, for this side in this battle; `again` where it was ours before and has to be taken back. */
+  function briefOf(st, N, b, me) { var q = (N.brief || {})[me] || {}, d = st.firsts[b.node + ':' + me]; return b.att !== me ? q.def || '' : q.again && d != null && d < st.day ? q.again : q.att || ''; }
+  /** What he can do about them, in a sentence. The list goes by the clock: the one battle he can take himself may be the last of it, below the edge of the page. */
+  function chances(st, X, can) {
+    var left = st.battles.filter(function (b) { return !b.done; }), own = can ? left.filter(function (b) { return b.map; }) : [], at = [];
+    if (!st.battles.length) return 'A quiet day. The night comes next.';
+    if (!left.length) return 'All of them are decided. The night comes next.';
+    if (!own.length) return 'No battlefield ' + (left.length < st.battles.length ? 'that is left' : 'of today') + ' has a map yet: the staff fights ' + (left.length === 1 ? 'it' : 'them all') + ', by the rules.';
+    own.forEach(function (b) { var n = named(X.N[b.node]); if (at.indexOf(n) < 0) at.push(n); });
+    return 'You can take command at ' + at.join(', ').replace(/, ([^,]*)$/, ' and $1') + (own.length < left.length ? '. The staff fights the rest.' : ', or leave ' + (own.length > 1 ? 'them' : 'it') + ' to the staff.');
+  }
   /** What the orders came to: the day's battles. */
   function battlesPanel(st, X) {
     var A = Op(), D = X.D, me = st.player, left = st.battles.filter(function (b) { return !b.done; }).length;
-    var o = '<header class="pn-h"><h2>' + (st.battles.length ? many(st.battles.length, 'battle') + ' today' : 'No battle today') + '</h2><p>' + (left ? 'Take command of any that has a map. The staff fights the rest.' : 'All of them are decided. The night comes next.') + '</p></header>';
+    var o = '<header class="pn-h"><h2>' + (st.battles.length ? many(st.battles.length, 'battle') + ' today' : 'No battle today') + '</h2><p>' + esc(chances(st, X, S && S.hooks.fight)) + '</p></header>';
     if (!left && D.history && D.history.days && D.history.days[st.day]) o += '<h3>The same day in 1944</h3><p class="dim" style="margin-bottom:12px">' + esc(D.history.days[st.day]) + '</p>';
     return o + st.battles.map(function (b) {
       var N = X.N[b.node], att = b.att, who = function (s) { return b.sides[s].map(function (id) { return arm(X.G[id], s === me ? 'own' : 'foe') + esc(X.G[id].short || X.G[id].name); }).join('<br>'); }, has = !!b.map, hr = Math.floor(b.hour / 60), mi = Math.round(b.hour % 60);
       return '<article class="bt' + (b.done ? ' done' : '') + '"><h4><span>' + esc(A.placeOf(st, b).title) + '</span><time>' + hr + '.' + (mi < 10 ? '0' : '') + mi + '</time></h4><div class="bt-s"><div><small>' + (att === me ? 'We attack' : att ? 'We defend' : 'Both attack') + '</small>' + who(me) + '</div><div><small>' + (att === me ? 'They defend' : att ? 'They attack' : '') + '</small>' + who(A.foe(me)) + '</div></div>' +
         (b.done ? '<button type="button" class="lnk" data-do="report" data-v="' + b.id + '">The report</button><p class="res ' + (b.done.won === me ? 'good' : b.done.won ? 'bad' : '') + '">' + esc(b.done.text.join(' ')) + '</p>'
-          : '<p class="dim">' + esc(((N.brief || {})[me] || {})[att === me ? 'att' : 'def'] || '') + '</p>' + roadLine(b, me) + '<div class="bt-b">' + (has && S && S.hooks.fight ? '<button type="button" class="pri" data-do="fight" data-v="' + b.id + '">Take command</button>' : '<span class="nomap">No map of this place yet: the staff fights it, by the rules. Tell them how.</span>') + '<span class="bt-l">' + (has && S && S.hooks.fight ? 'or the staff:' : '') + '</span>' + WAYS[att === me ? 'att' : 'def'].map(function (w) { return '<button type="button" data-do="resolve" data-v="' + b.id + '" data-p="' + w[0] + '" title="' + esc(w[2]) + '">' + esc(w[1]) + '</button>'; }).join('') + '</div>') + '</article>';
+          : '<p class="dim">' + esc(briefOf(st, N, b, me)) + '</p>' + roadLine(b, me) + '<div class="bt-b">' + (has && S && S.hooks.fight ? '<button type="button" class="pri" data-do="fight" data-v="' + b.id + '">Take command</button>' : '<span class="nomap">No map of this place yet: the staff fights it, by the rules. Tell them how.</span>') + '<span class="bt-l">' + (has && S && S.hooks.fight ? 'or the staff:' : '') + '</span>' + WAYS[att === me ? 'att' : 'def'].map(function (w) { return '<button type="button" data-do="resolve" data-v="' + b.id + '" data-p="' + w[0] + '" title="' + esc(w[2]) + '">' + esc(w[1]) + '</button>'; }).join('') + '</div>') + '</article>';
     }).join('');
   }
 
@@ -408,7 +419,7 @@
   }
   /** Before the battle: what is asked, who is there, what helps us, and who goes. */
   function battlePage(st, X, b, ui) {
-    var A = Op(), me = st.player, N = X.N[b.node], at = b.att === me, w = A.weather(st), t = ((N.brief || {})[me] || {})[at ? 'att' : 'def'] || N.about || '', F = A.field(st, b, me), T = W.FIRE_SUPPORT_TABLE || {}, by = (b.fire && b.fire[me].by) || {}, gun = function (k) { return A.GUNS[k] || T[k] || { name: k }; }, sup = b.support[me] || {}, keys = Object.keys(sup).filter(function (k) { return sup[k] > 0; });
+    var A = Op(), me = st.player, N = X.N[b.node], at = b.att === me, w = A.weather(st), t = briefOf(st, N, b, me) || N.about || '', F = A.field(st, b, me), T = W.FIRE_SUPPORT_TABLE || {}, by = (b.fire && b.fire[me].by) || {}, gun = function (k) { return A.GUNS[k] || T[k] || { name: k }; }, sup = b.support[me] || {}, keys = Object.keys(sup).filter(function (k) { return sup[k] > 0; });
     var o = '<div class="pg-a"><header class="pn-h"><h2>' + esc(A.placeOf(st, b).title) + '</h2><p>' + esc(when(st, b)) + '. ' + esc(w.sky) + '.</p></header><p class="task">' + esc(t) + '</p>' + roadLine(b, me);
     var P = W.OpLive122 && W.OpLive122.plan ? W.OpLive122.plan(st, b) : null;
     o += '<h3>How it is decided</h3>' + decided(N, b, me, P);
@@ -433,13 +444,24 @@
     if (next.length) o += '<h3>Where it leaves us</h3><ul class="nws">' + next.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
     var md = r.medals.filter(function (m) { return m.side === me; }); if (md.length) o += '<h3>Decorations</h3><ul class="sup">' + md.map(function (m) { return '<li><b>' + esc(m.lead || m.name) + '</b><span>' + esc(m.medal) + '</span></li>'; }).join('') + '</ul>';
     var rows = r.rows.filter(function (q) { return q.side === me && q.left != null; }).sort(function (a, c2) { return b.sides[me].indexOf(a.group) - b.sides[me].indexOf(c2.group); }), up = {}, head = ''; r.rows.forEach(function (q) { if (q.up != null) up[q.uid + q.group] = q.up; });
-    o += '</div><div class="pg-b"><h3>Our squads</h3>' + (rows.length ? '<table class="los sqs"><thead><tr><th>Squad</th><th>Lost</th><th>Left</th><th>Kills</th></tr></thead><tbody>' + rows.map(function (q) { var h = [b.sides[me].length > 1 ? X.G[q.group].name : '', q.pl || ''].filter(Boolean).join(', '), n = h !== head; head = h; return (n && h ? '<tr class="bg"><td colspan="4">' + esc(h) + '</td></tr>' : '') + '<tr class="' + (q.left ? '' : 'gone') + '"><td><b>' + esc(q.name) + '</b> <span>' + esc(q.lead || '') + (up[q.uid + q.group] != null ? ', now ' + GRADE[up[q.uid + q.group]].toLowerCase() : '') + '</span></td><td>' + q.lost + '</td><td>' + (q.left || 'none') + '</td><td>' + q.kills + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="dim">No losses.</p>') + '</div>';
+    o += '</div><div class="pg-b"><h3>Our squads</h3>' + (rows.length ? '<table class="los sqs"><thead><tr><th>Squad</th><th>Lost</th><th>Left</th><th>Kills</th></tr></thead><tbody>' + rows.map(function (q) { var h = [b.sides[me].length > 1 ? X.G[q.group].name : '', q.pl || ''].filter(Boolean).join(', '), n = h !== head; head = h; return (n && h ? '<tr class="bg"><td colspan="4">' + esc(h) + '</td></tr>' : '') + '<tr class="' + (q.left ? '' : 'gone') + '"><td><b>' + esc(q.name) + '</b> <span>' + esc(q.lead || '') + (up[q.uid + q.group] != null ? ', now ' + GRADE[up[q.uid + q.group]].toLowerCase() : '') + '</span></td><td>' + q.lost + '</td><td>' + (q.left || 'none') + '</td><td>' + q.kills + '</td></tr>'; }).join('') + '</tbody></table>' + (r.had && rows.reduce(function (n, q) { return n + (A.isHull(q.t) ? 0 : q.lost + (q.left | 0)); }, 0) < r.had[me] ? '<p class="dim" style="margin-top:10px">Only squads with losses or kills are listed.</p>' : '') : '<p class="dim">No losses.</p>') + '</div>';
     return o;
   }
+  /** What stands at the end, whatever the verdict is called: how far the road is open, and whose the bridges are. */
+  function reached(st, X) {
+    var R = roadOpen(st, X.D), me = st.player, last = R.last && X.N[R.last], mine = 0, theirs = 0, down = 0, all = 0, w = [];
+    for (var id in X.B) { all++; if (st.bridges[id].st === 'blown') down++; else if (Op().holder(st, X.B[id].guard) === me) mine++; else theirs++; }
+    var t = !R.all ? '' : (R.side === me ? 'Our' : 'Their') + ' road is open ' + (last && !last.source ? 'to ' + named(last) + ', ' + R.km + ' of ' + R.all + ' km. ' : 'nowhere. ');
+    if (!all) return t.trim();
+    if (mine === all) return t + 'All ' + num(all) + ' bridges are ours.';
+    if (theirs === all) return t + 'All ' + num(all) + ' bridges are theirs.';
+    if (mine) w.push('we hold ' + num(mine)); if (down) w.push(num(down) + (down === 1 ? ' is down' : ' are down')); if (theirs) w.push(num(theirs) + (theirs === 1 ? ' is theirs' : ' are theirs'));
+    return t + 'Of the ' + num(all) + ' bridges ' + (w.length < 2 ? w.join('') : w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1]) + '.';
+  }
   function overPage(st, X) {
-    var A = Op(), D = X.D, me = st.player, foe = A.foe(me), e = A.ending(st), q = st.over, H = D.history || {}, real = null, won = st.log.filter(function (l) { return l.won === me; }).length;
+    var A = Op(), D = X.D, me = st.player, foe = A.foe(me), e = A.ending(st), q = st.over, H = D.history || {}, real = null, won = st.log.filter(function (l) { return l.won === me; }).length, got = reached(st, X);
     D.endings.forEach(function (x) { if (x.id === H.ending) real = x; });
-    var o = '<div class="pg-a"><header class="pn-h"><h2>' + esc(e.title) + '</h2><p>' + esc(e.grade[me]) + '</p></header><p class="task">' + esc(e.text[me]) + '</p>';
+    var o = '<div class="pg-a"><header class="pn-h"><h2>' + esc(e.title) + '</h2><p>' + esc(e.grade[me]) + '</p></header><p class="task">' + esc(e.text[me]) + '</p>' + (got ? '<h3>What was reached</h3><p>' + esc(got) + '</p>' : '');
     if (real) o += '<h3>In September 1944</h3><p>' + (real.id === e.id ? 'It ended this way.' : 'It ended with ' + esc(real.title.charAt(0).toLowerCase() + real.title.slice(1)) + '.') + '</p>';
     o += '<table class="los"><thead><tr><th>In ' + many(st.log.length, 'battle') + '</th><th>We</th><th>They</th></tr></thead><tbody><tr><td>Battles won</td><td>' + won + '</td><td>' + st.log.filter(function (l) { return l.won === foe; }).length + '</td></tr><tr><td>Men lost</td><td>' + q.lost[me] + '</td><td>' + q.lost[foe] + '</td></tr><tr><td>Vehicles and guns lost</td><td>' + q.hulls[me] + '</td><td>' + q.hulls[foe] + '</td></tr></tbody></table></div>';
     var best = []; X.order.forEach(function (id) { if (X.G[id].side === me) A.squadsOf(st.groups[id].force).forEach(function (s) { if (s.men && (s.kills || s.medals.length)) best.push({ s: s, g: X.G[id] }); }); });
@@ -522,6 +544,8 @@
     return o;
   }
 
+  /** How wide a name will be on the map, near enough without a page to measure it on: an "m" takes three times the room of an "l". */
+  function wide(t) { var n = 0; String(t).split('').forEach(function (c) { n += /[mwMW]/.test(c) ? 10.5 : /[ijl.,'’ ]/.test(c) ? 3.6 : /[tfr-]/.test(c) ? 4.4 : /[A-Z]/.test(c) ? 8.4 : 7.2; }); return n; }
   /** Names and battlegroups around the battlefields, each where there is room, with a line to its place when it stands off. */
   function overlay(st, X, ui, V, w, h, opt) {
     opt = opt || {};
@@ -530,6 +554,8 @@
     if (ui.gid && st.phase === 'orders') A.options(st, ui.gid).forEach(function (o) { if (o.to !== st.groups[ui.gid].at) can[o.to] = o.k; });
     var nodes = Object.keys(X.N).filter(function (n) { return !(opt.hide && opt.hide[n]) && !(opt.only && opt.only.indexOf(n) < 0); }).map(function (n) { var N = X.N[n], p = S1(M.at(N.at[0], N.at[1])); return { n: n, N: N, x: p[0], y: p[1], in: p[0] > 4 && p[1] > 4 && p[0] < w - 4 && p[1] < h - 4 }; }).filter(function (q) { return q.in; });
     for (var pass = 0; pass < 12; pass++) nodes.forEach(function (a, i) { nodes.forEach(function (b, j) { if (j <= i) return; var dx = b.x - a.x, dy = b.y - a.y, L = Math.sqrt(dx * dx + dy * dy) || 1, m = (a.N.source || b.N.source ? 21 : 25) - L; if (m <= 0) return; a.x -= dx / L * m / 2; a.y -= dy / L * m / 2; b.x += dx / L * m / 2; b.y += dy / L * m / 2; }); });
+    // the frame of the printed sheet: a name that lies across it cannot be read
+    var e0 = S1([-7, -7]), e1 = S1([0, 0]), e2 = S1([M.w, M.h]), e3 = S1([M.w + 7, M.h + 7]), frame = function (b) { return (b[0] < e1[0] + 2 && b[2] > e0[0] - 2) || (b[0] < e3[0] + 2 && b[2] > e2[0] - 2) || (b[1] < e1[1] + 1 && b[3] > e0[1] - 1) || (b[1] < e3[1] + 1 && b[3] > e2[1] - 1); };
     var over = function (a, b) { return Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1])); };
     nodes.forEach(function (q) { var r = q.N.source ? 8 : 13; took.push([q.x - r, q.y - r, q.x + r, q.y + r]); });
     if (opt.block) took.push(opt.block);
@@ -539,7 +565,7 @@
       for (var R = 0; R < far; R++) for (var k = 0; k < 16; k++) {
         var a = k * Math.PI / 8, dx = Math.cos(a), dy = Math.sin(a), d = 13 + R * 11, cx = x + dx * (d + bw / 2), cy = y + dy * (d + bh / 2), b = [cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2];
         var c = R * 26 - (dx * px + dy * py) * 22, i;
-        if (b[0] < 3 || b[1] < 3 || b[2] > w - 3 || b[3] > h - 3) c += 4000;
+        if (b[0] < 3 || b[1] < 3 || b[2] > w - 3 || b[3] > h - 3) c += 4000; else if (frame(b)) c += 60;
         for (i = 0; i < took.length; i++) c += over([b[0] - 2, b[1] - 1, b[2] + 2, b[3] + 1], took[i]) * 9;
         if (c < bc) { bc = c; best = b; }
       }
@@ -549,7 +575,7 @@
     var link = function (q, b, c) { var cx = Math.max(b[0], Math.min(b[2], q.x)), cy = Math.max(b[1], Math.min(b[3], q.y)), dx = cx - q.x, dy = cy - q.y, L = Math.sqrt(dx * dx + dy * dy); if (L < 17) return; lines += '<path class="' + c + '" d="M' + r1(q.x + dx / L * 12) + ' ' + r1(q.y + dy / L * 12) + 'L' + r1(cx) + ' ' + r1(cy) + '"/>'; };
     // names first: they stay close
     nodes.forEach(function (q) {
-      var t = place(q.N).replace(/^The /, 'The '), sz = q.N.source ? 5.1 : 6.3, b = find(q.x, q.y, t.length * sz + 4, 13, 1, 0.2, 2), k = can[q.n];
+      var t = place(q.N).replace(/^The /, 'The '), b = find(q.x, q.y, wide(t) * (q.N.source ? 0.81 : 1) + 6, 13, 1, 0.2, 2), k = can[q.n];
       out += '<button type="button" class="nd' + (q.N.source ? ' src s' + (q.N.source === me ? 'own' : 'foe') : '') + (k ? ' can ' + k : '') + (ui.node === q.n ? ' sel' : '') + '" data-do="' + (k ? 'goto' : 'node') + '" data-v="' + q.n + '" style="left:' + r1(q.x) + 'px;top:' + r1(q.y) + 'px" title="' + esc(k ? (k === 'attack' ? 'Attack ' : 'March to ') + named(q.N) : q.N.about || '') + '" aria-label="' + esc(place(q.N)) + '">' + (q.N.source ? '<i></i>' : ring(st.nodes[q.n].g, A.holder(st, q.n), me)) + '</button><span class="nl' + (q.N.source ? ' src' : '') + '" style="left:' + r1(b[0]) + 'px;top:' + r1(b[1]) + 'px;width:' + r1(b[2] - b[0]) + 'px">' + esc(t) + '</span>';
     });
     // then who is there: with their names on a front, as symbols on the whole map
@@ -575,7 +601,7 @@
       if (taken[t[0]] || t[3] > (full ? 3 : 2)) return;
       var p = S1(M.at(t[1], t[2])), r = t[4] / UNIT / u, tw = t[0].length * (t[3] === 1 ? 6.4 : 5.2) + 2, i, hit = 0, b = null, c = [[p[0] - tw / 2, p[1] + r + 1], [p[0] + r + 3, p[1] - 6], [p[0] - r - tw - 3, p[1] - 6], [p[0] - tw / 2, p[1] - r - 13]];
       if (p[0] < 8 || p[1] < 8 || p[0] > w - 8 || p[1] > h - 8) return;
-      for (var k = 0; k < c.length && !b; k++) { var z = [c[k][0], c[k][1], c[k][0] + tw, c[k][1] + 12]; hit = z[0] < 2 || z[2] > w - 2 || z[1] < 2 || z[3] > h - 2 ? 1 : 0; for (i = 0; i < took.length && !hit; i++) hit = over(z, took[i]); if (!hit) b = z; }
+      for (var k = 0; k < c.length && !b; k++) { var z = [c[k][0], c[k][1], c[k][0] + tw, c[k][1] + 12]; hit = z[0] < 2 || z[2] > w - 2 || z[1] < 2 || z[3] > h - 2 || frame(z) ? 1 : 0; for (i = 0; i < took.length && !hit; i++) hit = over(z, took[i]); if (!hit) b = z; }
       if (!b) return;
       took.push(b);
       out += '<span class="tn t' + t[3] + '" style="left:' + r1(b[0]) + 'px;top:' + r1(b[1]) + 'px">' + esc(t[0]) + '</span>';
@@ -687,7 +713,7 @@
   }
   function open(st, hooks, ui) {
     S = { st: st, hooks: hooks || {}, ui: Object.assign({ tab: 'all', gid: null, node: null }, ui), view: null, raf: 0, drawn: null };
-    build().classList.add('on');
+    var d9 = build(); d9.classList.toggle('p2', st.player === 2); d9.classList.add('on');
     draw();
     W.addEventListener('resize', onSize);
     W.addEventListener('keydown', onKey, true);
@@ -710,7 +736,10 @@
     s.textContent = [
       '#ops122{--font:var(--u7-font,"Avenir Next",Avenir,"Segoe UI",Roboto,sans-serif);--ink:#0b0d0b;--pan:#101311;--raise:#1c211d;--raise2:#272e27;--line:#2c322c;--line2:#4b5644;--khaki:#cfb87c;--kdim:#8d7f58;--text:#dedccd;--dim:#a3a694;--faint:#7b8070;',
       '  --own:#7db2e8;--foe:#e3806f;--nob:#a9ad9c;--good:#86b96f;--warn:#dba955;--bad:#dc6f5c;--pown:#1d4f8c;--pfoe:#a02c1d;--pnob:#6d6547;--paper:#d6caa6;',
+      '  --owna:125,178,232;--foea:227,128,111;--oroad:#3f86d6;--froad:#c44a36;--osel:#0e3a70;--ocan:29,79,140;--ochip:#eef1ea;--fchip:#f6e8e0;',
       '  position:fixed;inset:0;z-index:940;display:none;background:var(--ink);color:var(--text);font:12px/1.45 var(--font);-webkit-font-smoothing:antialiased;user-select:none}',
+      // whoever plays the Germans has his own men red here as well, as they are on the field he goes to
+      '#ops122.p2{--own:#e3806f;--foe:#7db2e8;--pown:#a02c1d;--pfoe:#1d4f8c;--owna:227,128,111;--foea:125,178,232;--oroad:#c44a36;--froad:#3f86d6;--osel:#6e1c10;--ocan:160,44,29;--ochip:#f6e8e0;--fchip:#eef1ea}',
       '#ops122.on{display:grid;grid-template-columns:minmax(218px,250px) minmax(380px,1.05fr) minmax(400px,1fr);grid-template-rows:54px minmax(0,1fr) 24px 54px;grid-template-areas:"top top top" "left map right" "left key right" "bar bar bar"}',
       '#ops122 button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:left}',
       '#ops122 button:focus-visible{outline:2px solid var(--khaki);outline-offset:1px}',
@@ -729,7 +758,7 @@
       '.rg button{display:grid!important;grid-template-columns:24px 1fr auto;align-items:center;gap:0 7px;width:100%;padding:2px 6px!important;border-radius:3px;min-height:27px}.rg button:hover{background:var(--raise)}.rg.sel button{background:var(--raise2)}.rg-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rg.flank{padding-left:17px}.rg.flank .rg-n{color:var(--dim)}',
       '.rg-f{display:flex;gap:2px}.rg em{grid-column:2/4;font-style:normal;font-size:11px;color:var(--warn);line-height:1.2;padding-bottom:3px}.lk{height:9px;margin-left:17px;border-left:3px solid #4a4a3e;position:relative}.lk.open{border-color:var(--khaki)}.lk.br{height:15px}.lk .span{position:absolute;left:-10.5px;top:1.5px;background:var(--pan)}',
       '.ring{width:24px;height:24px;fill:none;stroke-width:2.6;display:block}.r-own{stroke:var(--own)}.r-foe{stroke:var(--foe)}.r-nob{stroke:#575c4e}.r-in{stroke:none}.r-in.own{fill:var(--own)}.r-in.foe{fill:var(--foe)}.r-in.nob{fill:#575c4e}',
-      '.arm{width:18px;height:14px;fill:none;stroke-width:1.3;stroke-linejoin:round;flex:none;overflow:visible}.arm .a-b{fill:rgba(125,178,232,.18)}.arm.own{stroke:var(--own)}.arm.foe{stroke:var(--foe)}.arm.foe .a-b{fill:rgba(227,128,111,.18)}.arm .a-w{stroke-width:2.6;stroke-linecap:round}',
+      '.arm{width:18px;height:14px;fill:none;stroke-width:1.3;stroke-linejoin:round;flex:none;overflow:visible}.arm .a-b{fill:rgba(var(--owna),.18)}.arm.own{stroke:var(--own)}.arm.foe{stroke:var(--foe)}.arm.foe .a-b{fill:rgba(var(--foea),.18)}.arm .a-w{stroke-width:2.6;stroke-linecap:round}',
       '.span{width:18px;height:12px;fill:none;stroke:var(--text);stroke-width:1.5;flex:none}.span.b-blown{stroke:var(--faint)}.span .x{stroke:var(--bad);stroke-width:1.8}.span.b-bailey{stroke:var(--khaki)}.span.b-bailey path+path{stroke-width:1}',
       // the right-hand panel
       '.op-r{grid-area:right;overflow:auto;padding:14px 18px 22px;background:var(--pan);border-left:1px solid var(--line);user-select:text;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}.pn-h{margin-bottom:12px}.pn-h p{color:var(--dim);margin-top:4px;max-width:64ch;text-wrap:pretty}',
@@ -751,7 +780,7 @@
       '.g-wood{fill:#b3bb8e}.g-water{fill:#9fbfc2}.g-bank{fill:none;stroke:#4b7078;stroke-width:1px}.g-street{fill:#efe6cb}.g-yards{fill:#c7b894}.g-house{fill:#8b6650}.g-public{fill:#4e3528}.g-bridge{fill:#efe6cb;stroke:#2a2013;stroke-width:1.2px}.g-rail{fill:none;stroke:#3a3226;stroke-width:2px}.g-ties{fill:none;stroke:#efe6cb;stroke-width:.9px;stroke-dasharray:3 3}',
       '.gz{stroke-width:1.6px}.gz.own{fill:url(#gp-own);stroke:var(--pown)}.gz.foe{fill:url(#gp-foe);stroke:var(--pfoe)}.h-own{fill:var(--pown);opacity:.5}.h-foe{fill:var(--pfoe);opacity:.42}',
       '.ob{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;font:700 10px/1 var(--font);background:#6d6547;color:#fff;box-shadow:0 0 0 1.4px #f6efd9;flex:none}.ob.own{background:var(--pown)}.ob.foe{background:var(--pfoe)}.gp-s .ob{position:absolute;margin:-8px 0 0 -8px}.gp-m{position:absolute;left:8px;bottom:6px;width:calc(100% - 16px);font-size:9.5px;line-height:11px;color:#2a2013;text-shadow:0 0 3px #efe6cb,0 0 2px #efe6cb}.gp-m i{display:block;height:4px;margin-bottom:2px;border:1px solid #2a2013;border-top:0}',
-      '.gp figcaption{display:flex;gap:18px;padding:7px 0 6px;color:var(--dim)}.gp figcaption .own:before,.gp figcaption .foe:before{content:"";display:inline-block;width:14px;height:10px;margin:0 7px -1px 0;border:1.5px solid var(--own);background:rgba(125,178,232,.28)}.gp figcaption .foe:before{border-color:var(--foe);background:rgba(227,128,111,.28)}.obs{columns:2;column-gap:16px}.obs li{display:flex;align-items:center;gap:8px;padding:3px 0 3px 2px;break-inside:avoid}',
+      '.gp figcaption{display:flex;gap:18px;padding:7px 0 6px;color:var(--dim)}.gp figcaption .own:before,.gp figcaption .foe:before{content:"";display:inline-block;width:14px;height:10px;margin:0 7px -1px 0;border:1.5px solid var(--own);background:rgba(var(--owna),.28)}.gp figcaption .foe:before{border-color:var(--foe);background:rgba(var(--foea),.28)}.obs{columns:2;column-gap:16px}.obs li{display:flex;align-items:center;gap:8px;padding:3px 0 3px 2px;break-inside:avoid}',
       '.sup li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;padding:4px 0}.sup em{flex-basis:100%;font-style:normal;color:var(--faint);font-size:11px}.sup li+li{border-top:1px solid #1d221d}.sup b{font-weight:500}.sup span{color:var(--dim)}',
       '.fg-c{margin:6px 0 2px;color:var(--dim)}.fg>header{display:flex;align-items:center;gap:8px;padding-bottom:6px;border-bottom:1px solid var(--line2)}.fg>header b{font-size:14px;font-weight:600}.fg>header span{color:var(--dim);margin-left:auto}.fg+.fg{margin-top:22px}.fg.in{margin:0 0 10px;padding:4px 0 2px;border-top:1px solid var(--line)}',
       '.pl h5{display:flex;justify-content:space-between;margin:10px 0 2px;font-size:11px;font-weight:600;color:var(--dim)}.pl h5 em{font-style:normal;color:var(--warn);font-weight:400}',
@@ -771,14 +800,14 @@
       '.m-band{stroke:#8c5a78;stroke-width:calc(7px*var(--u));opacity:.16}.m-border{stroke:#6f3f5d;stroke-width:calc(1.1px*var(--u));stroke-dasharray:calc(7px*var(--u)) calc(3px*var(--u)) calc(1.4px*var(--u)) calc(3px*var(--u))}',
       '.op-c .m-town{fill:#7d5a44;stroke:none;opacity:.82}.m-rail{stroke:#3a3226;stroke-width:calc(1.5px*var(--u))}.m-ties{stroke:var(--paper);stroke-width:calc(.7px*var(--u));stroke-dasharray:calc(4px*var(--u)) calc(4px*var(--u));stroke-linecap:butt!important}',
       '.m-roadc{stroke:#7b5a34;stroke-width:calc(1.9px*var(--u))}.m-road{stroke:#ead9a8;stroke-width:calc(.9px*var(--u))}',
-      '.l-case{stroke:#2a2013;stroke-width:calc(6px*var(--u))}.l-road{stroke-width:calc(3.8px*var(--u))}.l-road.own{stroke:#3f86d6}.l-road.foe{stroke:#c44a36}.l-road.nob{stroke:#e9dcb4}.l-track{stroke:var(--pnob);stroke-width:calc(1.5px*var(--u));stroke-dasharray:calc(5px*var(--u)) calc(4px*var(--u));opacity:.75}.l-track.own{stroke:var(--pown)}.l-track.foe{stroke:var(--pfoe)}.l-ferry{stroke:#2b5a68;stroke-width:calc(1.6px*var(--u));stroke-dasharray:calc(1.5px*var(--u)) calc(4px*var(--u))}',
-      '.ar-way{stroke:#f4d774;stroke-width:calc(2px*var(--u))}.ar-l{stroke:var(--pown)}.ar.attack .ar-l{stroke-width:calc(4.6px*var(--u))}.ar.move .ar-l{stroke-width:calc(2.2px*var(--u));stroke-dasharray:calc(5px*var(--u)) calc(4px*var(--u))}.op-live .ar-h{fill:var(--pown)}.ar{opacity:.86}.ar.sel{opacity:1}.ar.sel .ar-l{stroke:#0e3a70}',
+      '.l-case{stroke:#2a2013;stroke-width:calc(6px*var(--u))}.l-road{stroke-width:calc(3.8px*var(--u))}.l-road.own{stroke:var(--oroad)}.l-road.foe{stroke:var(--froad)}.l-road.nob{stroke:#e9dcb4}.l-track{stroke:var(--pnob);stroke-width:calc(1.5px*var(--u));stroke-dasharray:calc(5px*var(--u)) calc(4px*var(--u));opacity:.75}.l-track.own{stroke:var(--pown)}.l-track.foe{stroke:var(--pfoe)}.l-ferry{stroke:#2b5a68;stroke-width:calc(1.6px*var(--u));stroke-dasharray:calc(1.5px*var(--u)) calc(4px*var(--u))}',
+      '.ar-way{stroke:#f4d774;stroke-width:calc(2px*var(--u))}.ar-l{stroke:var(--pown)}.ar.attack .ar-l{stroke-width:calc(4.6px*var(--u))}.ar.move .ar-l{stroke-width:calc(2.2px*var(--u));stroke-dasharray:calc(5px*var(--u)) calc(4px*var(--u))}.op-live .ar-h{fill:var(--pown)}.ar{opacity:.86}.ar.sel{opacity:1}.ar.sel .ar-l{stroke:var(--osel)}',
       '.op-over{position:absolute;inset:0}.op-over>*{position:absolute}.op-lead{left:0;top:0;pointer-events:none;fill:none;stroke-width:1.1}.op-lead .own{stroke:var(--pown)}.op-lead .foe{stroke:var(--pfoe)}',
       '#ops122 .nd{width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;background:#2a2417;display:grid;place-items:center;box-shadow:0 1px 3px rgba(40,25,5,.5)}.nd:hover{box-shadow:0 0 0 2px #2a2417}.nd.sel{box-shadow:0 0 0 2px var(--khaki),0 0 0 4px #2a2417!important}',
-      '#ops122 .nd.src{width:15px;height:15px;margin:-8px 0 0 -8px;border-radius:2px;background:var(--paper);border:2px solid var(--pnob)}#ops122 .nd.sown{border-color:var(--pown)}#ops122 .nd.sfoe{border-color:var(--pfoe)}.nd.can{animation:op-can 1.5s ease-in-out infinite}@keyframes op-can{50%{box-shadow:0 0 0 7px rgba(29,79,140,.42)}}',
+      '#ops122 .nd.src{width:15px;height:15px;margin:-8px 0 0 -8px;border-radius:2px;background:var(--paper);border:2px solid var(--pnob)}#ops122 .nd.sown{border-color:var(--pown)}#ops122 .nd.sfoe{border-color:var(--pfoe)}.nd.can{animation:op-can 1.5s ease-in-out infinite}@keyframes op-can{50%{box-shadow:0 0 0 7px rgba(var(--ocan),.42)}}',
       '.nl{font-size:12px;font-weight:700;line-height:13px;color:#1d1608;text-align:center;white-space:nowrap;pointer-events:none;text-shadow:0 0 2px var(--paper),0 0 2px var(--paper),0 0 3px var(--paper),0 0 4px var(--paper)}.nl.src{font-size:10.5px;font-weight:600;color:#4d4227}',
       '.tn{font-size:10px;line-height:12px;color:#54442a;white-space:nowrap;pointer-events:none;text-shadow:0 0 2px var(--paper),0 0 3px var(--paper)}.tn.t1{font-size:12px;font-weight:600}',
-      '.op-m .arm.own{stroke:var(--pown)}.op-m .arm.foe{stroke:var(--pfoe)}.op-m .arm .a-b{fill:#eef1ea}.op-m .arm.foe .a-b{fill:#f6e8e0}#ops122 .st{height:15px}.st .arm{position:absolute;top:0;width:20px;height:15px}',
+      '.op-m .arm.own{stroke:var(--pown)}.op-m .arm.foe{stroke:var(--pfoe)}.op-m .arm .a-b{fill:var(--ochip)}.op-m .arm.foe .a-b{fill:var(--fchip)}#ops122 .st{height:15px}.st .arm{position:absolute;top:0;width:20px;height:15px}',
       '.ct{background:#efe6cb;border-radius:2px;box-shadow:0 1px 3px rgba(40,25,5,.45);border-left:3px solid var(--pown);padding:1px 0}.ct.foe{border-left-color:var(--pfoe)}#ops122 .ct button{display:flex;align-items:center;gap:5px;height:16px;width:100%;padding:0 5px;font-size:10.5px;color:#221a0b;white-space:nowrap}.ct .arm{width:15px;height:12px}#ops122 .ct.own button:hover{background:#dccfa5}#ops122 .ct .sel{background:var(--pown);color:#fff}',
       '.op-in{position:absolute;left:10px;top:10px;display:none;overflow:hidden;background:var(--paper);border:1.5px solid #3f331b;box-shadow:0 2px 8px rgba(40,25,5,.4)}.op-in.on{display:block}.op-in>b{position:absolute;left:0;top:0;padding:1px 7px 2px;font-size:11px;font-weight:600;background:#3f331b;color:#efe6cb}.op-in>.k-s{position:absolute;right:6px;bottom:4px;font-size:9.5px;color:#33290f;text-shadow:0 0 3px var(--paper)}.op-in .m-neat,.op-in .m-neat2{display:none}',
       '.in-box{stroke:#3f331b;stroke-width:calc(1.2px*var(--u))}.in-ray{stroke:#3f331b;stroke-width:calc(.8px*var(--u));opacity:.6}',
@@ -786,10 +815,10 @@
       // narrower: the ladders become three tabs over the map, the orders stand beside it
       '@media (max-width:1100px){#ops122.on{grid-template-columns:minmax(300px,.92fr) minmax(360px,1fr);grid-template-rows:54px auto minmax(0,1fr) 24px 54px;grid-template-areas:"top top" "left left" "map right" "key right" "bar bar"}.op-l{display:grid;grid-template-columns:repeat(3,1fr);gap:0 6px;border-right:0;border-bottom:1px solid var(--line);padding:6px 10px;overflow:visible}.fr+.fr{border-top:0;padding-top:4px;border-left:1px solid var(--line)}.fr{padding:4px 0 2px}.fr-h span,.fr ol .rg-n,.fr ol .rg-f,.fr ol em,.fr .lk .span{display:none!important}.fr ol{display:flex;align-items:center;padding:0 6px}.fr ol{flex-direction:row-reverse;justify-content:flex-end}.fr .rg.flank{order:-1;padding-left:4px}.rg button{display:block!important;padding:0!important;min-height:0;width:24px}.lk,.lk.br{height:3px;width:9px;margin:0;border-left:0;background:#4a4a3e}.lk.open{background:var(--khaki)}',
       '  .op-t span,.op-cal li .sky{display:none}.op-cal li{width:25px;height:26px}.op-top{gap:10px;padding:0 10px}.op-r{padding:12px 14px 18px}.og.sel{margin:0 -14px;padding-left:14px;padding-right:14px}.op-bar p{font-size:11px;line-height:1.3}}',
-      '@media (prefers-reduced-motion:reduce){.nd.can{animation:none;box-shadow:0 0 0 6px rgba(29,79,140,.42)}}',
+      '@media (prefers-reduced-motion:reduce){.nd.can{animation:none;box-shadow:0 0 0 6px rgba(var(--ocan),.42)}}',
     ].join('\n');
     W.document.head.appendChild(s);
   }
 
-  W.OpScreens122 = { open: open, close: close, html: html, draw: draw, country: country, planOf: planOf, outline: outline, get state() { return S; } };
+  W.OpScreens122 = { open: open, close: close, html: html, draw: draw, country: country, planOf: planOf, outline: outline, chances: chances, briefOf: briefOf, get state() { return S; } };
 })();

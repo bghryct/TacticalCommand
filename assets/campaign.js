@@ -2527,7 +2527,7 @@
 
   var PICKER_CSS = [
     // (round 122) the list is taller than a screen, and centred without a scroll its top (the title, the difficulty) was out of reach
-    '#campPick{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:52px 0 20px;box-sizing:border-box;',
+    '#campPick{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:52px 0 20px;box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#3a4658 transparent;',
     '  background:rgba(8,10,12,.72);backdrop-filter:blur(3px);font:13px/1.5 system-ui,sans-serif;color:#dfe4ea}',
     '#campPick .cp-box{background:#161a1f;border:1px solid #2c333c;border-radius:8px;padding:20px 22px;max-width:640px;width:92%}',
     '#campPick h3{margin:0 0 14px;font-size:16px;letter-spacing:.04em;text-transform:uppercase;color:#c8cfd8}',
@@ -2563,7 +2563,7 @@
     st.id = 'brStyles';
     st.textContent = [
       '#brief{position:fixed;inset:0;z-index:900;display:none;background:radial-gradient(120% 100% at 50% 0%,#16202a,#080c11 70%);',
-      '  font:13px/1.5 ui-serif,Georgia,"Times New Roman",serif;color:#c3d2dd;overflow:auto;padding:18px}',
+      '  font:13px/1.5 ui-serif,Georgia,"Times New Roman",serif;color:#c3d2dd;overflow:auto;padding:18px;scrollbar-width:thin;scrollbar-color:#3a4658 transparent}',
       '.br-card{max-width:1240px;margin:0 auto;background:rgba(12,17,23,.86);border:1px solid #2b3a49;border-radius:8px;',
       '  box-shadow:0 20px 60px rgba(0,0,0,.6)}',
       '.br-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:18px 22px 14px;border-bottom:1px solid #22303d}',
@@ -2596,7 +2596,7 @@
       '#brBar.over{background:linear-gradient(90deg,#c8a060,#c87a3a)}',
       '.br-spend{font:10px/1.6 ui-monospace,Menlo,monospace;color:#c8a060;margin-bottom:7px}',
       '.br-spend.wide{color:#e8944a}',
-      '.br-pool{flex:1;overflow:auto;max-height:58vh;border-top:1px solid #22303d;font:11px/1.35 ui-monospace,Menlo,monospace}',
+      '.br-pool{flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:#3a4658 transparent;max-height:58vh;border-top:1px solid #22303d;font:11px/1.35 ui-monospace,Menlo,monospace}',
       // ---- force builder ----
       '.fb-head{display:flex;justify-content:space-between;padding:6px 2px;color:#8a9dad;border-bottom:1px solid #18222c}',
       '.fb-head b{color:#c8a060}',

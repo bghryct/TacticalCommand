@@ -28122,6 +28122,10 @@ const WINDOW_EXPOSED = 2.0, WINDOW_INSET = 0.05, WINDOW_EDGE = 0.04;
 // (round 115) what a brick or stone wall between a burst and a man lets
 // through of its fragments: spall and what finds a crack (`Game._fragWall`)
 const FRAG_WALL_MASONRY = 0.08;
+/** (round 122, `game.brick122`; TANKS' bench, 25 Dec) THE SHARE IS OF THE DOSE, and a 122 mm shell's dose is seven at its middle: behind a brick wall that stood in both lines one man in ten
+ *  within 10 m was wounded by it, one in sixteen at 10 to 14, where a 75 mm shell wounds one in seventy. Fragments of neither go through a brick and a half; what is left is spall, and half as
+ *  much: 1.5 % at 6 to 10 m, 1.1 at 10 to 14, 0.5 beyond (the same bench, 560 shells a gun). */
+const FRAG_BRICK122 = 0.5;
 /** (round 122, `game.own122`) THE MAN BESIDE THE MUZZLE. A round is tested against a cylinder 0.7 m in radius, and at range
  *  a roll says how much of a man is really in it; close in that roll fades to certainty, and a round that STARTS beside a
  *  man has its nearest point at the muzzle, so the next man in the firing line, a metre to the side or half a pace behind,
@@ -30556,6 +30560,9 @@ class Pathfinder {
     // (round 115) the stair-head rule (`underFlight`), on unless switched off
     if (W.exports && W.exports.set_stairhead) W.exports.set_stairhead(gm && gm.stair115 === false ? 0 : 1);
     else if (!(gm && gm.stair115 === false)) return null;      // an old module without the rule: the JavaScript search has it
+    // (round 122) `ladder122`: the way down a ladder (`Structures.portalDown`) is in the module too; with an old module the search is the JavaScript's
+    if (W.exports && W.exports.set_ladder) W.exports.set_ladder(gm && gm.ladder122 === true ? 1 : 0);
+    else if (gm && gm.ladder122 === true) return null;
     // Speed and passability by terrain type: a few dozen entries, refreshed
     // every search because the Forge can add a surface at any time.
     const SP = W.view('SPEED', 256), PA = W.view('PASS', 256);
@@ -62219,6 +62226,7 @@ class Game {
         if (!u._underAI() || u._assault || u.garrison || u.digT > 0) continue;
         if (this.entry119 === true && u._entryWalk119()) continue;     // (round 119) entry119: a man on his way into a house is not left behind to watch
         if (this.drill122 === true && window.Buildings122.DR.UPR && window.Buildings122.assaulting(u)) continue;   // (round 122) nor is one who clears it
+        if (this.homeward122 === true && u._m122Go && window.Missions122.going(u)) continue;   // (round 122) nor one whom his mission is taking somewhere: he crawled it
         u._overwatch = true;
         u.hold = true;                       // stay put, do not follow them out
         if (!u.dugin && u.posture !== 'defend' && u.posture !== 'ambush') u.posture = 'prone';
@@ -71617,7 +71625,7 @@ class Game {
     const h = S.raySegment(wx - (tx - wx) * k, wy - (ty - wy) * k, wz - (tz - wz) * k, tx, ty, tz);
     if (!h || h.kind !== 'wall') return 1;
     const m = window.Structures.MATS[h.mat];
-    return !m ? 1 : m.ruin ? FRAG_WALL_MASONRY : 1 - (1 - m.pen) * 0.6;
+    return !m ? 1 : m.ruin ? FRAG_WALL_MASONRY * (this.brick122 === true ? FRAG_BRICK122 : 1) : 1 - (1 - m.pen) * 0.6;
   }
   _slabsBetween(u, wy) {
     const S = this.structures, gx = worldToCell(u.pos.x), gz = worldToCell(u.pos.z);
@@ -79454,9 +79462,10 @@ Game.prototype._wpOn122 = function (u, d, cut, kind) {
   const m = d * METERS_PER_UNIT, shut = m < 4 ? 1 : u.garrison || u._inRoom() ? 0.05 : u.dugin > 0 ? 0.15 : u.posture === 'prone' || u._proneReflex ? 0.6 : 1;
   return Math.random() < 0.85 * Math.exp(-m * m / 121) * shut * cut;
 };
+Game.prototype.worn122 = false;      // (round 122, MISSIONS) in the attack on a town worn sections are put together, and a house is not kept for a section that is gone (assets/missions122.js)
 Game.prototype.missions122 = true;    // (round 122, MISSIONS) the battle setup offers fifteen kinds of battle beside the standard one, which is the default and sets no mission; false = no row
 Game.prototype.mission122 = null;     // …and the mission this battle is fought under: null = none, today's battle byte for byte. Only the player's path sets one
-Game.prototype.op122 = false;         // (round 122, CAMPAIGN) the Campaign picker offers Operation Market Garden day by day on an operations map (assets/op122.js, oplive122.js); false = the seven operations as they were
+Game.prototype.op122 = true;          // (round 122, CAMPAIGN) the Campaign picker offers Operation Market Garden day by day on an operations map (assets/op122.js, oplive122.js); false = the seven operations as they were
 Game.prototype.toe122 = true;         // (round 122) the battle setup picks a FORMATION (assets/toe122.js: companies from the armies' own tables, by date); false = the round 111-121 list
 // (round 122, CITY-B) three long frames of the page's own work; drawing only, the picture and the battle the same (tools/test_round122_hitches.js)
 Game.prototype.lmStep122 = true;      // ON (24 Dec 23:58 UTC: seeded battle OFF/ON/OFF identical with the loop drawn; every vertex the same). A landmark's piece hit by a shell is drawn again a little a frame (45-116 ms in one before; assets/landmarks122.js `_steps`)
@@ -79567,9 +79576,11 @@ Game.prototype.drill122 = false;    // (round 122, BUILDINGS) a section takes a 
 Game.prototype.alarm122 = false;    // (round 122, HOUSE) nobody walks alone to the last contact reported: a man whose section has a task stays with it, a section with none goes as one (`Game._alarm122`); false = every idle man of the computer's, by himself
 Game.prototype.safeFire122 = true;   // ON (main, 25 Dec, after CITY-A's 18 battles; the player's own calls do not wait: main). (round 122, CITY-A) no battery off the map fires in a battle's first two minutes, and none where a round can reach its own side's men (`Game._safePick122`, `_layOver122`, `_checkFiring122`); OFF until battles prove it
 Game.prototype.fireMission122 = false;   // (round 122, main) a mortar section under the computer stays on one group of known enemies until its fire mission is fired (`Game._fireMission122`); OFF until battles prove it
+Game.prototype.brick122 = false;     // (round 122, main) half as much of a burst's fragments behind a brick wall (`FRAG_BRICK122`)
 Game.prototype.backOnce122 = false;     // (round 122, main) a section going back is given its way once, not at every pass (see `case 'withdraw'` in `_squadRun`)
 Game.prototype.pass122 = false;     // (round 122, main) men of one side who block each other in a passage squeeze by (`Unit._undone122`)
 Game.prototype.legs122 = false;     // (round 122, main) near a house a man walks only lines that are free from where he stands (`Unit._legs122`, `_legFree122`)
+Game.prototype.homeward122 = false;    // (round 122, CITY-B) men whom a mission takes home, back or into reserve do not crawl it: the overwatch drill leaves them alone, and one who was pinned gets up when the fire lifts (`Missions122.going`)
 Game.prototype.upright122 = false;     // (round 122, main) a calm man on his way through a house walks; he does not crawl (`Unit._getUp122`)
 Game.prototype.floor122 = true;     // (round 122, main) a man dug in inside a house is drawn on its floor, not in it (`Unit._holeSink`); a picture only
 Game.prototype.lost122 = true;      // (round 122, HOUSE) a man on foot lets go of a target he has not seen for four seconds, fires a few rounds at where he last saw him, and nobody is handed one he cannot see (`Unit._lose122`, `alertAllies`); OFF until the A/B

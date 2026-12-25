@@ -28,7 +28,7 @@
   // THE SAVE
   // ---------------------------------------------------------------------------
   function keyOf(id) { var X = A().get(id); return (X && X.D.saveKey) || 'tc_op122_' + id; }
-  function save(st) { try { W.localStorage.setItem(keyOf(st.op), JSON.stringify(st)); return true; } catch (e) { return false; } }
+  function save(st) { try { W.localStorage.setItem(keyOf(st.op), JSON.stringify(st)); L.unkept = false; } catch (e) { L.unkept = true; } return !L.unkept; }
   function load(id) {
     try { var raw = W.localStorage.getItem(keyOf(id)), st = raw ? JSON.parse(raw) : null; return st ? A().revive(st) || null : null; } catch (e) { return null; }
   }
@@ -187,14 +187,20 @@
       if (type !== 'ambush') F.forEach(function (o) { var dd = far(Z[d], o), da = far(Z[a], o); o.own = type === 'laststand' ? (dd < 4 ? d : a) : dd < 1 || dd < da * 0.8 ? d : 0; });      // as `Missions122` has it
       if (share(b, F, Z, type)) yields(F, Z, 1);
     } else if (a) F.forEach(function (o) { o.own = d; });
-    return { n: n, city: M.city122, name: M.name, F: F, Z: Z, rule: a ? ruleOf(H && H.attacker === a ? H.type : b.type, F, d) : null };
+    return { n: n, city: M.city122, name: M.name, F: F, Z: Z, rule: a ? ruleOf(kindOf(b, H), F, d) : null };
   }
+  /** THE KINDS OF BATTLE A DAY OF A CAMPAIGN CAN BE. What a day takes, how it ends and what the briefing says of it are known for these. A map whose own battle is
+   *  of another kind (a fighting retreat, a raid) lends its ground and its start lines and is fought as the campaign has it: at Groesbeek on the 18th two hundred and
+   *  twenty Americans, briefed to hold the ridge, were told by the field to fall back before a hundred. */
+  var KINDS = { assault: 1, hasty: 1, counter: 1, urban: 1, crossing: 1, laststand: 1, ambush: 1 };
+  function kindOf(b, H) { return H && b.att && H.attacker === b.att && KINDS[H.type] ? H.type : b.type; }
   /** AN ATTACK THE MAP WAS NOT MADE FOR. Its own start zones are for its own battle; where the campaign knows better than a guess where the two
    *  sides start (`starts` of the battlefield: { side that attacks: { 1: [[x0, z0, x1, z1]], 2: [...] } }, in fractions of the field), the mission
    *  is set as if the map had been made for that. The map's definition with that put in, or null. */
   function turned(st, b, M) {
     var q = b.att && (A().get(st.op).N[b.node].starts || {})[b.att], H = M.hist122, Z = {};
-    if (!q || (H && H.attacker === b.att) || (q.map && q.map !== M.name)) return null;
+    if (H && b.att && H.attacker === b.att) return H.type === kindOf(b, H) ? null : Object.assign({}, M, { brief: null, hist122: Object.assign({}, H, { type: b.type, clockMin: 0, held122: null }) });
+    if (!q || (q.map && q.map !== M.name)) return null;
     [1, 2].forEach(function (s) { Z[s] = q[s].map(function (r) { return { x0: r[0], z0: r[1], x1: r[2], z1: r[3] }; }); });
     return Object.assign({}, M, { brief: null, hist122: { type: b.type, attacker: b.att, zones: Z },
       deploy: function (o) { [1, 2].forEach(function (s) { Z[s].forEach(function (r) { o.deploy(o.gx((r.x0 + r.x1) / 2), o.gx((r.z0 + r.z1) / 2), s, ['x']); }); }); } });
@@ -250,7 +256,7 @@
 
   /** Into battle `b` of campaign `st`. False when it cannot be fought here (the staff has it then). */
   function fight(st, b) {
-    var g = game(), mi = mapIndex(b.map), M = mi && L.G.MAPS[mi - 1], H = M && M.hist122, own = H && b.att && H.attacker === b.att, p = st.player, s, k;
+    var g = game(), mi = mapIndex(b.map), M = mi && L.G.MAPS[mi - 1], p = st.player, s, k;
     if (!g || !M || b.done) return false;
     W.OpScreens122.close();
     L.on = { st: st, id: b.id, sent: {}, live: false, day: null };
@@ -264,7 +270,7 @@
     if (g.setTimeOfDay) g.setTimeOfDay(b.hour / 60);
     var T = turned(st, b, M);
     if (T) g.mapDef = T;
-    try { W.Missions122.setup(g, { type: own ? H.type : b.type, attacker: b.att }); } finally { if (T) g.mapDef = M; }
+    try { W.Missions122.setup(g, { type: kindOf(b, M.hist122), attacker: b.att }); } finally { if (T) g.mapDef = M; }
     if (T && g.mission122) g.mission122.hist = false;
     // an ambush laid from houses that have to be kept: nobody slips away from it, or the place is given up for a fight that was won
     if (g.mission122 && g.mission122.type === 'ambush' && b.att && b.g0[b.att === 1 ? 1 : 0] > 0) g.mission122.rules.stay = true;
@@ -818,8 +824,11 @@
     if (g.mission122 && g.mission122.type === 'ambush') { won = won === att ? 0 : won; ground = b.g0.slice(); if (r.team === att && ground[att - 1] < A().FOOT) { ground[att - 1] = A().FOOT; ground[def - 1] = O - A().FOOT; } }
     if (won === att && ground[att - 1] < A().TAKE) { ground[att - 1] = A().TAKE; ground[def - 1] = O - A().TAKE; }
     if (won === def && ground[att - 1] >= A().TAKE) { ground[att - 1] = A().TAKE - 1; ground[def - 1] = O - A().TAKE + 1; }
+    // the clock has run out on an attack that holds a foothold: nobody has won today, and it goes on from there tomorrow, as the briefing says. Nobody left alive holds nothing
+    var why = r.why || '', up = b.sides[att].some(function (id) { return left[id] && Object.keys(left[id]).some(function (k) { return left[id][k].length > 0; }); });
+    if (won === def && !r.gone && ground[att - 1] >= A().FOOT && ground[att - 1] > (b.g0[att - 1] | 0) && !(g.mission122 && g.mission122.type === 'ambush')) { if (up) { won = 0; why = why.replace(/ The position holds\.$/, ''); } else ground = att === 1 ? [0, O] : [O, 0]; }
     if (r.gone) ground = r.gone === 1 ? [0, O] : [O, 0];                     // who left has left all of it
-    return { won: won, g: ground, left: left, kills: kills, how: r.how || '', why: r.why || '', mins: Math.max(1, Math.round((r.clock || g.battleClock || 0) / 60)) };
+    return { won: won, g: ground, left: left, kills: kills, how: r.how || '', why: why, mins: Math.max(1, Math.round((r.clock || g.battleClock || 0) / 60)) };
   }
   /** What it did goes into the campaign and into the save, once. */
   function count(g, kind) {
@@ -850,7 +859,7 @@
     W.OpScreens122.open(st, {
       save: save,
       fight: function (s, b) { if (fight(s, b) === false && g.ui) { g.ui.toast('This battle cannot be fought here: the staff takes it'); A().resolve(s, b.id); save(s); screens(s, { tab: 'all' }); } },
-      leave: function () { var w = L.was; L.was = null; g.campaign = null; g._campaignLive = false; g.playerTeam = w ? w.team : 1; g.paused = w ? w.paused : false; if (g.ui && g.ui.toast) g.ui.toast('The campaign is saved'); },
+      leave: function () { var w = L.was; L.was = null; g.campaign = null; g._campaignLive = false; g.playerTeam = w ? w.team : 1; g.paused = w ? w.paused : false; if (g.ui && g.ui.toast) { if (L.unkept) g.ui.toast('This browser will not keep the campaign: it is lost when the page is closed', 'bad'); else g.ui.toast('The campaign is saved'); } },
     }, ui);
   }
   function open(id, o) {
@@ -870,16 +879,26 @@
 
   var pend = { player: 1, weather: 'history' };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
-  /** The picker's entry for each of these campaigns. */
+  /** How many of a campaign's battlefields have a map here to be fought on: [with one, all]. */
+  function covered(D) {
+    var N = A().get(D.id).N, M = L.G ? L.G.MAPS : [], n = [0, 0], k;
+    for (k in N) if (!N[k].source) { n[1]++; if (M.some(function (m) { return m && ((m.serves122 || []).indexOf(D.id + ':' + k) >= 0 || (N[k].maps || []).some(function (o) { return (o.name || o) === m.name; })); })) n[0]++; }
+    return n;
+  }
+  /** The picker's entry for each of these campaigns. One that is still being tested says so, and which part of it has no ground yet; and a campaign in progress
+   *  is not thrown away by one click. */
   function row() {
     if (!on()) return '';
     return A().list().map(function (D) {
-      var id = D.id, st = load(id), day = st && A().date(D, st.day);
-      return '<div class="cp-row op9" data-op="' + esc(id) + '"><b>' + esc(D.name) + '</b><i>' + esc(D.subtitle || '') + '</i><p>' + esc(D.blurb || '') + '</p>' +
+      var id = D.id, st = load(id), day = st && A().date(D, st.day), sure = !!(st && pend.sure && pend.sure.id === id), n = covered(D), old = false;
+      pend.sure = null;
+      if (!st) try { old = !!W.localStorage.getItem(keyOf(id)); } catch (e) { }
+      return '<div class="cp-row op9" data-op="' + esc(id) + '"><b>' + esc(D.name + (D.testing ? ' (in testing)' : '')) + '</b><i>' + esc(D.subtitle || '') + '</i><p>' + esc(D.blurb || '') +
+        (n[0] < n[1] ? ' ' + n[0] + ' of its ' + n[1] + ' battlefields have a map so far. Battles at the others are fought by the staff, by the rules.' : '') + '</p>' + (old ? '<p>The campaign saved here comes from another version of the game and cannot go on.</p>' : '') +
         (st ? '<button data-op-do="resume">' + (st.phase === 'over' ? 'See how it ended' : 'Go on, ' + esc(day.short || day.text)) + '</button>' : '') +
-        '<div class="cp-drow op9-o">' + [1, 2].map(function (s) { return '<button class="cp-d' + (pend.player === s ? ' sel' : '') + '" data-op-side="' + s + '">' + esc(D.sides[s].name) + '</button>'; }).join('') +
+        (st ? '<p style="margin:12px 0 0">' + (st.phase === 'over' ? 'Another one:' : 'Or a new one:') + '</p>' : '') + '<div class="cp-drow op9-o" style="flex-wrap:wrap;gap:8px 0;margin-top:' + (st ? 6 : 0) + 'px">' + [1, 2].map(function (s) { return '<button class="cp-d' + (pend.player === s ? ' sel' : '') + '" data-op-side="' + s + '">' + esc(D.sides[s].name) + '</button>'; }).join('') +
         [['history', 'Weather as it was'], ['uncertain', 'Weather uncertain']].map(function (w) { return '<button class="cp-d' + (pend.weather === w[0] ? ' sel' : '') + '" data-op-wx="' + w[0] + '">' + w[1] + '</button>'; }).join('') +
-        '<button data-op-do="new">' + (st ? 'Start over' : 'Begin') + '</button></div></div>';
+        '</div><div style="margin-top:8px"><button data-op-do="' + (st && !sure && st.phase !== 'over' ? 'ask' : 'new') + '">' + (sure ? 'Yes, start over: the saved campaign is lost' : st ? 'Start over' : 'Begin') + '</button></div></div>';
     }).join('');
   }
   /** A click in the picker: true when it was ours. `o`: { diff, unlimited, close(), redraw() }. */
@@ -889,6 +908,7 @@
     var id = r.getAttribute('data-op'), k = b.getAttribute('data-op-do');
     if (b.getAttribute('data-op-side')) { pend.player = +b.getAttribute('data-op-side'); o.redraw(); return true; }
     if (b.getAttribute('data-op-wx')) { pend.weather = b.getAttribute('data-op-wx'); o.redraw(); return true; }
+    if (k === 'ask') { pend.sure = { id: id }; o.redraw(); return true; }
     o.close();
     if (k === 'resume') resume(id); else open(id, { player: pend.player, weather: pend.weather, diff: o.diff, unlimited: !!o.unlimited });
     return true;
@@ -919,5 +939,5 @@
     return true;
   }
 
-  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, quit: quit, again: again, leaveOff: leaveOff, ends: ends, parted: parted, rims: rims, letOut: letOut, pieces: pieces, ruleOf: ruleOf, indoors: indoors, wings: wings, attack: attack, gridN: gridN, cell: function (i) { return L.G.cellCenter(i); }, backward: backward, DAY: DAY, asTheyAre: asTheyAre, LOAD: LOAD, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
+  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, quit: quit, again: again, leaveOff: leaveOff, ends: ends, parted: parted, rims: rims, letOut: letOut, pieces: pieces, ruleOf: ruleOf, kindOf: kindOf, indoors: indoors, wings: wings, attack: attack, gridN: gridN, cell: function (i) { return L.G.cellCenter(i); }, backward: backward, DAY: DAY, asTheyAre: asTheyAre, LOAD: LOAD, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
 })();

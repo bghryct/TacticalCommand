@@ -107,18 +107,18 @@
     neerpelt: { name: 'The frontier road', short: 'Neerpelt', at: [5.4243, 51.303], front: 'corridor', side: 2, worth: { 1: 9, 2: 5 }, cover: 0.42, tank: 0.6, town: 0.1, dig: 1, back: { 2: ['east', 'valkenswaard'] }, fight: { 1: 'breakthrough', 2: 'counter' }, hours: { 0: 14.6 },
       maps: ['Neerpelt 1944 — to scale'],
       about: 'One concrete road between ditches and pinewoods, from the canal to the Dutch frontier and on to Valkenswaard. Nothing on wheels can leave it.',
-      brief: { 1: { att: 'The barrage lifts at 14.35 and the leading squadron goes up the road behind it. There are guns in the trees on both sides. Clear the woods and keep the road moving.', def: 'The road must stay open behind the armour. Hold the woods on either side of it.' },
+      brief: { 1: { att: 'The barrage lifts at 14.35 and the leading squadron goes up the road behind it. There are guns in the trees on both sides. Clear the woods and keep the road moving.', again: 'They have got in behind us and sit on the road that everything comes up. Throw them off it.', def: 'The road must stay open behind the armour. Hold the woods on either side of it.' },
         2: { att: 'Get back to the road and put a gun on it. One burning tank stops all of them.', def: 'Let the first tanks pass the guns, then burn them. The road is the only way they can come.' } } },
     valkenswaard: { name: 'Valkenswaard', at: [5.460, 51.352], front: 'corridor', side: 2, worth: { 1: 8, 2: 4 }, cover: 0.55, tank: 0.7, town: 0.4, dig: 1, fight: { 1: 'assault', 2: 'counter' }, maps: ['Valkenswaard 1944 — to scale'], back: { 2: ['east'] },
       about: 'A small cigar-making town, and beyond it the Dommel and the village of Aalst. Two bridges, and gun positions looking straight down the road.',
-      brief: { 1: { att: 'We should have been in Eindhoven last night. Get through the town and past the guns at Aalst. The Americans are waiting on the other side.', def: 'Everything the corps owns goes through this street. Hold the crossroads and the bridge over the Dommel.' },
+      brief: { 1: { att: 'We should have been in Eindhoven last night. Get through the town and past the guns at Aalst. The Americans are waiting on the other side.', again: 'They have cut the road in the town, and the whole corps stands behind it. Open it.', def: 'Everything the corps owns goes through this street. Hold the crossroads and the bridge over the Dommel.' },
         2: { att: 'Cut the road at the crossroads and hold it for a day.', def: 'Hold the edge of the town. The guns stay where they can see the road.' } } },
     eindhoven: { name: 'Eindhoven', at: [5.478, 51.438], front: 'corridor', side: 2, worth: { 1: 8, 2: 4 }, cover: 0.6, tank: 0.6, town: 0.8, dig: 0, fight: { 1: 'hasty', 2: 'assault' }, maps: [], back: { 2: ['east'] },
       about: 'The city of the Philips works, bombed twice in this war and about to be bombed again. The road runs through the middle of it.',
       brief: { 1: { att: 'Come in from the north and take the bridges over the Dommel before anybody thinks of them. There are Flak guns at the crossroads.', def: 'Keep the streets clear for the column.' }, 2: { att: 'Break into the city and stop the traffic in it.', def: 'The guns hold the crossroads. Nothing else in the city can.' } } },
     son: { name: 'Son', title: 'Son and the canal', at: [5.492, 51.510], front: 'corridor', side: 2, worth: { 1: 9, 2: 8 }, cover: 0.45, tank: 0.8, town: 0.35, dig: 0, dz: true, fight: { 1: 'hasty', 2: 'assault' }, hours: { 0: 15.5, 2: 17.25, 3: 6.5 }, maps: ['Son 1944 — to scale'], back: { 1: ['eindhoven', 'veghel'], 2: ['east', 'best'] },
       about: 'A village on the Wilhelmina canal, with a swing bridge of thirty metres. The landing zone is in the fields to the north-west.',
-      brief: { 1: { att: 'The bridge is a mile and a half from the drop zone. Go through the village fast. If they see you coming, they will blow it.', def: 'There are tanks in the fields across the canal and the bridge behind you is the only one there is. Keep them off it.' },
+      brief: { 1: { att: 'The bridge is a mile and a half from the drop zone. Go through the village fast. If they see you coming, they will blow it.', again: 'They are back at the canal, and everything north of it lives off this one bridge. Take it back before they can bring it down.', def: 'There are tanks in the fields across the canal and the bridge behind you is the only one there is. Keep them off it.' },
         2: { att: 'The whole of their supply crosses one Bailey bridge. Get a Panther within sight of it.', def: 'Hold them in the village until the charges are ready. Then the bridge goes.' } } },
     best: { name: 'Best', title: 'The woods at Best', at: [5.394, 51.509], front: 'corridor', side: 2, worth: { 1: 4, 2: 5 }, cover: 0.65, tank: 0.6, town: 0.2, dig: 1, fight: { 1: 'assault', 2: 'assault' }, maps: ['Best 1944 — to scale'], back: { 1: ['son'], 2: ['west'] },
       about: 'Young pinewoods in straight blocks, a second bridge over the canal, and the main road from Boxtel. A company was sent. It became a battle of two days.',
@@ -130,12 +130,12 @@
         2: { att: 'Here we cut it. Take the bridges, burn what is on the road, and hold for as long as you can.', def: 'Every hour the road stays shut, Arnhem gets nothing. Hold the crossroads.' } } },
     grave: { name: 'Grave', title: 'Grave and the Maas bridge', at: [5.735, 51.765], front: 'waal', side: 2, worth: { 1: 9, 2: 7 }, cover: 0.4, tank: 0.8, town: 0.3, dig: 0, dz: true, fight: { 1: 'hasty', 2: 'assault' }, hours: { 0: 14 }, maps: ['Grave 1944 — to scale'], back: { 1: ['veghel', 'groesbeek'] },
       about: 'Nine spans of steel over the Maas, half a kilometre of bridge, with Flak at both ends. Then the locks at Heumen, on the canal between the Maas and the Waal.',
-      brief: { 1: { att: 'One company has come down on the south side by luck. Take the bridge from both ends at once.', def: 'Hold both ends. There is no other bridge over the Maas for thirty kilometres.' }, 2: { att: 'Take the bridge back or bring it down.', def: 'The towers are to hold the bridge until it can be blown.' } } },
+      brief: { 1: { att: 'One company has come down on the south side by luck. Take the bridge from both ends at once.', again: 'They have the Maas bridge, and there is no other for thirty kilometres. Take it back before it goes up.', def: 'Hold both ends. There is no other bridge over the Maas for thirty kilometres.' }, 2: { att: 'Take the bridge back or bring it down.', def: 'The towers are to hold the bridge until it can be blown.' } } },
     groesbeek: { name: 'Groesbeek', title: 'The Groesbeek heights', at: [5.934, 51.775], front: 'waal', side: 0, worth: { 1: 7, 2: 7 }, cover: 0.5, tank: 0.7, town: 0.2, dig: 0, dz: true, fight: { 1: 'counter', 2: 'hasty' }, hours: { 1: 8, 3: 8 }, maps: ['Groesbeek 1944 — to scale'],
       // the ridge is ten kilometres long: the two strong groups of the 20th go for its ends (US Army history), the line in the middle sees only local attacks after the 18th
       parts: [{ by: ['hermann'], name: 'Mook' }, { by: ['becker'], name: 'Beek' }], back: { 1: ['nijmegen', 'grave'], 2: ['reichswald'] },
       about: 'The only high ground in the Netherlands for a long way, with the German frontier and the Reichswald at its foot. The gliders land in the fields between.',
-      brief: { 1: { att: 'They are on the landing zone and the gliders are already in the air. Clear it.', def: 'Whoever has this ridge has the bridges behind it. Hold the line from Mook to Beek, and keep the fields clear for the gliders.' },
+      brief: { 1: { att: 'They are on the landing zone and the gliders are already in the air. Clear it.', again: 'They have the ridge, and from the ridge they have the bridges. Take it back.', def: 'Whoever has this ridge has the bridges behind it. Hold the line from Mook to Beek, and keep the fields clear for the gliders.' },
         2: { att: 'Out of the Reichswald, over the landing fields and on to the ridge. The bridges are behind it.', def: 'Stay on the ridge. From here their road can be shelled.' } } },
     nijmegen: { name: 'Nijmegen', title: 'Nijmegen and the Waal bridges', at: [5.866, 51.846], front: 'waal', side: 2, worth: { 1: 10, 2: 10 }, cover: 0.5, tank: 0.75, town: 0.75, dig: 0, fight: { 1: 'urban', 2: 'counter' }, hours: { 0: 20, 2: 15.5, 3: 15.5 }, last: false, maps: ['Nijmegen 1944 — the road bridge'],
       // a German counter-attack from the bridge (rectangles by NIJMEGEN, who drew the town)
@@ -182,7 +182,7 @@
 
   W.OPERATIONS122 = W.OPERATIONS122 || [];
   W.OPERATIONS122.push({
-    id: 'market122', name: 'Operation Market Garden', subtitle: '17 – 26 September 1944', theatre: 'west', player: 1,
+    id: 'market122', name: 'Operation Market Garden', subtitle: '17 – 26 September 1944', theatre: 'west', player: 1, testing: true,      // (the picker says so, until its battles have been fought through and weighed)
     start: '1944-09-17', days: 10, saveKey: 'tc_op122_market',
     blurb: 'Three airborne divisions on one road, and a corps of tanks that has to drive the length of it before the last of them runs out of ammunition. Three fronts, ten days, either side.',
     sides: {
@@ -487,7 +487,7 @@
       son: { name: 'the canal bridge at Son', guard: 'son', wired: { 2: 0.85 }, bailey: { side: 1, nights: 1, by: ['irish', 'grenadier', 'coldstream', 'welsh', 'northumbrian'], what: 'a Bailey bridge' } },
       veghel: { name: 'the bridges at Veghel', many: true, guard: 'veghel', wired: { 2: 0.5 }, bailey: { side: 1, nights: 1, what: 'a Bailey bridge' } },
       grave: { name: 'the Maas bridge at Grave', guard: 'grave', wired: { 2: 0.08 }, bailey: { side: 1, nights: 3, what: 'a Bailey bridge' } },
-      nijmegen: { name: 'the road bridge at Nijmegen', guard: 'nijmegen', wired: { 2: 0.12 }, ban: { 2: 'Army Group B forbids it: the bridge is wanted whole for the counter-attack.' }, bailey: { side: 1, nights: 3, what: 'a Bailey bridge' } },
+      nijmegen: { name: 'the road bridge at Nijmegen', guard: 'nijmegen', wired: { 2: 0.12 }, ban: { 2: 'It is not to be blown: Army Group B wants it whole for the counter-attack.' }, bailey: { side: 1, nights: 3, what: 'a Bailey bridge' } },
       arnhem: { name: 'the Rhine bridge at Arnhem', guard: 'arnhem', wired: { 2: 0.1 }, bailey: { side: 1, nights: 3, what: 'a Bailey bridge' } },
     },
     groups: GROUPS,
@@ -602,6 +602,6 @@
       ger: { company: ['Hptm.', 'Oblt.'], platoon: ['Lt.', 'Lt.', 'Fw.'], troop: ['Lt.'], tank: ['Fw.', 'Uffz.'], gun: ['Uffz.'], weapon: ['Ogefr.', 'Uffz.'], section: ['Uffz.'], last: ['Albers', 'Bachmann', 'Baumgart', 'Behrens', 'Bergmann', 'Böttcher', 'Brandt', 'Dahlke', 'Dittrich', 'Ebeling', 'Eckert', 'Fiedler', 'Franke', 'Gerlach', 'Grothe', 'Haase', 'Hartwig', 'Heinemann', 'Hoppe', 'Jahnke', 'Jost', 'Kaiser', 'Kessel', 'Klemm', 'Köhler', 'Krüger', 'Lange', 'Lindner', 'Lorenz', 'Matthes', 'Menzel', 'Nagel', 'Neubert', 'Otte', 'Pohl', 'Preuss', 'Raabe', 'Reimann', 'Riedel', 'Rothe', 'Sander', 'Schilling', 'Seidel', 'Stahl', 'Steiner', 'Thiele', 'Ulrich', 'Vogt', 'Wegner', 'Wendt', 'Winkler', 'Zander', 'Ziegler'] },
       pol: { company: ['Kpt.'], platoon: ['Por.', 'Ppor.'], troop: ['Por.'], tank: ['Plut.'], gun: ['Plut.'], weapon: ['Kpr.'], section: ['Kpr.', 'Plut.'], last: ['Adamczyk', 'Bielski', 'Borowski', 'Chmiel', 'Czarnecki', 'Dudek', 'Gajda', 'Górski', 'Jaworski', 'Kaczmarek', 'Kania', 'Kowalczyk', 'Kozak', 'Krawiec', 'Lis', 'Majewski', 'Malinowski', 'Mazur', 'Nowicki', 'Olszewski', 'Pawlak', 'Piotrowski', 'Rutkowski', 'Sikora', 'Sobczak', 'Szymański', 'Tomczak', 'Urban', 'Wilk', 'Wrona', 'Zając', 'Zieliński'] },
     },
-    medals: { us: ['Bronze Star', 'Silver Star', 'Distinguished Service Cross'], uk: ['Mentioned in Despatches', 'Military Medal', 'Distinguished Conduct Medal'], ger: ['Eisernes Kreuz 2. Klasse', 'Eisernes Kreuz 1. Klasse', 'Deutsches Kreuz in Gold'], pol: ['Krzyż Walecznych', 'Virtuti Militari'] },
+    medals: { us: ['Bronze Star', 'Silver Star', 'Distinguished Service Cross'], uk: ['Mentioned in Despatches', ['Military Medal', 'Military Cross'], ['Distinguished Conduct Medal', 'Distinguished Service Order']], ger: ['Eisernes Kreuz 2. Klasse', 'Eisernes Kreuz 1. Klasse', 'Deutsches Kreuz in Gold'], pol: ['Krzyż Walecznych', 'Virtuti Militari'] },
   });
 })();
