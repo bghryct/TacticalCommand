@@ -37,10 +37,11 @@
         // AN OUTPOST (main, 25 Dec; before it the first shot fell after three minutes): the machine-gun group in the house on the north side of the
         // Friesenstrasse, a hundred metres in front of the line and 136 m outside the American start area, of which none of its windows sees
         // anything; they look along the street, from thirty metres past the start line on. That there were such posts, snipers and roadblocks in the ruins in front
-        // of a thin line, is the source's; this house is ours. Who (`who`), where (the middle of the zone), which way it looks (`face`, radians).
+        // of a thin line, is the source's; this house is ours. Who (`who`), where (the middle of the zone), which way it looks (`face`, radians). It holds the house (`stay`): no covered way leads
+        // out of its back, so it leaves only when the enemy is in the house or it burns (three battles of three, .claude/wip122/cityb/NOTES.md).
         1: [r(-1010, -200, -860, 120), r(-1010, 120, -720, 520)],
         2: [r(-556, -220, 700, 330, true), r(-640, -220, -556, -40, true),
-          Object.assign(r(-740, -110, -691, -46, true, 'outpost'), { who: 'MG-Gruppe', face: -0.785 }), r(140, -80, 420, 170, true, 'flank'), r(-480, -720, -280, -560, true, 'flank'), r(180, 700, 340, 855, true, 'flank')],
+          Object.assign(r(-740, -110, -691, -46, true, 'outpost'), { who: 'MG-Gruppe', face: -0.785, stay: true }), r(140, -80, 420, 170, true, 'flank'), r(-480, -720, -280, -560, true, 'flank'), r(180, 700, 340, 855, true, 'flank')],
       },
       // WHO FOUGHT HERE: 135 men and 8 tanks against 58, a PaK and a Panther (main, 25 Dec: two to three attackers for a defender of a held town; it was
       // 62 against 94, and the attack took nothing in eleven battles). The sources give the garrison as about two weak regiments in the whole
@@ -58,7 +59,7 @@
     },
     terrain: function (c) {
       CM.lay(c, 'cologne', {
-        bombs: 46,
+        bombs: 46, edge: true,
         // burnt tram cars, pushed to one side as roadblocks (metres of the plan, degrees)
         // Roadblocks there were; no source says where, so these places are ours. Each stands at a kerb and leaves a lane (.claude/wip122/cityb/trams.js).
         // None on the ring roads, American since the morning, nor on the two streets the tanks came by (Friesenstrasse to Komoedienstrasse,

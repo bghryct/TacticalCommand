@@ -712,6 +712,7 @@
     if (!k || !q || !q.live || !q.day) return;
     e.stopPropagation();
     if (k === 'yes' && q.ask === 'leave') { quit(g, true); return; }
+    if (q.ask === 'leave' && q.ran) g.paused = false;                                      // the question stopped the battle; "Fight on" sets it going again
     if (k === 'let') { if (q.back) q.back.let = true; return; }
     if (k === 'on' || (k === 'no' && q.ask !== 'leave' && q.day.tell)) { q.no = { f: q.day.f, t: q.day.at }; q.can = 0; }      // he fights on
     q.ask = k === 'ask';
@@ -873,7 +874,7 @@
   function button() {
     var g = game(), q = L.on;
     if (q && !q.live && q.day) { after(); return; }
-    if (q && q.live) { if (g.deployment || !q.day) { quit(g, true); return; } g.paused = true; q.ask = 'leave'; rail(g); return; }      // nothing has happened yet; or he is asked first
+    if (q && q.live) { if (g.deployment || !q.day) { quit(g, true); return; } if (q.ask !== 'leave') q.ran = !g.paused; g.paused = true; q.ask = 'leave'; rail(g); return; }      // nothing has happened yet; or he is asked first
     var id = g.campaign && g.campaign.op122; if (id) resume(id);
   }
 

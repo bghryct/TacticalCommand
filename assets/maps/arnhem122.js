@@ -170,7 +170,7 @@
     CM._roof = function (S, cells, on, f, style, gone, r) { return style === 'flat' || gone > 0.1 ? was._roof(S, cells, on, f, style, gone, r) : roof(S, cells, on, f); };
     // on Monday morning only the house above the School and the huts by the pillbox had burnt
     var all = C.houses; if (DAY < 19) C.houses = all.map(function (h) { return h.st && !(h.x === 130 && h.z === 80) ? Object.assign({}, h, { st: 0 }) : h; });
-    try { CM.lay(c, 'arnhem', { thin: 34 }); } finally { C.houses = all; for (var k in was) CM[k] = was[k]; }
+    try { CM.lay(c, 'arnhem', { thin: 34, edge: true }); } finally { C.houses = all; for (var k in was) CM[k] = was[k]; }
     if (window.document) { C.main = straight(C); var mk = function () { quay(c.STR, C, CM.live.off); }; if (window.cosmeticScope) window.cosmeticScope(mk); else mk(); }
   }
 

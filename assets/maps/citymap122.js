@@ -402,7 +402,7 @@
       var ui = window.game && window.game.ui; if (ui && ui.toast) { ui.toast('The ground of this map could not be loaded. Check the connection, reload the page and start the battle again.', 'bad'); ui.toastT = 12; }
       return;
     }
-    CM.THIN = opts.thin || 0; var off = Math.max(0, Math.floor((c.G - C.N) / 2)); CM.live = { key: key, C: C, off: off }; if (S) CM.keep(Object.getPrototypeOf(S));
+    CM.THIN = opts.thin || 0; var off = Math.max(0, Math.floor((c.G - C.N) / 2)); CM.live = { key: key, C: C, off: off, edge: opts.edge || null }; if (S) CM.keep(Object.getPrototypeOf(S));
     CM.ground(c, C, off);
     if (S) {
       var r = rng(1945 + C.N), t = CM.times = {}, p0 = performance.now();
@@ -908,6 +908,142 @@
     } });
     var g = B.geometry(); if (!g) return; var m = L.rw = new THREE.Mesh(g, S.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); S.group.add(m);
   };
+
+  // ---- the country past the edge of the sheet (CITY-B, 25 Dec) ----------------------------------------------------------------------
+  /** A map laid with `edge` (an option of CM.lay) does not end like a table top. Its margin is laid on once more, mirrored at the edge, the way STALINGRAD
+   *  and OOSTERBEEK do it in their own files: the ground at the same heights, the houses' far level, the trees' far pictures, and then the horizon's haze.
+   *  The first `near` cells wear the terrain's own material; past them the ground is a plain one that comes out at the same colours for a fraction of the
+   *  price (the layered one, three fetches a surface and a relight, was most of what the edge cost). A river runs on in the game's OWN water: a strip of
+   *  one flat colour shows where the real water stops. A mesh a side, so a view of the middle draws none of it. Drawing only: nobody walks there, nothing
+   *  is hit there, no dice of the battle are thrown. */
+  var PAST = CM.PAST = { steps: [56, 49, 43, 37, 32, 27, 23, 19, 16, 13, 10, 8, 6, 4, 3, 2, 1], near: 10, fade: 4, haze: 22, houses: 20, trees: 34, far: 0.55 };
+  var quiet = function (f) { if (window.cosmeticScope) window.cosmeticScope(f); else f(); };
+  CM.past = function (S) {
+    var L = S.lod122, T = S.terrain, gm = T && T.mesh, A = gm && gm.geometry && gm.geometry.attributes; if (!L || L.edge || !window.THREE || !A || !A.color) return;
+    if (T.flush) T.flush();      // what a map recoloured last (`_drawOv120`) is in the field's corners before they are copied (CITY-A, Berlin)
+    var G = GRID, e = G - 1, far = PAST.steps, deep = far[0], nr = PAST.near, E = L.edge = { on: new THREE.Group(), made: [], river: [], back: T.backdrop }, i;
+    E.on.name = 'city122 edge'; E.on.matrixAutoUpdate = false; S.group.add(E.on); if (E.back) E.back.visible = false;      // the flat sheet under every map comes out another grey than the sky behind it: with it gone the haze ends in the sky
+    var back = function (g) { return g < 0 ? -g : g > e ? 2 * e - g : g; }, out = function (g) { return g < 0 ? -g : g > e ? g - e : 0; }, off = function (x, z) { return Math.max(out(x), out(z)); };
+    var hs = function (gx, gz) { return A.position.array[(back(gz) * G + back(gx)) * 3 + 1]; };
+    var low = far.map(function (d) { return -d; }), high = far.slice().reverse().map(function (d) { return e + d; }), seq = function (a, b, s) { var o = []; for (; a <= b; a += s || 1) o.push(a); return o; };
+    var hang = function (g, mat, on, shade, order, name) { g.computeBoundingSphere(); var M = new THREE.Mesh(g, mat); M.name = name || ''; M.receiveShadow = !!shade; M.castShadow = false; M.matrixAutoUpdate = false; M.updateMatrix(); if (order) M.renderOrder = order; E.made.push(g); on.add(M); return M; };
+    var wear = function (M, of) { Object.defineProperty(M, 'material', { get: function () { return of.material; }, set: function () { } }); return M; };      // whatever the ground, or the water, wears
+    var hm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }); E.made.push(hm);                                       // the horizon's own colour, what the fog mixes toward and nothing else
+    hm.onBeforeCompile = function (sh) { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replace(/float fogFactor = [^;]+;/g, 'float fogFactor = 1.0;')); }; hm.customProgramCacheKey = function () { return 'haze122'; };
+
+    // A SHEET of the grid lines X by Z, of the quads that `keep` lets through; corners that `sunk` names lie a hand lower, under the sheet they are lapped by
+    var sheet = function (X, Z, keep, sunk) {
+      var id = {}, at = [], I = [], v = function (a, b) { var k = b * 4096 + a; if (id[k] === undefined) { id[k] = at.length; at.push([X[a], Z[b], sunk && sunk(X[a], Z[b]) ? 0.06 : 0]); } return id[k]; };
+      for (var j = 0; j + 1 < Z.length; j++) for (var i = 0; i + 1 < X.length; i++) if (keep(X[i], X[i + 1], Z[j], Z[j + 1])) { var a = v(i, j), b = v(i + 1, j), c = v(i + 1, j + 1), d = v(i, j + 1); I.push(a, d, b, b, d, c); }
+      return { at: at, I: I };
+    };
+    var dress = function (q, names) {                                            // the field's own values at the mirrored cell
+      var g = new THREE.BufferGeometry(), n = q.at.length;
+      names.forEach(function (name) {
+        var s = A[name], z = s.itemSize, to = new s.array.constructor(n * z);
+        q.at.forEach(function (p, v) { var f = (back(p[1]) * G + back(p[0])) * z; for (var w = 0; w < z; w++) to[v * z + w] = s.array[f + w];
+          if (name === 'position') { to[v * 3] = cellCenter(p[0]); to[v * 3 + 1] -= p[2]; to[v * 3 + 2] = cellCenter(p[1]); }
+          if (name === 'normal') { if (out(p[0])) to[v * z] *= -1; if (out(p[1])) to[v * z + 2] *= -1; } });
+        g.setAttribute(name, new THREE.BufferAttribute(to, z, s.normalized));
+      });
+      g.setIndex(q.I); return g;
+    };
+    var put = function (g, q, name, w, f) { var o = new Float32Array(q.at.length * w); q.at.forEach(function (p, k) { var r = f(p[0], p[1], p[2]); for (var z = 0; z < w; z++) o[k * w + z] = r[z]; }); g.setAttribute(name, new THREE.BufferAttribute(o, w)); };
+
+    // THE NEAR GROUND, a line of corners for every cell, so its rim is the field's own; one cell of it goes in under the field
+    var names = Object.keys(A), all = seq(-nr, e + nr), rows = seq(0, e), lapX = function (x0, x1) { return x0 >= 0 && x1 <= e; };
+    [[all, seq(-nr, 1), function (a, b, c) { return c < 0 || lapX(a, b); }, function (x, z) { return z > 0 && !out(x); }], [all, seq(e - 1, e + nr), function (a, b, c, d) { return d > e || lapX(a, b); }, function (x, z) { return z < e && !out(x); }],
+     [seq(-nr, 1), rows, function () { return true; }, function (x) { return x > 0; }], [seq(e - 1, e + nr), rows, function () { return true; }, function (x) { return x < e; }]].forEach(function (q) {      // north, south, west, east
+      wear(hang(dress(sheet(q[0], q[1], q[2], q[3]), names), gm.material, E.on, true, 0, 'near'), gm).onBeforeRender = function () { if (!E.wood) quiet(function () { trees(S, E, ground); }); };
+    });
+
+    // THE PLAIN GROUND past it, a line of corners every second cell: the field's colours times the lie of the land (assets/groundsplat.js: lush in one place and dry in the next, forty and a hundred and forty metres
+    // across), worked out at the corners by the same noise in the same places, and the one big sample of grass that gives a field its structure at this range. Rain and snow (assets/weather119.js) as an average.
+    var GS = window.GroundSplat, U = GS && GS.enabled !== false && GS.uniforms, SP = ['splatA', 'splatB', 'splatC', 'splatD', 'splatE'].map(function (k) { return A[k]; }), has = !!(U && U.uGMacLo && U.uGFarL && SP.every(Boolean)), WX = window.Weather119 && window.Weather119.uniforms;
+    var land = function (which) { return function (gx, gz) { var s = (back(gz) * G + back(gx)) * 4, o = [0, 0, 0, 0], t = 0; if (has) for (var k = 0; k < U.uGMacLo.value.length; k++) { var w = SP[k >> 2].array[s + (k & 3)], m = U[which].value[k]; if (!w) continue; o[0] += w * m.x; o[1] += w * m.y; o[2] += w * m.z; o[3] += w * U.uGFarL.value[k]; t += w; }
+      return t ? o.map(function (v) { return v / t; }) : [1, 1, 1, 0]; }; };
+    var plain = function (clear) {
+      var m = new PaintedMaterial({ vertexColors: true, roughness: 1 }); if (clear) { m.transparent = true; m.depthWrite = false; m.polygonOffset = true; m.polygonOffsetFactor = m.polygonOffsetUnits = -2; }
+      m.onBeforeCompile = function (sh) {
+        if (!has) return; ['uGMacro', 'uGMacAmt', 'uGAlb'].forEach(function (k) { sh.uniforms[k] = U[k]; }); if (WX) ['uWxOn', 'uWxS', 'uWxSnowC'].forEach(function (k) { sh.uniforms[k] = WX[k]; });
+        var pf = new THREE.Vector2(); sh.uniforms.uPastF = { get value() { return pf.set(U.uGScale.value[0] * U.uGFar.value, GS.ready ? PAST.far : 0); } }; sh.uniforms.uPastM = { get value() { return U.uGMean.value[0]; } };
+        sh.vertexShader = 'attribute vec4 aLo; attribute vec4 aHi; uniform vec3 uGMacro; uniform float uGMacAmt; varying vec3 vPast;\nfloat pastH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nfloat pastN(vec2 p) { vec2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f); return mix(mix(pastH(i), pastH(i + vec2(1.0, 0.0)), u.x), mix(pastH(i + vec2(0.0, 1.0)), pastH(i + vec2(1.0, 1.0)), u.x), u.y); }\n'
+          + sh.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n{ vec2 q = (modelMatrix * vec4(position, 1.0)).xz; float v = pastN(q * uGMacro.x) * 0.55 + pastN(q * uGMacro.y + 31.7) * 0.45; v = smoothstep(0.18, 0.82, v + (pastN(q * uGMacro.z + 7.3) - 0.5) * 0.18); vColor.xyz *= mix(vec3(1.0), mix(aLo.xyz, aHi.xyz, v), uGMacAmt); vPast = vec3(q, aLo.w); }');
+        sh.fragmentShader = 'precision highp sampler2DArray;\nuniform sampler2DArray uGAlb; uniform vec2 uPastF; uniform vec3 uPastM; varying vec3 vPast;\n' + (WX ? 'uniform float uWxOn; uniform vec4 uWxS; uniform vec4 uWxSnowC;\n' : '')
+          + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n{ vec3 a = texture(uGAlb, vec3(mat2(0.799, -0.602, 0.602, 0.799) * vPast.xy * uPastF.x + vec2(0.37, 0.61), 0.0)).rgb; a = a * (a * (a * 0.305306011 + 0.682171111) + 0.012522878) / uPastM; diffuseColor.rgb *= mix(vec3(1.0), a, uPastF.y * vPast.z); }\n'
+            + (WX ? 'if (uWxOn > 0.5) { float sn = uWxS.z > 0.0 ? smoothstep(1.0 - uWxS.z * 1.25, 1.16 - uWxS.z * 1.25, 0.5) : 0.0; diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 - 0.28 * uWxS.x), uWxSnowC.rgb, sn); }\n' : ''));
+      };
+      m.customProgramCacheKey = function () { return 'past122' + (has ? 1 : 0) + (WX ? 1 : 0); }; cloudShadeMaterial(m, true); E.made.push(m); return m;
+    };
+    var pm = plain(false), lowF = low.filter(function (g) { return g <= -nr; }), highF = high.filter(function (g) { return g >= e + nr; }), mid = seq(-nr + 2, e + nr - 2, 2), full = lowF.concat(mid, highF), midZ = [-nr].concat(mid, [e + nr]), inner = function (a, b) { return a >= -nr && b <= e + nr; };
+    [[full, lowF.concat([-nr + 2]), function (a, b, c) { return c < -nr || inner(a, b); }, function (x, z) { return z > -nr; }], [full, [e + nr - 2].concat(highF), function (a, b, c, d) { return d > e + nr || inner(a, b); }, function (x, z) { return z < e + nr; }],
+     [lowF.concat([-nr + 2]), midZ, function () { return true; }, function (x) { return x > -nr; }], [[e + nr - 2].concat(highF), midZ, function () { return true; }, function (x) { return x < e + nr; }]].forEach(function (q) {
+      var s = sheet(q[0], q[1], q[2], q[3]), g = dress(s, ['position', 'normal', 'color']); put(g, s, 'aLo', 4, land('uGMacLo')); put(g, s, 'aHi', 4, land('uGMacHi')); hang(g, pm, E.on, false, 0, 'plain');
+      // THE HAZE, the same corners two metres higher, so the ground never comes through it: nothing at `haze` cells from the edge, all of it at the rim
+      var u = function (x, z) { var r = Math.max(0, Math.min(1, (off(x, z) - PAST.haze) / (deep - PAST.haze - 2))); return r * r * (3 - 2 * r); }, z = sheet(q[0], q[1], function (a, b, c, d) { return Math.max(off(a, c), off(b, d), off(a, d), off(b, c)) > PAST.haze; }), h = new THREE.BufferGeometry();
+      put(h, z, 'position', 3, function (x, y) { return [cellCenter(x), Math.max(T.waterY, hs(x, y)) + 0.5, cellCenter(y)]; }); put(h, z, 'normal', 3, function () { return [0, 1, 0]; }); put(h, z, 'color', 4, function (x, y) { return [1, 1, 1, u(x, y)]; }); h.setIndex(z.I); hang(h, hm, E.on, false, 1, 'haze');
+    });
+    // …AND WHERE THE TWO GROUNDS MEET the plain one comes in over the near one across `fade` cells, ragged; on dry ground only: the river's bed is under water anyway
+    var fs = sheet(all, all, function (a, b, c, d) { return Math.max(off(a, c), off(b, d), off(a, d), off(b, c)) > nr - PAST.fade && Math.min(hs(a, c), hs(b, c), hs(a, d), hs(b, d)) >= T.waterY; });
+    if (fs.I.length) { var fg = dress(fs, ['position', 'normal']), fc = A.color; put(fg, fs, 'color', 4, function (x, z) { var o = off(x, z), s = (back(z) * G + back(x)) * fc.itemSize; return [fc.array[s], fc.array[s + 1], fc.array[s + 2], o >= nr ? 1 : o <= nr - PAST.fade ? 0 : Math.max(0, Math.min(1, (o - nr + PAST.fade) / PAST.fade + (hsh(x, z, 92) - 0.5) * 0.7))]; });
+      put(fg, fs, 'aLo', 4, land('uGMacLo')); put(fg, fs, 'aHi', 4, land('uGMacHi')); hang(fg, plain(true), E.on, false, -1, 'fade'); }
+
+    // THE RIVER, a child of the game's water: at its level, in its material, drawn with it into its half-size picture. Every line of cells along the edge has its own column, so the waves meet
+    var W = T._hasWater && T.water, line = []; for (i = 0; i <= e; i++) line.push(i);
+    if (W) [[low.concat(line, high), low.concat([0])], [low.concat(line, high), [e].concat(high)], [low.concat([0]), line], [[e].concat(high), line]].forEach(function (q) {
+      var X = q[0], Z = q[1], id = {}, at = [], I = [], P = [], v = function (a, b) { var k = b * 4096 + a; if (id[k] === undefined) { id[k] = at.length; at.push([X[a], Z[b]]); } return id[k]; };
+      for (var j = 0; j + 1 < Z.length; j++) for (i = 0; i + 1 < X.length; i++) { if (Math.min(hs(X[i], Z[j]), hs(X[i + 1], Z[j]), hs(X[i], Z[j + 1]), hs(X[i + 1], Z[j + 1])) >= T.waterY) continue; var a = v(i, j), b = v(i + 1, j), c = v(i + 1, j + 1), d = v(i, j + 1); I.push(a, d, b, b, d, c); }
+      if (!I.length) return; var g = new THREE.BufferGeometry(), wet = { at: at }, lie = function (name, w, f) { put(g, wet, name, w, f); };
+      lie('position', 3, function (x, z) { return [cellCenter(x), 0, cellCenter(z)]; }); lie('normal', 3, function () { return [0, 1, 0]; }); lie('uv', 2, function (x, z) { return [x / e, 1 - z / e]; });
+      lie('color', 3, function () { return [0.2, 0.3, 0.3]; }); lie('aWaterG', 1, function (x, z) { return [hs(x, z) - T.waterY]; });
+      // what assets/water120.js reads: the bed, the flow and the shelter; metres from the bank; no ford; nothing out there for a ray to meet but the sky (its skyline ends with the field). All of it there from
+      // the start (three r128 sets a program's attributes up once), the river's own values as soon as they are worked out (`pull`)
+      lie('aW120', 4, function (x, z) { return [hs(x, z), 0, 0, 0.3]; }); lie('aW120S', 1, function () { return [20]; }); lie('aW120F', 1, function () { return [0]; }); lie('aW120X', 2, function () { return [1e3, 1e3]; }); lie('aW120E', 4, function () { return [1e3, 1e3, 1e3, 1e3]; });
+      g.setIndex(I); var M = wear(hang(g, W.material, W, W.receiveShadow, 0, 'river'), W), done = false; E.river.push(M);
+      M.onBeforeRender = function () {
+        var F = W.geometry.attributes, y = F.aW120, game = window.game, wt = game && game.wt120, B = g.attributes; if (done || !F.color || F.color.count !== G * G || (y && (y.count !== G * G || !wt || wt._map !== game.mapDef))) return; if (!y && game && game.water120 === true) return; done = true;
+        at.forEach(function (p, k) { var s = back(p[1]) * G + back(p[0]), x_ = out(p[0]) ? -1 : 1, z_ = out(p[1]) ? -1 : 1, w; for (w = 0; w < 3; w++) B.color.array[k * 3 + w] = F.color.array[s * F.color.itemSize + w]; if (!y) return;
+          // downstream goes on over the edge: what runs along the edge turns round in the mirror, what crosses it does not
+          B.aW120.array[k * 4 + 1] = y.array[s * 4 + 1] * z_; B.aW120.array[k * 4 + 2] = y.array[s * 4 + 2] * x_; B.aW120.array[k * 4 + 3] = y.array[s * 4 + 3]; if (F.aW120S) B.aW120S.array[k] = F.aW120S.array[s]; });
+        B.color.needsUpdate = B.aW120.needsUpdate = B.aW120S.needsUpdate = true;
+      };
+    });
+    /** the height of what is drawn out there: between the corners of the grid */
+    function ground(gx, gz) { var f = function (g) { if (g >= -nr && g < e + nr) { var a = Math.floor(g); return [a, a + 1, g - a]; } var F_ = g < 0 ? lowF : highF, r = 0; while (r + 2 < F_.length && F_[r + 1] < g) r++; return [F_[r], F_[r + 1], (g - F_[r]) / (F_[r + 1] - F_[r])]; }, a = f(gx), b = f(gz);
+      return (hs(a[0], b[0]) * (1 - a[2]) + hs(a[1], b[0]) * a[2]) * (1 - b[2]) + (hs(a[0], b[1]) * (1 - a[2]) + hs(a[1], b[1]) * a[2]) * b[2]; }
+    trees(S, E, ground);
+  };
+  /** the trees of the margin behind the edge: the trees' own far pictures (assets/trees120.js), one draw a side, thinner the farther out */
+  function trees(S, E, yAt) {
+    var g = window.game, B = g && g.obstacles && g.obstacles.batcher, T1 = window.Trees120, I = B && B._t120Imp, e = GRID - 1; if (E.wood || !I || !T1 || !I.geometry || !I.geometry.attributes.t120v) return; E.wood = true;
+    var a0 = cellCenter(0), H = [[], [], [], []];
+    B.batches.forEach(function (im) {
+      var C = im.userData && im.userData.cull, t = C && C.t120; if (!t || !(t.slot >= 0) || !C.all) return;
+      for (var i = 0; i < C.n; i++) { if (C.sph[i * 4 + 3] < 0) continue; var x = C.all[i * 16 + 12], z = C.all[i * 16 + 14], gx = (x - a0) / TILE, gz = (z - a0) / TILE;
+        for (var u = -1; u <= 1; u++) for (var v = -1; v <= 1; v++) { if (!u && !v) continue; var X = u < 0 ? -gx : u > 0 ? 2 * e - gx : gx, Z = v < 0 ? -gz : v > 0 ? 2 * e - gz : gz, d = Math.max(X < 0 ? -X : X > e ? X - e : 0, Z < 0 ? -Z : Z > e ? Z - e : 0);
+          if (d < 1.2 || d > PAST.trees || (d > 12 && hsh(Math.round(X), Math.round(Z), 91) < (d - 12) / 30)) continue; H[v < 0 ? 0 : v > 0 ? 1 : u < 0 ? 2 : 3].push([C.all, i, a0 + X * TILE, a0 + Z * TILE, C.all[i * 16 + 13] - g.terrain.heightAt(x, z) + yAt(X, Z), t.slot]); } }
+    });
+    H.forEach(function (Q) {
+      if (!Q.length) return; var im = T1.Imp.mesh(Q.length), M = im.instanceMatrix.array, V = im.geometry.attributes.t120v.array, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+      Q.forEach(function (q, j) { for (var k = 0; k < 16; k++) M[j * 16 + k] = q[0][q[1] * 16 + k]; M[j * 16 + 12] = q[2]; M[j * 16 + 13] = q[4]; M[j * 16 + 14] = q[3]; V[j] = q[5]; [q[2], q[4], q[3]].forEach(function (w, k) { lo[k] = Math.min(lo[k], w); hi[k] = Math.max(hi[k], w); }); });
+      im.userData = {}; im.castShadow = im.receiveShadow = false; im.count = Q.length; im.frustumCulled = true; im.matrixAutoUpdate = false; im.updateMatrix();
+      im.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2), Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + 8);
+      E.made.push({ dispose: function () { im.geometry.dispose(); if (im.dispose) im.dispose(); } }); im.name = 'wood'; E.on.add(im);
+    });
+  }
+  CM.pastGone = function (S) {
+    var E = S.lod122 && S.lod122.edge; if (!E) return; S.lod122.edge = null; if (E.back) E.back.visible = true; S.group.remove(E.on); E.river.forEach(function (M) { if (M.parent) M.parent.remove(M); }); E.made.forEach(function (q) { q.dispose(); });
+  };
+  /** the houses along the edge once more behind it, mirrored with their ground: the far level's own tile, turned over */
+  CM.pastHouses = function (S, t, c) {
+    if (!t.mesh || !t.full || !t.ni) return; var n = CM.lod.TILE * window.Structures.CHUNK, x0 = ((c.cx / CM.lod.TILE) | 0) * n, z0 = ((c.cz / CM.lod.TILE) | 0) * n, ax = function (a) { var o = [null]; if (a < PAST.houses) o.push(cellCenter(0) * 2); if (GRID - a - n < PAST.houses) o.push(cellCenter(GRID - 1) * 2); return o; }, A = t.mesh.geometry.attributes; t.mir = [];
+    ax(x0).forEach(function (X) { ax(z0).forEach(function (Z) {
+      if (X === null && Z === null) return; var g = new THREE.BufferGeometry(), v, turned = (X === null) !== (Z === null);
+      ['position', 'normal', 'color', 'cw'].forEach(function (k) { var s = A[k], w = s.itemSize, o = s.array.slice(0, t.vn * w); [X, Z].forEach(function (at, q) { if (at === null || (k !== 'position' && k !== 'normal')) return; for (v = q * 2; v < o.length; v += w) o[v] = k === 'position' ? at - o[v] : o[v] === -128 ? 127 : -o[v]; }); g.setAttribute(k, new THREE.BufferAttribute(o, w, s.normalized)); });
+      var f = t.full.slice(0, t.ni); if (turned) for (v = 0; v < f.length; v += 3) { var h = f[v + 1]; f[v + 1] = f[v + 2]; f[v + 2] = h; } g.setIndex(new THREE.BufferAttribute(f, 1)); g.computeBoundingSphere();
+      var M = new THREE.Mesh(g, t.mesh.material); M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); S.group.add(M); t.mir.push(M);
+    }); });
+  };
   /** the tram lines cut into three-metre pieces, by chunk */
   CM._rails = function (C, off) {
     if (C.rails && C.railsOff === off) return C.rails; var R = {}, CH = window.Structures.CHUNK;
@@ -963,7 +1099,7 @@
     P.update = function (dt, ms) { if (this.lod122) LOD.tick(this); return update.call(this, dt, ms); };
     P.clear = function () {
       var L = this.lod122; if (L) { L.job = null; for (var i = 0; i < this.chunks.length; i++) { var c = this.chunks[i]; if (c) { c.debOn = false; LOD.dropTops(this, c); LOD.dropDebris(this, c); } } for (var t in L.tiles) LOD.dropTile(this, L.tiles[t]); if (L.rw) { this.group.remove(L.rw); L.rw.geometry.dispose(); } }
-      this.lod122 = null; CM.on.value = 0; return clear.call(this);
+      CM.pastGone(this); this.lod122 = null; CM.on.value = 0; return clear.call(this);
     };
   };
   LOD.dropDebris = function (S, c) { if (c.deb) { S.group.remove(c.deb); c.deb.geometry.dispose(); c.deb = null; } if (c.debOn && c.mesh) CM._plain(S, c, false); c.debOn = false; };
@@ -982,6 +1118,7 @@
   LOD.tileKey = function (c) { return ((c.cz / LOD.TILE) | 0) * 4096 + ((c.cx / LOD.TILE) | 0); };
   LOD.tile = function (S, c) { var T = S.lod122.tiles, k = LOD.tileKey(c); return T[k] || (T[k] = { r: {}, mesh: null, vn: 0, ni: 0 }); };
   LOD.dropTile = function (S, t) {
+    if (t.mir) { t.mir.forEach(function (M) { S.group.remove(M); M.geometry.dispose(); }); t.mir = null; }
     if (t.cast) { S.group.remove(t.cast); var l = S.lod122 && S.lod122.cast, i = l ? l.indexOf(t.cast) : -1; if (i >= 0) l.splice(i, 1); t.cast.geometry.dispose(); t.cast = null; }
     if (t.mesh) { S.group.remove(t.mesh); t.mesh.geometry.dispose(); t.mesh = null; }
   };
@@ -997,7 +1134,7 @@
     g.setIndex(new THREE.BufferAttribute(live, 1)); t.vc = vc; t.ic = ic; g.setDrawRange(0, t.ni);
     var P = B.p, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (k = 0; k < B.n * 3; k += 3) for (x = 0; x < 3; x++) { if (P[k + x] < lo[x]) lo[x] = P[k + x]; if (P[k + x] > hi[x]) hi[x] = P[k + x]; }
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2), Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + 1);
-    var m = t.mesh = new THREE.Mesh(g, CM.farMat()); m.castShadow = !LOD.CAST; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); S.group.add(m);
+    var m = t.mesh = new THREE.Mesh(g, CM.farMat()); m.castShadow = !LOD.CAST; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); S.group.add(m); if (CM.live && CM.live.edge) quiet(function () { CM.pastHouses(S, t, c); });
     if (!LOD.CAST) return;
     // THE SHADOW OF ALL OF IT, near chunks too: the same vertices with nothing folded away, on the graph only while the sun's map
     // is drawn (`wrapShadow`). A chunk in full detail casts with its own mesh only beside the eye (`CAST_R`).
@@ -1068,7 +1205,7 @@
       }
       if (q.length > 1) q.sort(function (a, b) { return S.chunks[a].lodD - S.chunks[b].lodD; });
     }
-    if (L.boot) CM.railway(S);
+    if (L.boot) { CM.railway(S); if (CM.live && CM.live.edge) quiet(function () { CM.past(S); }); }
     var t0 = performance.now(), lim = L.boot ? LOD.BOOT_MS : LOD.MS, first = true, t; L.boot = false;
     while (L.down && L.down.length) { i = L.down.pop(); if (L.near[i]) LOD.down(S, i); if (performance.now() - t0 > lim * 0.4) break; }
     while (L.job || L.q.length) {
