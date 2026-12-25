@@ -36,7 +36,8 @@
  *   rp       {front: {1: [per day], 2: [per day]}}
  *   stocks   {id: [{t: template, max, day, road}]}                   what a division could send up
  *   support  [{side, name, if: {...}, give: {fire support key: missions}}]
- *   plan     {1: [[day, group, kind, node]...], 2: [...]}            what was really ordered; the staff leans on it
+ *   plan     {1: [[day, group, kind, node, weight, with]...], 2: [...]}   what was really ordered; the staff leans on it (weight 9 unless said;
+ *            `with`: only on a day when that battlegroup can do the same)
  *   endings  [{id, if: condition, title, grade: {1, 2}, text: {1, 2}}]   the first whose condition holds
  *   history  {firsts: {node: day}}, medals, text
  *   names    {army: {last: [...] or as: army, and the ranks of who leads a company, platoon, troop, tank, gun, weapon, section: [...]}}
@@ -360,6 +361,15 @@
   var FIRE_RP = { fs_mortar81: 7, fs_mortar8cm: 7, fs_mortar120: 13, fs_arty105: 18, fs_arty155: 30, fs_naval: 42, fs_rocket: 24, fs_airstrike: 28, fs_napalm: 32 };
   function firepower(give) { var p = 0; for (var k in give) p += ((GUNS[k] && GUNS[k].rp) || FIRE_RP[k] || 10) * give[k] * 0.55; return p; }
 
+  /** Is side `s` shut in here: no supply gets to it and there is nowhere to fall back to? Then he is fought from both ends (Nijmegen on the 20th,
+   *  with the far bank gone; the bridge at Arnhem), and his guns, his wounded and his cartridges all face the wrong way. */
+  var SEALED = 1.15;
+  function sealed(st, n, s) {
+    if (MEMO && MEMO.shut && MEMO.shut[n + s] != null) return MEMO.shut[n + s];
+    var y = !!st.nodes[n] && supplied(st, s)[n] == null && !way0(st, n, s);
+    if (MEMO) (MEMO.shut || (MEMO.shut = {}))[n + s] = y;
+    return y;
+  }
   /** THE ODDS: the attacker's weight over the defender's, on this ground, today. `a` attacks with `A` against `Dn`. */
   function ratio(st, n, a, A, Dn, o) {
     o = o || {};
@@ -371,7 +381,8 @@
     var Q = (y.inf + y.mg * 1.35 + y.mor + y.at * (x.arm > 12 ? 0.85 : 0.4) + armD) * (1 + cover * 0.48) + sd;
     var dig = o.meet || o.hasty ? 0 : st.nodes[n] ? st.nodes[n].dig : 0;
     Q *= 1 + 0.07 * dig;
-    if (o.boats) P *= 0.62;
+    if (o.boats) P *= 0.72;
+    if (sealed(st, n, d)) P *= SEALED;
     if (Q <= 0) return 9;
     return clamp(P / Q, 0.05, 9);
   }
@@ -486,7 +497,12 @@
     if (!o.keep) X.order.forEach(function (id) { if (X.G[id].side === s && here(st, id)) st.groups[id].order = null; });
     else todo = todo.filter(function (id) { return !st.groups[id].order; });
     var plan = {}, worth = function (n) { return valueOf(X.N[n], s, st.day); }, axis = (D.axis || {})[s] || [];
-    ((D.plan || {})[s] || []).forEach(function (p) { if (p[0] === st.day) plan[p[1]] = p; });
+    // (an entry may name whom it was ordered with: nobody goes in alone because his partner is stuck on the road)
+    ((D.plan || {})[s] || []).forEach(function (p) {
+      if (p[0] !== st.day) return;
+      if (p[5] && !(here(st, p[5]) && options(st, p[5]).some(function (o2) { return o2.k === p[2] && o2.to === p[3]; }))) return;
+      plan[p[1]] = p;
+    });
     var bold = o.bold == null ? 1 : o.bold, sup = supplied(st, s);
     // how far up the axis the side has got: motorised groups close up on it
     var head = -1; axis.forEach(function (n, i) { if (at(st, n, s).length && (sup[n] != null || i === head + 1)) head = Math.max(head, i); });
@@ -629,6 +645,7 @@
       st.battles.push(b);
     });
     st.battles.forEach(function (b) { dress(st, b); });
+    st.battles.sort(function (p1, p2) { return p1.hour - p2.hour; });      // by the clock: what is won at three o'clock is felt at half past
     st.phase = 'battles';
     return st.battles;
   }
@@ -643,16 +660,40 @@
     var h = (N.hours && N.hours[st.day]) || (st.day === 0 ? 15 : [9, 11.5, 14, 16, 7.5][i % 5]);
     b.hour = Math.round(h * 60); b.wx = w.wx || 'clear'; b.air = w.air;
     b.fire = { 1: support(st, b.node, 1, a === 1, b.sides[1]), 2: support(st, b.node, 2, a === 2, b.sides[2]) }; b.support = { 1: b.fire[1].give, 2: b.fire[2].give };
-    // men with their backs to the wall fight for every room
-    b.odds = +(ratio(st, b.node, a, b.sides[a], b.sides[d], { boats: b.boats, meet: b.type === 'meeting', hasty: b.hasty }) / (b.cut && N.last !== false ? 1.15 : 1)).toFixed(3);
-    b.map = null;
+    b.odds = weigh(st, b);
+    b.map = null; b.part = partOf(st, b);
     var no = mapFor(st, b);
     if (no) b.map = no;
     return b;
   }
+  /** A BATTLEFIELD TOO LONG FOR ONE FIGHT (the heights of Groesbeek are ten kilometres of it): who attacks decides where on it he does. `parts` of
+   *  the battlefield, [{ by: [battlegroups], name }]; the part keeps the fight as long as it goes on, and is decided by the rules, because the map is of
+   *  the place itself. '' when it is fought there. */
+  function partOf(st, b) {
+    var P = of(st).N[b.node].parts, a = b.att, n = [];
+    if (!P || !a) return '';
+    P.forEach(function (p) { if (p.by.some(function (id) { return b.sides[a].indexOf(id) >= 0 || (b.was && b.sides[foe(a)].indexOf(id) >= 0); })) n.push(p.name); });
+    return n.length > 2 ? n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1] : n.join(' and ');
+  }
+  /** What a battle's ground is called: { name, title }. */
+  function placeOf(st, b) { var N = of(st).N[b.node]; return b.part ? { name: b.part, title: b.part } : { name: N.name, title: N.title || N.name }; }
+  /** THE DAY MOVES ON BETWEEN TWO BATTLES. Another battle of this day may have closed the road behind the defender of this one (the crossing of
+   *  the Waal, and the town an hour later) or opened it: he is cut off now, or not any more, and the odds with him. Returns true when so. */
+  function anew(st, b) {
+    if (!b || b.done || !b.att) return false;
+    var d = foe(b.att), cut = supplied(st, d)[b.node] == null && !way0(st, b.node, d);
+    if (cut === b.cut) return false;
+    b.cut = cut; b.turned = cut ? 'shut' : 'open'; b.odds = weigh(st, b);
+    return true;
+  }
+  function weigh(st, b) {
+    var a = b.att || b.first, d = foe(a);
+    // men with their backs to the wall fight for every room
+    return +(ratio(st, b.node, a, b.sides[a], b.sides[d], { boats: b.boats, meet: b.type === 'meeting', hasty: b.hasty }) / (b.cut && of(st).N[b.node].last !== false ? 1.15 : 1)).toFixed(3);
+  }
   /** The to-scale map this battle is fought on, or null: then the rules decide it. The page tells us what is loaded
    *  (`Op122.maps`: (names, node, battle) -> name); in node there are none. */
-  function mapFor(st, b) { var N = of(st).N[b.node], f = W.Op122.maps; return f ? f((N.maps || []).slice(), of(st).D.id + ':' + b.node, b) || null : null; }
+  function mapFor(st, b) { var N = of(st).N[b.node], f = W.Op122.maps; return f && !b.part ? f((N.maps || []).slice(), of(st).D.id + ':' + b.node, b) || null : null; }
 
   /** Where side `s` could fall back to from here, or null. */
   function way0(st, n, s, G) {
@@ -692,6 +733,7 @@
   function resolve(st, id) {
     var b = battle(st, id);
     if (!b || b.done) return b && b.done;
+    anew(st, b);
     var a = b.att || b.first, d = foe(a), X = of(st), t, roll = function () { return rnd(st); };
     var q = function (s) { var g = st.groups[b.sides[s][0]]; return sum(squadsOf(g.force), function (x) { return x.vet * count(x.men); }) / Math.max(1, sum(squadsOf(g.force), function (x) { return count(x.men); })); };
     t = track(b.odds * (0.85 + 0.3 * rnd(st)), b.was || b.g0[a - 1] ? b.g0[a - 1] : 0, roll, { ba: 0.34 + 0.07 * q(a), bd: (b.cut ? 0.6 : 0.4) + 0.06 * q(d) });
@@ -728,7 +770,7 @@
 
   /** WHAT A BATTLE DID: the losses, the ground, the front. */
   function settle(st, b, r) {
-    var X = of(st), a = b.att || b.first, d = foe(a), n = b.node, Q = st.nodes[n], ga = r.g[a - 1], out = { by: r.by, won: r.won, g: r.g.slice(), how: r.how || '', mins: r.mins || 0, node: n, att: a, losses: { 1: 0, 2: 0 }, hulls: { 1: 0, 2: 0 }, rows: [], medals: [], text: [] };
+    var X = of(st), a = b.att || b.first, d = foe(a), n = b.node, Q = st.nodes[n], ga = r.g[a - 1], out = { by: r.by, won: r.won, g: r.g.slice(), how: r.how || '', why: r.why || '', mins: r.mins || 0, node: n, att: a, losses: { 1: 0, 2: 0 }, hulls: { 1: 0, 2: 0 }, rows: [], medals: [], text: [] };
     // a live attack that the mission calls taken has taken it, whatever flag still flies in a corner
     var falls = r.won === a && (ga >= TAKE || r.by === 'live'), stays = !falls && ga >= FOOT;
     if (r.by === 'live' && r.won === d && b.was === false && ga < 3) stays = false;
@@ -767,23 +809,25 @@
       b.sides[d].forEach(function (gid) { if (here(st, gid)) retreat(st, gid, n, out); });
       enter(st, b, a);
       take(st, n, a, 0);
-      out.head = cap(people(X.D, a)) + ' took ' + low(X.N[n].name) + '.'; tell(st, 'field', a, n, out.head); out.text.unshift(out.head);
+      out.head = cap(people(X.D, a)) + ' took ' + low(placeOf(st, b).name) + '.'; tell(st, 'field', a, n, out.head); out.text.unshift(out.head);
     } else if (stays) {
       Q.g = r.g.slice(); Q.dig = Math.max(0, Q.dig - 1);
       if (Q.g[a - 1] > OBJ / 2 && Q.side !== a) { Q.side = a; Q.since = st.day; Q.dig = 0; first(st, n, a); for (var k2 in X.B) if (X.B[k2].guard === n && ga >= TAKE) lose(st, k2, d, r, out); }
       enter(st, b, a);
-      out.head = 'The fight for ' + low(X.N[n].name) + ' goes on: ' + cap(people(X.D, a)).replace(/^The /, 'the ') + ' hold ' + r.g[a - 1] + ' of its ' + OBJ + ' objectives.'; tell(st, 'foot', a, n, out.head); out.text.unshift(out.head);
+      out.head = 'The fight for ' + low(placeOf(st, b).name) + ' goes on: ' + cap(people(X.D, a)).replace(/^The /, 'the ') + ' hold ' + r.g[a - 1] + ' of its ' + OBJ + ' objectives.'; tell(st, 'foot', a, n, out.head); out.text.unshift(out.head);
     } else {
       // thrown back to where he came from
       b.sides[a].forEach(function (gid) {
         if (!here(st, gid) || st.groups[gid].at !== n) return;
         if (b.was || !b.from[gid]) retreat(st, gid, n, out);
       });
+      Q.dig = Math.max(0, Q.dig - 1);              // a day of battle knocks his trenches about, whoever has them in the evening
       if (!at(st, n, a).length) { Q.side = d; Q.g = d === 1 ? [OBJ, 0] : [0, OBJ]; first(st, n, d); }
       else Q.g = r.g.slice();
-      out.head = cap(people(X.D, d)) + ' held ' + low(X.N[n].name) + '.'; tell(st, 'held', d, n, out.head); out.text.unshift(out.head);
+      out.head = cap(people(X.D, d)) + ' held ' + low(placeOf(st, b).name) + '.'; tell(st, 'held', d, n, out.head); out.text.unshift(out.head);
     }
     b.sides[1].concat(b.sides[2]).forEach(function (gid) { bury(st, gid); if (here(st, gid) && !squadsOf(st.groups[gid].force).length) dissolve(st, gid, 'destroyed'); });
+    st.battles.forEach(function (q) { anew(st, q); });          // the other fights of the day feel it at once, and their pages show it
     return out;
   }
   function adj(D, s) { return D.sides[s].label || D.sides[s].name; }
@@ -1075,7 +1119,7 @@
     OBJ: OBJ, TAKE: TAKE, FOOT: FOOT, STACK: STACK, ACTIVE: ACTIVE, SHARE: SHARE, maps: null,
     list: list, get: get, validate: validate, date: date, weather: weather, fresh: fresh, revive: revive,
     foe: foe, here: here, at: at, holder: holder, contested: contested, ground: ground, open: open, supplied: supplied, known: known, threatAt: threatAt, bridgeOf: bridgeOf, front: front,
-    options: options, order: order, staff: staff, issue: issue, battle: battle, resolve: resolve, report: report, night: night, mapFor: mapFor,
+    options: options, order: order, staff: staff, issue: issue, battle: battle, resolve: resolve, report: report, night: night, mapFor: mapFor, placeOf: placeOf, way: function (st, n, s) { return way0(st, n, s); },
     ratio: ratio, chances: chances, track: track, support: support, sorted: sorted, kit: kit,
     pack: pack, unpack: unpack, count: count, isHull: isHull, squadsOf: squadsOf, menIn: menIn, hullsIn: hullsIn, estOf: estOf, strength: strength, health: health, worthOf: worthOf,
     purse: purse, costOf: costOf, replace: replace, catalogue: catalogue, buy: buy, moveSquad: moveSquad, dismiss: dismiss, autoRequisition: autoRequisition,

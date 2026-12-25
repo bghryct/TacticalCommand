@@ -2322,6 +2322,8 @@
       UIproto._campaignPatched = true;
       var baseBanner = UIproto.showBanner;
       UIproto.showBanner = function (kind, msg) {
+        // (round 122) an operation's battle has its own ending: the field stays in sight, with a line on what was decided and the way to the report
+        if (this.game && this.game.op122 === true && window.OpLive122 && window.OpLive122.verdict(kind, msg)) return;
         var r = baseBanner.call(this, kind, msg);
         var g = this.game;
         if (g && g._campaignLive && g.campaignResult) setTimeout(function () { g.campaignResult(kind); }, 1400);

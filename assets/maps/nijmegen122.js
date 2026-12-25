@@ -33,7 +33,7 @@
       if (ax !== x - off || az !== z - off) { T.type[g] = k === WATER ? Y.water : Y.pasture; continue; }
       if (laid && C.wet[i]) { T.type[g] = Y.water; T.h[g] = C.D.water - 1.4; continue; }
       n = clump(x, z, 4, 2); t = az < 190 && !C.main[i];
-      T.type[g] = k === WATER ? Y.water : IRON[i] ? Y.gravel : k === RAIL ? (n < 0.7 ? Y.gravel : n < 0.86 ? Y.ash : Y.drygrass)
+      T.type[g] = k === WATER ? Y.water : IRON[i] ? Y.gravel : k === RAIL ? (n < 0.8 ? Y.gravel : Y.ash)
         : k === STREET ? (onDeck(ax, az) || (ax > 196 && ax < 222 && (az < 100 || (az >= 208 && az < 264))) ? Y.tarmac : t && az < 180 ? Y.dirttrack : Y.cobble)
         : k === SQUARE ? Y.cobble : k === QUAY ? (n < 0.30 ? Y.gravel : Y.cobble) : k === PARK ? Y.grass : k === LANDMARK || k === PUBLIC ? Y.cobble
         : k === YARD ? (n < 0.30 ? Y.gravel : n < 0.40 ? Y.cobble : n < 0.62 ? Y.grass : n < 0.74 ? Y.ploughed : Y.roughgrass) : Y.cobble;
@@ -46,8 +46,8 @@
         if (K[q] === QUAY && s !== 'beach') continue;
         T.type[gi] = s === 'meadow' ? (v < 0.62 ? Y.pasture : v < 0.84 ? Y.grass : Y.wetmeadow) : s === 'lawn' ? (v < 0.8 ? Y.grass : Y.pasture) : s === 'rough' ? (v < 0.45 ? Y.roughgrass : v < 0.75 ? Y.grass : Y.drygrass)
           : s === 'bank' ? (v < 0.6 ? Y.grass : v < 0.85 ? Y.roughgrass : Y.pasture) : s === 'orchard' ? (v < 0.6 ? Y.grass : v < 0.85 ? Y.pasture : Y.roughgrass) : s === 'beach' ? (v < 0.74 ? Y.sand : v < 0.9 ? Y.gravel : Y.drygrass) : s === 'sand' ? (v < 0.6 ? Y.gravel : v < 0.8 ? Y.sand : Y.drygrass)
-          : s === 'market' ? plot(ax, az, Y) : s === 'works' ? (v < 0.55 ? Y.gravel : v < 0.72 ? Y.cobble : w < 0.4 ? Y.ash : Y.drygrass)
-          : s === 'cleared' ? (v < 0.24 ? Y.cityrubble : v < 0.52 ? Y.gravel : v < 0.70 ? Y.ash : v < 0.86 ? Y.drygrass : Y.roughgrass) : (v < 0.42 ? Y.gravel : v < 0.62 ? Y.cobble : v < 0.86 ? Y.grass : Y.drygrass);
+          : s === 'market' ? plot(ax, az, Y) : s === 'works' ? (v < 0.50 ? Y.gravel : v < 0.70 ? Y.cobble : v < 0.84 ? (w < 0.5 ? Y.ash : Y.muddytrack) : Y.roughgrass)
+          : s === 'cleared' ? (v < 0.42 ? Y.cityrubble : v < 0.58 ? Y.gravel : v < 0.72 ? Y.rubble : v < 0.80 ? (w < 0.5 ? Y.ash : Y.rubble) : v < 0.90 ? Y.muddytrack : Y.heath) : (v < 0.42 ? Y.gravel : v < 0.62 ? Y.cobble : v < 0.86 ? Y.grass : Y.roughgrass);
       }
     });
     // river sand where the water laps the meadow
@@ -100,28 +100,53 @@
     }
   }
 
-  /** THE STONE QUAY of the Waalkade along its real line: the wall down into the water, its coping, the paved edge behind it (over
-   *  the cells' steps) and a bollard every 24 metres. One mesh; drawing only. */
+  /** THE WALLS IN THE WATER along their real lines, the stone quay of the Waalkade and the harbour mole all round: the wall down
+   *  into the river, its coping, the paved edge behind it (over the cells' steps) and a bollard every 24 metres. The water lies on
+   *  the left of each line (tools/citymap122/nijmegen/build.py). And THE RAILWAY'S DECKS where a street passes beneath: two plate
+   *  girders, the floor between them, a stone bearing at each end and the two tracks, level from bank to bank. One mesh, hung on
+   *  the tracks' own and taken down with it; drawing only. */
   function quay(S, C, off) {
-    var Q = C.D.quay; if (!Q || !window.THREE || !S.mat || !S.lod122 || S.lod122.rw) return;
-    var P = [], Nn = [], Cc = [], I = [], n = 0, top = Q.top * HSCALE, low = C.D.water * HSCALE - 0.45, W = function (g) { return cellCenter(g + off) - TILE * 0.5; };
+    var Q = C.D.quays, rw = S.lod122 && S.lod122.rw; if (!Q || !window.THREE || !S.mat || !rw || rw._quay) return;
+    var P = [], Nn = [], Cc = [], I = [], n = 0, low = C.D.water * HSCALE - 0.45, W = function (g) { return cellCenter(g + off) - TILE * 0.5; };
     function quad(a, b, c, d, nx, ny, nz, r, g, bl) { [a, b, c, d].forEach(function (v) { P.push(v[0], v[1], v[2]); Nn.push(nx, ny, nz); Cc.push(r, g, bl); }); I.push(n, n + 1, n + 2, n, n + 2, n + 3); n += 4; }
-    for (var i = 2; i < Q.line.length; i += 2) {
-      var ax = W(Q.line[i - 2]), az = W(Q.line[i - 1]), bx = W(Q.line[i]), bz = W(Q.line[i + 1]), dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz); if (Math.min(ax, bx) < -HALF || Math.max(ax, bx) > HALF || L < 1e-4) continue;
-      var nx = -dz / L, nz = dx / L; if (nz > 0) { nx = -nx; nz = -nz; }                         // toward the river
-      var f = function (x, z, o, y) { return [x + nx * o, y, z + nz * o]; }, t = 0.95 + 0.1 * hsh(i, 3, 5), up = top + 0.045, on = top + 0.014;
-      quad(f(ax, az, 0, low), f(bx, bz, 0, low), f(bx, bz, 0, top - 0.02), f(ax, az, 0, top - 0.02), nx, 0, nz, 0.335 * t, 0.325 * t, 0.30 * t);
-      quad(f(ax, az, 0.03, top - 0.04), f(bx, bz, 0.03, top - 0.04), f(bx, bz, 0.03, up), f(ax, az, 0.03, up), nx * 0.5, 0, nz * 0.5, 0.235 * t, 0.23 * t, 0.215 * t);
-      quad(f(ax, az, 0.03, up), f(bx, bz, 0.03, up), f(bx, bz, -0.13, up), f(ax, az, -0.13, up), 0, 0.5, 0, 0.25 * t, 0.245 * t, 0.228 * t);
-      quad(f(ax, az, -0.13, on), f(bx, bz, -0.13, on), f(bx, bz, -2.9, on), f(ax, az, -2.9, on), 0, 0.5, 0, 0.165 * t, 0.156 * t, 0.142 * t);
-      if ((i >> 1) % 2 === 0) { var cx = ax - nx * 0.24, cz = az - nz * 0.24, R = 0.052, H = 0.115; for (var k = 0; k < 6; k++) { var u = k / 6 * 6.2832, v = (k + 1) / 6 * 6.2832, m = (u + v) / 2, cu = Math.cos(u) * R, su = Math.sin(u) * R, cv = Math.cos(v) * R, sv = Math.sin(v) * R;
-        quad([cx + cv, on, cz + sv], [cx + cu, on, cz + su], [cx + cu * 1.25, on + H, cz + su * 1.25], [cx + cv * 1.25, on + H, cz + sv * 1.25], Math.cos(m) * 0.5, 0, Math.sin(m) * 0.5, 0.075, 0.078, 0.08); quad([cx, on + H, cz], [cx + cv * 1.25, on + H, cz + sv * 1.25], [cx + cu * 1.25, on + H, cz + su * 1.25], [cx, on + H, cz], 0, 0.5, 0, 0.11, 0.112, 0.115); } }
-    }
+    Q.forEach(function (q) {
+      var A = q.line, top = q.top * HSCALE, back = -q.w * TILE / 6, up = top + 0.075, on = top + 0.05, rowsN = Math.max(2, Math.round(q.w / 1.7));
+      for (var i = 2; i < A.length; i += 2) {
+        var ax = W(A[i - 2]), az = W(A[i - 1]), bx = W(A[i]), bz = W(A[i + 1]), dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz); if (L < 1e-4 || Math.max(Math.abs(ax), Math.abs(bx), Math.abs(az), Math.abs(bz)) > HALF) continue;
+        var nx = dz / L, nz = -dx / L, f = function (x, z, o, y) { return [x + nx * o, y, z + nz * o]; }, t = 0.95 + 0.1 * hsh(i, 3, 5);
+        quad(f(ax, az, 0, low), f(bx, bz, 0, low), f(bx, bz, 0, top - 0.02), f(ax, az, 0, top - 0.02), nx, 0, nz, 0.335 * t, 0.325 * t, 0.30 * t);
+        quad(f(ax, az, 0.03, top - 0.04), f(bx, bz, 0.03, top - 0.04), f(bx, bz, 0.03, up), f(ax, az, 0.03, up), nx * 0.5, 0, nz * 0.5, 0.235 * t, 0.23 * t, 0.215 * t);
+        quad(f(ax, az, 0.03, up), f(bx, bz, 0.03, up), f(bx, bz, -0.13, up), f(ax, az, -0.13, up), 0, 0.5, 0, 0.25 * t, 0.245 * t, 0.228 * t);
+        // the apron: slabs of stone in courses, broken from course to course, and the kerb where the setts begin
+        for (var ro = 0; ro < rowsN; ro++) { var r0 = -0.13 + (back + 0.13) * ro / rowsN, r1 = -0.13 + (back + 0.13) * (ro + 1) / rowsN + 0.012, sl = Math.max(2, Math.round(L / 0.6)); for (var sk = 0; sk < sl; sk++) { var u0 = Math.max(0, (sk - (ro % 2) * 0.5) / sl), u1 = sk === sl - 1 ? 1 : (sk + 1 - (ro % 2) * 0.5) / sl - 0.012 / L, tt = 0.86 + 0.26 * hsh(i * 9 + sk, ro, 6);
+          quad(f(ax + dx * u0, az + dz * u0, r0, on), f(ax + dx * u1, az + dz * u1, r0, on), f(ax + dx * u1, az + dz * u1, r1, on), f(ax + dx * u0, az + dz * u0, r1, on), 0, 0.5, 0, 0.185 * tt, 0.176 * tt, 0.158 * tt); } }
+        quad(f(ax, az, -0.13, on - 0.005), f(bx, bz, -0.13, on - 0.005), f(bx, bz, back, on - 0.005), f(ax, az, back, on - 0.005), 0, 0.5, 0, 0.085, 0.08, 0.072);
+        quad(f(ax, az, back, on), f(bx, bz, back, on), f(bx, bz, back, top - 0.06), f(ax, az, back, top - 0.06), -nx * 0.5, 0, -nz * 0.5, 0.15 * t, 0.142 * t, 0.128 * t);
+        if ((i >> 1) % 2 === 0) { var cx = ax - nx * 0.24, cz = az - nz * 0.24, R = 0.052, H = 0.115; for (var k = 0; k < 6; k++) { var u = k / 6 * 6.2832, v = (k + 1) / 6 * 6.2832, m = (u + v) / 2, cu = Math.cos(u) * R, su = Math.sin(u) * R, cv = Math.cos(v) * R, sv = Math.sin(v) * R;
+          quad([cx + cv, on, cz + sv], [cx + cu, on, cz + su], [cx + cu * 1.25, on + H, cz + su * 1.25], [cx + cv * 1.25, on + H, cz + sv * 1.25], Math.cos(m) * 0.5, 0, Math.sin(m) * 0.5, 0.075, 0.078, 0.08); quad([cx, on + H, cz], [cx + cv * 1.25, on + H, cz + sv * 1.25], [cx + cu * 1.25, on + H, cz + su * 1.25], [cx, on + H, cz], 0, 0.5, 0, 0.11, 0.112, 0.115); } }
+      }
+    });
+    (C.D.girders || []).forEach(function (q) {
+      var ax = W(q.line[0]), az = W(q.line[1]), bx = W(q.line[2]), bz = W(q.line[3]), dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1, ux = dx / L, uz = dz / L, nx = -uz, nz = ux, top = q.top * HSCALE + 0.035;
+      var at = function (s, o, y) { return [ax + ux * s + nx * o, y, az + uz * s + nz * o]; };
+      var box = function (s0, s1, o0, o1, y0, y1, r, g, b) {                                // along, across, up
+        quad(at(s0, o0, y1), at(s1, o0, y1), at(s1, o1, y1), at(s0, o1, y1), 0, 0.5, 0, r, g, b); quad(at(s0, o0, y0), at(s1, o0, y0), at(s1, o1, y0), at(s0, o1, y0), 0, -0.5, 0, r * 0.55, g * 0.55, b * 0.55);
+        quad(at(s0, o0, y0), at(s1, o0, y0), at(s1, o0, y1), at(s0, o0, y1), -nx * 0.5, 0, -nz * 0.5, r * 0.94, g * 0.94, b * 0.94); quad(at(s0, o1, y0), at(s1, o1, y0), at(s1, o1, y1), at(s0, o1, y1), nx * 0.5, 0, nz * 0.5, r * 0.94, g * 0.94, b * 0.94);
+        quad(at(s0, o0, y0), at(s0, o1, y0), at(s0, o1, y1), at(s0, o0, y1), -ux * 0.5, 0, -uz * 0.5, r * 0.9, g * 0.9, b * 0.9); quad(at(s1, o0, y0), at(s1, o1, y0), at(s1, o1, y1), at(s1, o0, y1), ux * 0.5, 0, uz * 0.5, r * 0.9, g * 0.9, b * 0.9); };
+      box(0, L, -1.25, 1.25, top - 0.10, top, 0.115, 0.10, 0.085);                                                  // the floor, ballasted
+      [-1.31, 1.31].forEach(function (o) { box(0, L, o - 0.035, o + 0.035, top - 0.30, top + 0.36, 0.165, 0.195, 0.172); box(0, L, o - 0.09, o + 0.09, top + 0.35, top + 0.385, 0.185, 0.215, 0.19); box(0, L, o - 0.09, o + 0.09, top - 0.325, top - 0.29, 0.165, 0.19, 0.17); });      // plate girders and their flanges
+      for (var s = 0.6; s < L - 0.3; s += 1.2) { box(s, s + 0.06, -1.25, 1.25, top - 0.26, top - 0.10, 0.13, 0.15, 0.135); [-1.31, 1.31].forEach(function (o) { box(s, s + 0.03, o - 0.075, o + 0.075, top - 0.29, top + 0.35, 0.15, 0.178, 0.157); }); }      // cross girders, stiffeners
+      [0, L].forEach(function (e, k) { box(e - (k ? 0.5 : 0.7), e + (k ? 0.7 : 0.5), -1.4, 1.4, top - 0.8, top - 0.325, 0.30, 0.28, 0.24); });                                                                                      // the stone bearings
+      [-0.5, 0.5].forEach(function (o) { box(0, L, o - 0.32, o + 0.32, top, top + 0.018, 0.105, 0.09, 0.075); [-0.18, 0.18].forEach(function (w) { box(0, L, o + w - 0.012, o + w + 0.012, top + 0.018, top + 0.05, 0.24, 0.20, 0.17); }); });
+    });
     if (!n) return; var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
     // every face looks the way its normal says, whichever way the bank ran
     for (var q = 0; q < I.length; q += 3) { var a = I[q] * 3, b = I[q + 1] * 3, c = I[q + 2] * 3, e1 = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], e2 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]], cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; if (cr[0] * Nn[a] + cr[1] * Nn[a + 1] + cr[2] * Nn[a + 2] < 0) { var s = I[q + 1]; I[q + 1] = I[q + 2]; I[q + 2] = s; } }
-    g.setIndex(I); g.computeBoundingSphere(); var M = S.lod122.rw = new THREE.Mesh(g, S.mat); M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); S.group.add(M);        // `lod122.rw`: taken down with the map
+    g.setIndex(I); g.computeBoundingSphere(); var M = rw._quay = new THREE.Mesh(g, S.mat); M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); rw.add(M);
+    var gone = function () { rw.geometry.removeEventListener('dispose', gone); g.dispose(); }; rw.geometry.addEventListener('dispose', gone);
   }
+  // drawn with the tracks, once the ground is as it finally is, and taken down with them
+  var tracks = CM.railway; CM.railway = function (S) { tracks.call(CM, S); var V = CM.live; if (!V || V.key !== 'nijmegen') return; var mk = function () { quay(S, V.C, V.off); }; if (window.cosmeticScope) window.cosmeticScope(mk); else mk(); };
 
 
   // ---- trees in leaf, fieldworks, what yesterday's attack left --------------------------------------------------------------
@@ -133,32 +158,41 @@
       if (!a.trees && a.surf !== 'orchard') return;
       for (var q = 0; q < N * N; q++) if (a.m[q]) {
         var ax = q % N, az = (q / N) | 0, k = K[q], v = hsh(ax, az, 22);
-        if (a.surf === 'orchard') { if (k === YARD && ax % 2 === 0 && az % 2 === 0 && v < 0.62) put(ax, az, 'tree'); }
+        if (a.surf === 'orchard') { if (k === YARD && ax % 3 === 0 && az % 2 === 0 && v < 0.93) put(ax, az, 'tree'); }      // standards in rows, a lane of grass between
         else if (a.trees === 'rim') { if (k === SQUARE && (ax + az) % 2 === 0 && (!a.m[q - 1] || !a.m[q + 1] || !a.m[q - N] || !a.m[q + N]) && v < 0.6) put(ax, az, 'tree'); }
         else if (k === PARK) { if (v < a.trees) put(ax, az, leaf(ax, az)); else if (v > 0.985) put(ax, az, 'bush'); }
       }
     });
     // the avenues: a tree every eighteen metres wherever the pavement is wide enough for one
-    var AV = { 'Oranjesingel': 1, 'St. Canisiussingel': 1, 'Nassausingel': 1, 'Kronenburgersingel': 1, 'Van Schaeck Mathonsingel': 1, 'Bijleveldsingel': 1, 'Wilhelminasingel': 1, 'Prins Bernhardstraat': 1, 'Sint Annastraat': 1, 'Groesbeekseweg': 1, 'Berg en Dalseweg': 1, 'Ubbergseweg': 1, 'Mariaplein': 1, 'Graafseweg': 1, 'Bridge approach, north': 1 };
+    var AV = { 'Oranjesingel': 1, 'St. Canisiussingel': 1, 'Nassausingel': 1, 'Kronenburgersingel': 1, 'Van Schaeck Mathonsingel': 1, 'Bijleveldsingel': 1, 'Wilhelminasingel': 1, 'Prins Bernhardstraat': 1, 'Sint Annastraat': 1, 'Groesbeekseweg': 1, 'Berg en Dalseweg': 1, 'Ubbergseweg': 1, 'Mariaplein': 1, 'Graafseweg': 1 };
     C.D.streets.forEach(function (s) { if (!AV[s[0]]) return; var p = s[3], run = 0; for (var q = 2; q < p.length; q += 2) { var dx = p[q] - p[q - 2], dz = p[q + 1] - p[q - 1], L = Math.hypot(dx, dz); for (; run < L; run += 3) for (var sd = -1; sd <= 1; sd += 2) {
       var tx = Math.floor(p[q - 2] + dx * run / L - dz / L * sd * (s[1] / 2 + 0.7)), tz = Math.floor(p[q - 1] + dz * run / L + dx / L * sd * (s[1] / 2 + 0.7)); if (tx < 1 || tz < 1 || tx > N - 2 || tz > N - 2) continue; var tk = K[tz * N + tx]; if ((tk === YARD || tk === PARK) && hsh(tx, tz, 23) < 0.8) put(tx, tz, 'oak'); } run -= L; } });
     for (z = 1; z < N - 1; z++) for (x = 1; x < N - 1; x++) {
       i = z * N + x; u = hsh(x, z, 9); var far = z < 140 || x > 232 && z < 260, t = T.type[(z + off) * G + x + off];
       if (K[i] === YARD) {
         if (far) { if (t === TYPE.pasture && u < 0.0014) put(x, z, u < 0.0006 ? 'haystack' : 'tree'); else if (t === TYPE.sand) continue; else if (t === TYPE.crops && u < 0.004) put(x, z, 'bush'); }
-        else if (t === TYPE.cityrubble) { if (u < 0.05) put(x, z, 'rubble'); else if (u < 0.065) put(x, z, 'brickwall'); }
+        else if (t === TYPE.cityrubble) { if (u < 0.09) put(x, z, 'rubble'); else if (u < 0.115) put(x, z, 'brickwall'); else if (u < 0.12) put(x, z, 'log'); }
         else if (t === TYPE.grass || t === TYPE.roughgrass) { if (u < 0.040) put(x, z, leaf(x, z)); else if (u < 0.080) put(x, z, 'bush'); else if (u < 0.092) put(x, z, 'hedge'); }
         else if (u < 0.008) put(x, z, 'crate'); else if (u < 0.012) put(x, z, 'cart');
       } else if (K[i] === QUAY && u < 0.030) put(x, z, u < 0.010 ? 'logstack' : u < 0.022 ? 'crate' : 'barrel');
     }
-    fieldworks(put);
+    fieldworks(put, c, C, off);
   }
   /** THE STRONGPOINTS as the photograph of 19 September shows them: trenches in zigzag round the villa on its hill, rifle pits
    *  under the trees of the Hunner Park, guns behind sandbags on the approaches; and the four tanks the first attack lost. */
-  function fieldworks(put) {
-    var ring = function (x, y, R, a0, a1, t, n, p) { for (var i = 0; i < n; i++) { var a = (a0 + (a1 - a0) * i / (n - 1)) * Math.PI / 180, q = 1 + 0.10 * (i % 2 ? 1 : -1); if (hsh(i, (x + y) | 0, 51) < (p || 1)) put(cx(x + Math.cos(a) * R * q), cz(y + Math.sin(a) * R * q), t); } };
-    ring(28, -696, 34, 150, 395, 'trench', 26, 0.8); ring(28, -696, 58, 170, 380, 'wire', 34, 0.7);                              // the villa: trench, then wire down the slope
-    [[-196, -470], [-176, -505], [-150, -540], [-126, -575], [-104, -596], [-60, -588], [-44, -552], [-28, -520]].forEach(function (q, k) { for (var j = -1; j <= 1; j++) put(cx(q[0] + 9 * j), cz(q[1] + 5 * j), j ? 'foxhole' : k % 3 ? 'sandbags' : 'trench'); });
+  function fieldworks(put, c, C, off) {
+    // a line of the plan (cells) laid without a gap: a trench is dug into the ground, wire stands on it
+    var line = function (q, t, p) { var done = {}; for (var i = 1; i < q.length; i++) { var L = Math.max(Math.abs(q[i][0] - q[i - 1][0]), Math.abs(q[i][1] - q[i - 1][1])), n = Math.max(1, Math.ceil(L * 3)); for (var k = 0; k <= n; k++) {
+      var a = Math.floor(q[i - 1][0] + (q[i][0] - q[i - 1][0]) * k / n), b = Math.floor(q[i - 1][1] + (q[i][1] - q[i - 1][1]) * k / n), key = b * N + a, kd = C.kind[key]; if (done[key] || (kd !== PARK && kd !== YARD) || hsh(a, b, 51) >= (p || 1)) continue; done[key] = 1;
+      if (t === 'trenchseg') { if (c.STR && c.STR.mask[(b + off) * c.G + a + off]) continue; c.T.type[(b + off) * c.G + a + off] = TYPE.trench; } put(a, b, t, t === 'trenchseg'); } } };
+    // the villa on its hill: the trench round it with its spurs, the zigzag before its garden front, wire down the slope
+    line([[219.2, 272.5], [216.5, 272.8], [215.5, 274.4], [215.4, 277.6], [216.5, 279.2], [217.4, 280.4], [218.6, 278.6], [216.9, 278.4]], 'trenchseg'); line([[218.6, 278.6], [221.4, 279.4], [222.5, 277.4], [223.2, 274.4], [224.7, 275.6], [225.2, 277.6], [224.6, 279.6], [222.8, 280.7], [220.2, 281.2]], 'trenchseg');
+    line([[210.5, 278], [213, 282.5], [216.5, 285], [221, 285.8], [225.5, 284.6], [228.6, 281.4], [229.6, 277.4]], 'wire', 0.86);
+    // the Hunner Park: a trench on the edge toward the town, another above the circle; wire before both
+    line([[180.4, 237.6], [181.4, 239.4], [181, 241.2], [183, 242.6], [183.2, 244.4], [185.4, 245.6]], 'trenchseg'); line([[191.4, 253.2], [193, 254.6], [195, 254.4], [196.4, 256], [198.6, 256.2], [200.2, 257.8], [202, 257.6]], 'trenchseg'); line([[184, 249], [187, 253], [190, 257], [194, 259.4], [198, 260.4]], 'wire', 0.8);
+    // the Valkhof: along the brow above the Voerweg
+    line([[174.5, 211.4], [176, 210.4], [178.2, 211], [180.2, 209.6], [182.4, 210.2]], 'trenchseg');
+    [[-150, -540], [-104, -560], [-60, -540], [-44, -500], [-28, -470]].forEach(function (q, k) { for (var j = -1; j <= 1; j++) put(cx(q[0] + 9 * j), cz(q[1] + 5 * j), j ? 'foxhole' : 'sandbags'); });
     [[-226, -440], [-236, -420], [-150, -400], [-118, -388], [-280, -330], [-270, -300], [-262, -260]].forEach(function (q) { put(cx(q[0]), cz(q[1]), 'foxhole'); put(cx(q[0] + 7), cz(q[1] - 2), 'sandbags'); });
     // guns: on the circle's north side, at the fork of the approach, by the abutment, before the villa
     [[-52, -628, 250], [16, -474, 260], [-26, -322, 200], [92, -646, 300], [-214, -486, 215]].forEach(function (q) { for (var e = 0; e < 5; e++) { var a = (q[2] - 60 + e * 30) * Math.PI / 180; put(cx(q[0] + Math.cos(a) * 11), cz(q[1] + Math.sin(a) * 11), 'sandbags', true); } });
@@ -196,17 +230,17 @@
     var was = { ground: CM.ground, house: CM.house, dress: CM.dress, line: CM.line, _roof: CM._roof, viaduct: CM.viaduct }; HOUSE = CM.house; CM.ground = ground; CM.house = house; CM.dress = dress;
     CM.line = function () { return 0; };                                           // no ruined fronts between the houses, no slates off the roofs
     CM._roof = function (S, cells, on, f, style, gone, rr) { return style === 'flat' || gone > 0.1 ? was._roof(S, cells, on, f, style, gone, rr) : roof(S, cells, on, f); };
-    CM.viaduct = function (c2, S, C2, off) { var K = C2.kind, i; for (i = 0; i < N * N; i++) if (IRON[i]) K[i] = LANDMARK; try { was.viaduct(c2, S, C2, off); } finally { for (i = 0; i < N * N; i++) if (IRON[i]) K[i] = RAIL; } };       // the iron bridge has no brick walls
+    CM.viaduct = function () {};                                                     // the railway runs on a bank of earth; its decks over the streets are drawn with the quay
     try { CM.lay(c, 'nijmegen'); } finally { for (var k in was) CM[k] = was[k]; }
     c.T._dryEdge122 = window.game && window.game.mapDef;                              // nobody walks off a deck or the quay (`Unit._dryStep122`)
-    if (window.document) { C.main = straight(C); var mk = function () { quay(c.STR, C, CM.live.off); }; if (window.cosmeticScope) window.cosmeticScope(mk); else mk(); }
+    if (window.document) C.main = straight(C);
   }
 
   // ---- the battle -------------------------------------------------------------------------------------------------------------
   // Sources: C. B. MacDonald, The Siegfried Line Campaign (US Army, 1963), ch. VIII; en.wikipedia "Battle of Nijmegen"; the air
   // photographs themselves. See .claude/wip122/nijmegen/NOTES.md, with what they disagree on.
   (window.CITY_MAPS122 = window.CITY_MAPS122 || []).push({
-    name: 'Nijmegen 1944 — the road bridge', era: 'Market Garden', seed: 20944, relief: 0, fold: 0, grid: N, city122: 'nijmegen', fixedSize: true, air122: 0.45, ready: false, serves122: ['market122:nijmegen'],
+    name: 'Nijmegen 1944 — the road bridge', era: 'Market Garden', seed: 20944, relief: 0, fold: 0, grid: N, city122: 'nijmegen', fixedSize: true, air122: 0.45, damp122: true, ready: false, serves122: ['market122:nijmegen'],
     wrecks122: ['uksherman', 'uksherman', 'opelblitz', 'uksherman', 'uksherman'],
     credits: '© OpenStreetMap contributors (ODbL) · laid on the RAF air photograph of 19 September 1944 (Nationaal Archief) and those of 26 March and 23 September 1944 (Regionaal Archief Nijmegen, CC BY-SA 4.0), the survey of 1940 (Kadaster) and the heights of the AHN',
     brief: {
@@ -221,8 +255,8 @@
     hist122: {
       type: 'assault', attacker: 1, clockMin: 50, date: '20 September 1944',
       zones: {
-        1: [r(-560, -955, -90, -800), r(-90, -955, 110, -830), r(-560, -770, -345, -560), r(-560, -430, -350, -250), r(-900, -955, -600, -810)],
-        2: [r(-300, -425, -80, -215, true), r(-230, -640, 95, -425, true), r(-150, -700, 170, -625, true), r(-48, -780, 100, -640, true), r(-40, 250, 40, 480, true), r(-430, 370, -60, 560), r(-1130, 60, -1010, 320, true), r(-1140, -390, -1005, -20, true)],
+        1: [r(-560, -955, -90, -768), r(-90, -955, 110, -830), r(-560, -770, -345, -560), r(-560, -430, -350, -250), r(-900, -955, -600, -810)],
+        2: [r(-300, -425, -80, -215, true), r(-230, -640, 95, -425, true), r(-92, -426, 24, -296, true), r(-150, -700, 170, -585, true), r(-48, -780, 100, -640, true), r(-62, 250, 62, 480, true), r(-430, 370, -60, 560), r(-1130, 60, -1010, 320, true), r(-1140, -390, -1005, -20, true)],
       },
       forces: {
         1: { id: 'uk_rifle_44', name: 'Grenadier Guards, with the 505th Parachute Infantry', att: { uk_sherman: 2, uk_mmg: 1, uk_3in: 1, uk_piat: 1, uk_re: 1, uk_6pdr: 1, uk_snip: 1 } },
@@ -241,15 +275,15 @@
     deploy: function (o) {
       var deploy = o.deploy, gx = o.gx, d = function (x, y, t, l) { deploy(gx(F(cx(x))), gx(F(cz(y))), t, l); };
       // the Guards from the west, along the Burchtstraat and through the burnt block; the paratroopers from the south; the tanks on the avenues
-      d(-402, -392, 1, ['ukofficer', 'ukramc', 'uksten', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukbren', 'ukpiat']); d(-396, -330, 1, ['uksten', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukbren', 'uksapper', 'uksapper']);
-      d(-390, -588, 1, ['uksten', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukbren', 'ukvickers']); d(-420, -650, 1, ['ukmortar3', 'ukrifle', 'ukrifle', 'sniper']);
-      d(-330, -826, 1, ['usofficer', 'usmedic', 'ussmg', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara', 'us30cal', 'bazooka']); d(-160, -850, 1, ['ussmg', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara', 'us30cal', 'us60mm']); d(28, -860, 1, ['ussmg', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara', 'us30cal', 'bazooka']);
-      d(-470, -812, 1, ['uksherman', 'uksherman', 'firefly']); d(-112, -900, 1, ['uksherman', 'uksherman', 'uksherman']);
+      d(-402, -392, 1, ['ukofficer', 'ukramc', 'uksten', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukbren', 'ukpiat']); d(-444, -384, 1, ['uksten', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukbren', 'uksapper', 'uksapper']);
+      d(-390, -588, 1, ['uksten', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukbren', 'ukvickers']); d(-420, -650, 1, ['ukmortar3', 'ukrifle', 'ukrifle', 'sniper']); d(-348, -684, 1, ['uksten', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukrifle', 'ukbren', 'ukpiat']);
+      d(-342, -834, 1, ['usofficer', 'usmedic', 'ussmg', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara', 'us30cal', 'bazooka']); d(-160, -850, 1, ['ussmg', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara', 'us30cal', 'us60mm']); d(28, -860, 1, ['ussmg', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara', 'us30cal', 'bazooka']); d(-250, -850, 1, ['ussmg', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara', 'uspara', 'bazooka']);
+      d(-496, -756, 1, ['uksherman', 'uksherman', 'firefly']); d(-129, -915, 1, ['uksherman', 'uksherman', 'uksherman']);
       // Euling: the park and the tower, the Valkhof, the villa, the houses at the circle; guns; the far bank; Henke at the railway
-      d(-176, -452, 2, ['gerofficer', 'gersani', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(-100, -520, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'schreck']); d(-196, -320, 2, ['germp40', 'gerengineer', 'gerengineer', 'gerengineer', 'gerengineer', 'mg42', 'mg42']);
-      d(26, -676, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'mg42', 'gersniper']); d(-96, -606, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(-20, -648, 2, ['flak88']); d(16, -466, 2, ['gerpak38', 'gerss']); d(-30, -326, 2, ['flak38', 'gerss', 'gerss']);
+      d(-176, -452, 2, ['gerofficer', 'gersani', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(-100, -520, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'schreck']); d(-196, -320, 2, ['germp40', 'gerengineer', 'gerengineer', 'gerengineer', 'mg42']);
+      d(26, -676, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'mg42', 'gersniper']); d(-20, -648, 2, ['flak88']); d(16, -466, 2, ['gerpak38', 'gerss']); d(-30, -326, 2, ['flak38', 'gerss', 'gerss']);
       d(0, 300, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'mg42']); d(-140, 450, 2, ['germortar', 'germortar', 'gerss', 'gerss']);
-      d(-1066, 236, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42', 'flak38']); d(-1040, -150, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']);
+      d(-1066, 236, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'mg42', 'flak38']);
     },
   });
 })();

@@ -714,12 +714,13 @@
       if (w > 0) M.front[T === AT ? 'a' : 'd'] = a / w;
     });
     if (M.given) { if (M.front.d - M.front.a < 38) { var mid9 = (M.front.a + M.front.d) / 2; M.front.a = mid9 - 19; M.front.d = mid9 + 19; } M.front.gap = M.front.d - M.front.a; }
-    [1, 2].forEach(function (T) { M.zones[T] = usable(game, M.zones[T], T === AT ? fr.la : fr.ld); });
+    [1, 2].forEach(function (T) { M.zones[T] = usable(game, M.zones[T], T === AT ? fr.la : fr.ld, M.given && M.given[T]); });
     if (Z.exits.a) M.exits[AT] = biggest(bandRects(fr, Z.exits.a));
     if (type.id === 'ambush' && M.route && M.route.length) { var re = M.route[M.route.length - 1], Hx = half() - 2; M.exits[AT] = { x0: clamp(re.x - 18, -Hx, Hx), z0: clamp(re.z - 18, -Hx, Hx), x1: clamp(re.x + 18, -Hx, Hx), z1: clamp(re.z + 18, -Hx, Hx) }; }
     if (Z.exits.d) M.exits[DT] = biggest(bandRects(fr, Z.exits.d));
     // the clock: the map's own for its own battle, else the engagement's and the march
     M.clock = h122 && h122.clockMin && hist ? h122.clockMin : clockFor(type, fr.gap);
+    M.cut = hist && h122 && h122.cut122 && h122.cut122.length ? h122.cut122.slice() : null;      // the sides that were cut off that day: `hist122.cut122: [team]`; no bombs come up to their tubes (`Game._ammoTrain`)
     if (!both && type.id !== 'ambush') M.moved = relocate(game, M, fr, type.id === 'laststand' ? 1 : 3);
     var ranked = rankFlags(game, type, fr, M.keep);
     M.rules = winRules(type, M, ranked.length);
@@ -792,13 +793,15 @@
     return cut;
   }
   /** A zone nobody can stand in is no zone: each side gets the ground round its own start lines if what the frame gave
-   *  has too little of it (a map whose sides start on an island, in a corner, across a cliff). */
-  function usable(game, rs, lines) {
+   *  has too little of it (a map whose sides start on an island, in a corner, across a cliff). A zone the MAP drew stands however
+   *  small it is (`given`; Berlin's start line, half of it river and ruins, was padded with squares of 272 m), unless nobody at all can
+   *  stand in it. */
+  function usable(game, rs, lines, given) {
     var n = 0;
     rs.forEach(function (r) {
       for (var gz = wc(r.z0); gz <= wc(r.z1); gz += 3) for (var gx = wc(r.x0); gx <= wc(r.x1); gx += 3) if (passable(game, gx, gz)) n++;
     });
-    if (n >= 60) return rs;
+    if (n >= (given ? 1 : 60)) return rs;
     var H = half() - 4;
     lines.forEach(function (p) { rs.push({ x0: clamp(p.x - 34, -H, H), z0: clamp(p.z - 34, -H, H), x1: clamp(p.x + 34, -H, H), z1: clamp(p.z + 34, -H, H), part: 'main', prep: !!(rs[0] && rs[0].prep) }); });
     return rs;
@@ -841,7 +844,7 @@
 
   /** Back to the first minute (a restart fights the same mission again). */
   function reset(m) {
-    m.st = null; m.cur = null; m.log = []; m.ag = null; m.pats = null; m.lostT = null; m._tv = null; m._hl = null; m.hs = null; m.taken = 0; m.houseN = 0; m.houseFail = 0; m.fireIn = 0; m.houseHad = 0; m.fought = 0; m.houseBack = 0; m.houseDrop = 0; m.shells = 0; m.tankFire = 0; m.plans = 0; m.planEnd = null; m.gunLaid = 0; m.gunAt = 0; m.gunAim = 0; m.gunShift = 0; m.ld = null; m.lane = null; m.laneOK = false; m.laneT = 0; m.bt = null; m.bounds = 0; m.flanks = 0; m.jockey = 0; m._watch = null; m.col = null; m.colA = null; m.through = false; m.holeT = null; m.home = false; m.resPicked = false; m.keepCtr = 0;
+    m.st = null; m.cur = null; m.log = []; m.ag = null; m.pats = null; m.lostT = null; m._tv = null; m._hl = null; m.hs = null; m.taken = 0; m.houseN = 0; m.houseFail = 0; m.fireIn = 0; m.houseHad = 0; m.fought = 0; m.houseBack = 0; m.houseDrop = 0; m.shells = 0; m.houseShells = 0; m.tankFire = 0; m.plans = 0; m.planEnd = null; m.gunLaid = 0; m.gunAt = 0; m.gunAim = 0; m.gunShift = 0; m.ld = null; m.lane = null; m.laneOK = false; m.laneT = 0; m.bt = null; m.bounds = 0; m.flanks = 0; m.jockey = 0; m._watch = null; m.col = null; m.colA = null; m.through = false; m.holeT = null; m.home = false; m.resPicked = false; m.keepCtr = 0;
     m.ctrs = 0; m.asl = 0; m.smokes = 0;
     (m.lines || []).forEach(function (l) { l.from = null; l.to = null; l.why = null; l.str = null; });
     m.objectives.forEach(function (o) { if (o.kind === 'op') { o.reached = 0; o.want = 0; } });
@@ -1452,6 +1455,15 @@
     m.hs.forEach(function (h) { if (!h.foe) return; var d = hyp(h.x - x, h.z - z) - h.rad; if (d < 5 && d < bd) { bd = d; b = h; } });
     return b;
   }
+  /** THE COUNT of what the tanks and guns of the side with the move have fired (`Projectiles.fireShell`, every round of a main gun, whatever it was
+   *  laid by): `shells`, and of those `houseShells`, at a house of the plan that is not ours. It was counted where a window was chosen, which a
+   *  tank shooting at a man it can see never asks for: ten rounds in a battle, and the count at nought. Read-only: nothing in the fight asks it. */
+  function shell(game, u, x, z) {
+    var m = game.mission122;
+    if (!m || !u || !u.def || u.team !== m.at || !(u.def.vehicle || isGun(u))) return;
+    m.shells = (m.shells || 0) + 1;
+    if (m.hs && m.hs.some(function (h) { return h.st !== 'taken' && hyp(h.x - x, h.z - z) < h.rad + 2.5; })) m.houseShells = (m.houseShells || 0) + 1;
+  }
   /** …AND WHERE ON IT: a window on the side he can see, one storey after another from the ground up (FM 17-33: the tank fires
    *  the infantry into the house, floor by floor). World point and height, or null. */
   function windowFor(u, x, z) {
@@ -1467,7 +1479,7 @@
       if (k < bd) { bd = k; best = p; }
     });
     if (!best) return null;
-    u._m122W = best.key; g.mission122.shells = (g.mission122.shells || 0) + 1;
+    u._m122W = best.key;
     var q = hyp(u.pos.x - best.ox, u.pos.z - best.oz) || 1;      // half a metre in, on the line from the gun through the opening
     return { x: best.ox - (u.pos.x - best.ox) / q * 0.14, z: best.oz - (u.pos.z - best.oz) / q * 0.14, y: best.oy };
   }
@@ -2851,7 +2863,7 @@
     return o;
   }
   function deployer(game, m, T) {
-    var used = [], zs = m.zones[T], dir = T === m.at ? 1 : -1, face = faceOf(m, T), P = { n: 0, miss: 0, used: used, missed: [] };
+    var used = [], zs = m.zones[T], dir = T === m.at ? 1 : -1, face = faceOf(m, T), P = { n: 0, miss: 0, used: used, missed: [], wish: new Map(), finer: 0 };
     var clear = function (x, z, gap) { for (var i = 0; i < used.length; i++) if (hyp(used[i].x - x, used[i].z - z) < Math.min(gap, used[i].g)) return false; return true; };
     /** One section to (s, t) of the frame, or the nearest place to it that is in the zone, dry and free. `o.house`: into
      *  a house if one stands within that many units. */
@@ -2872,7 +2884,7 @@
           if (S0) { used.push({ x: S0.x, z: S0.z, g: gap }); P.n++; sq._m122 = Object.assign({ str: sqPower(sq) }, o.job ? { job: o.job } : null, o.j || null); return S0; }
         }
       }
-      P.miss++; P.missed.push(sq);
+      P.miss++; P.missed.push(sq); P.wish.set(sq, { p: at(m, s, t), o: o });
       return null;
     };
     /** WHOEVER DID NOT FIT goes on the first good ground of any part of the zone, walked over from the largest part to the
@@ -2887,8 +2899,36 @@
         }
         P.missed.push(sq);
       });
+      if (P.missed.length) finer();
       return P.missed.length;
     };
+    /** …AND WHOEVER THAT WALK MISSED. A try every eleven units, seven in from the edge, gives a strip of twelve none at all and one of twenty-three
+     *  a single row: at Berlin 8 of 9 Soviet sections began the battle where the map had stood them, far from their arrows. So: a try every three
+     *  units, as near the edge as the width of the section itself allows, the place nearest to where it was wanted first; at last closed up, as long
+     *  as each of its men has a cell of his own (`Deploy122.place`). Nobody comes here when the walk above placed everybody. */
+    function finer() {
+      var left = P.missed;
+      P.missed = [];
+      left.forEach(function (sq) {
+        var men = (sq.members || []).filter(function (u) { return u.alive; }), hulls = men.filter(function (u) { return u.def.vehicle; }).length, w = P.wish.get(sq) || { p: null, o: {} }, o = w.o, L = [];
+        var wide = hulls ? 2 + (hulls - 1) * 2.5 : clamp(men.length * 0.4, 1, 4);
+        zs.forEach(function (r) {
+          if (r.part === 'pocket' && o.part !== 'pocket') return;
+          var ex = Math.min(wide, (r.x1 - r.x0) / 2), ez = Math.min(wide, (r.z1 - r.z0) / 2);
+          for (var x = r.x0 + ex; x <= r.x1 - ex + 0.01; x += 3) for (var z = r.z0 + ez; z <= r.z1 - ez + 0.01; z += 3) if (passable(game, wc(x), wc(z))) L.push({ x: x, z: z, r: r, d: w.p ? hyp(x - w.p.x, z - w.p.z) : 0 });
+        });
+        L.sort(function (a, b) { return a.d - b.d || a.x - b.x || a.z - b.z; });
+        for (var gap = 11; gap > 0; gap -= 5) for (var i = 0, tries = 0; i < L.length && tries < 250; i++) {
+          if (!clear(L[i].x, L[i].z, gap)) continue;
+          tries++;
+          if (!place(game, sq, L[i].x, L[i].z, { face: o.face == null ? face : o.face, dig: !!L[i].r.prep && !o.noDig, posture: o.posture || null })) continue;
+          used.push({ x: L[i].x, z: L[i].z, g: gap }); P.n++; P.miss--; P.finer++;
+          sq._m122 = Object.assign({ str: sqPower(sq) }, o.job ? { job: o.job } : null, o.j || null);
+          return;
+        }
+        P.missed.push(sq);
+      });
+    }
     P.dir = dir; P.face = face;
     return P;
   }
@@ -3227,6 +3267,7 @@
     } finally { houseUsed = null; }
     if (m.rules.kind === 'raid' && T === m.dt) { m.rules.target = null; pickTarget(game, m); }
     m.placed = m.placed || {}; m.placed[T] = { n: P.n, miss: P.miss, houses: P.houses || 0 };
+    if (P.finer) m.placed[T].finer = P.finer;                       // (these the walk at elevens left behind)
     if (P.missed.length) {
       m.placed[T].left = P.missed.map(function (sq) { return sq.name || 'a section'; });
       say(game, T, (P.missed.length === 1 ? 'One section has' : P.missed.length + ' sections have') + ' no room in the zone and ' + (P.missed.length === 1 ? 'stays' : 'stay') + ' where ' + (P.missed.length === 1 ? 'it is' : 'they are') + ': ' + m.placed[T].left.slice(0, 3).join(', ') + (P.missed.length > 3 ? '…' : '') + '. Put ' + (P.missed.length === 1 ? 'it' : 'them') + ' down by hand.');
@@ -3361,7 +3402,7 @@
     ownOf: ownOf, ASKS: ASKS, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
     prepare: prepare, briefing: briefing, winLine: winLine, renderRow: renderRow, onSetupClick: onSetupClick, autoDeploy: autoDeploy, echelon: echelon, buildIntel: buildIntel,
     // the commander's hooks and the verdicts (tactical_command.html calls these only while a mission is set)
-    LIVE: LIVE, judge: judge, status: status, holds: holds, heldHouse: heldHouse, windowFor: windowFor, spots: spots, going: going, drives: drives, run: run, doctrine: doctrine, objectivesFor: objectivesFor, noDetach: noDetach, noFire: noFire,
+    shell: shell, LIVE: LIVE, judge: judge, status: status, holds: holds, heldHouse: heldHouse, windowFor: windowFor, spots: spots, going: going, drives: drives, run: run, doctrine: doctrine, objectivesFor: objectivesFor, noDetach: noDetach, noFire: noFire,
     urgencyFloor: urgencyFloor, opensEarly: opensEarly, reset: reset, marksOf: marksOf, drawMarks: drawMarks, mini: mini, fit: fit, power: power,
     // the parts, for the tests
     _frame: frame, _bandRects: bandRects, _zonesFor: zonesFor, _surrounds: surrounds, _roadRoute: roadRoute, _place: place, _squadsOf: squadsOf, _kindOf: kindOf, _apart: apart,

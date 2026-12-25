@@ -28,7 +28,8 @@
         if (!a.m[q] || (K[q] !== YARD && K[q] !== PARK)) continue;
         var x = q % N, z = (q / N) | 0, g = (z + off) * G + x + off, v = clump(x, z, 6, 5), w = hsh(x, z, 6);
         if (a.surf === 'field') { T.type[g] = v < 0.40 ? Y.mud : v < 0.54 ? Y.ploughed : v < 0.64 ? Y.ash : v < 0.82 ? (w < 0.12 ? Y.roughgrass : Y.heath) : w < 0.6 ? Y.gravel : Y.cityrubble; }
-        else if (a.surf === 'cleared') T.type[g] = v < 0.30 ? Y.cityrubble : v < 0.46 ? Y.gravel : v < 0.72 ? Y.mud : v < 0.94 ? Y.heath : Y.roughgrass;
+        // the Alsen quarter, pulled down before the war: bare building land. No rubble on it (that ground gives cover, and no source shows any here)
+        else if (a.surf === 'cleared') T.type[g] = v < 0.34 ? Y.gravel : v < 0.62 ? Y.dirttrack : v < 0.78 ? Y.mud : Y.heath;
         else if (a.surf === 'wood') T.type[g] = v < 0.26 ? Y.mud : v < 0.52 ? Y.heath : v < 0.70 ? Y.pinefloor : v < 0.81 ? Y.roughgrass : v < 0.93 ? Y.mud : Y.ash;
         else if (a.surf === 'lawn') T.type[g] = v < 0.44 ? Y.roughgrass : v < 0.70 ? Y.heath : v < 0.88 ? Y.mud : Y.gravel;
         else if (a.surf === 'setts') T.type[g] = v < 0.52 ? Y.cobble : v < 0.68 ? Y.gravel : v < 0.84 ? Y.cityrubble : Y.ash;
@@ -126,14 +127,15 @@
     hist122: {
       type: 'urban', attacker: 1, clockMin: 90, date: '29 April 1945', key: 'Reichstag',
       zones: {
-        // two battalions are over by the 29th, behind the corner houses beyond the bridge: the pocket between the Kronprinzenufer and
-        // their backs, of which the Ministry's windows see least (a fifth of it from three windows or more, by ray over the walls as they
-        // stand; the open embankment west of it two thirds). At the north end what is still to cross, the guns and tanks with it.
-        // (MISSIONS shares a side out by the root of its rectangles' size: hence two that overlap here and a small one there. The first
-        // list, the whole north bank and one corner, started nine men in ten on the far side of the only bridge.)
-        // (And all of it together must hold sixty of MISSIONS' samples, a man's ground in every third cell: with less it lays a square of
-        // 272 m round each man this map places, up to the Ministry's walls, and the start line was none.)
-        1: [r(-405, 366, -357, 438), r(-378, 366, -330, 438), r(-664, 432, -586, 566)],
+        // The bridgehead of the 29th is the block of corner houses at the bridge, standing in 1940 and destroyed by 1945: its courts are seen by none to
+        // three of the defenders' windows, the bare building land east of it by nine and more. What it cannot hold waits across the river, the guns and
+        // all the armour with it, and comes over the bridge as the second wave.
+        // THE START GROUND MUST HOLD EVERY SECTION, ten units apart, with half as much again to spare, in rectangles of thirteen units and more:
+        // MISSIONS drops a thinner one, and a zone with room for twelve left eight of seventeen where the map had put them, one with room for
+        // twenty-four still one (test_round122_berlin.js counts the room).
+        // The block is given ONCE: a side is shared out by the root of its rectangles' size, and given twice it was dealt more sections than it holds
+        // (one of seventeen was left out on seeds 7, 11 and 23). No more than two samples of street in it, or tanks are put there.
+        1: [r(-426, 354, -330, 438), r(-800, 420, -608, 600)],
         // the Ministry, the legations, the Opera and the Zelten, the square and the Reichstag, the government quarter, the Gate
         2: [r(-482, 142, -380, 312, true), r(-344, 246, -60, 300, true), r(-600, -90, -484, 140, true), r(-480, -90, 62, 140, true), r(62, -400, 330, 60, true), r(-480, -330, 90, -90)],
       },
@@ -152,17 +154,17 @@
       lose: 'The square is still theirs. Everything that has tried to cross it is lying in it, and at first light the flak tower will begin again.' },
     deploy: function (o) {
       var deploy = o.deploy, gx = o.gx, d = function (x, y, t, l) { deploy(gx(F((x - X0) / 6)), gx(F((Y1 - y) / 6)), t, l); };
-      // the 171st and the first of the 150th on the embankment behind the corner houses, the rest and the guns and armour before the bridge
+      // the first wave in the courts of the corner houses; the second, the guns and the armour across the river
       d(-398, 384, 1, ['sovofficer', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovdp28', 'sovsapper', 'sovsapper', 'sovsanin']);
       d(-404, 398, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim', 'sovsniper']);
       d(-392, 420, 1, ['sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsapper', 'sovsapper']);
       d(-388, 376, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovdp28']);
       d(-352, 420, 1, ['sovofficer', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovdp28', 'sovsapper', 'sovsapper', 'sovsanin']);
-      d(-338, 428, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']);
-      d(-592, 478, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']);
+      d(-692, 474, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']);
+      d(-634, 480, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']);
       d(-372, 428, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']); d(-384, 396, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsniper']);
-      d(-624, 496, 1, ['zis3', 'zis3', 'sovmortar', 'sovmortar', 'sovsapper']);
-      d(-592, 442, 1, ['isu152', 'isu152', 't3485']); d(-606, 466, 1, ['is2', 't3485', 't3485']); d(-590, 510, 1, ['su76', 'su76']);
+      d(-656, 500, 1, ['zis3', 'zis3', 'sovmortar', 'sovmortar', 'sovsapper']);
+      d(-634, 444, 1, ['isu152', 'isu152', 't3485']); d(-664, 462, 1, ['is2', 't3485', 't3485']); d(-632, 524, 1, ['su76', 'su76']);
       // Himmler's House; the legations; the Opera; the square; the Reichstag; the Gate and the Tiergarten
       d(-430, 190, 2, ['gerofficer', 'gersani', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(-464, 268, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'panzerfaust']);
       d(-330, 274, 2, ['germp40', 'gervolks', 'gervolks', 'mg42']);

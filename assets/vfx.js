@@ -1196,6 +1196,7 @@
     /** Keep the particle fog in step with the scene's. */
     setFog: function (colorHex, density) {
       for (var i = 0; i < this.batches.length; i++) {
+        if (!this.batches[i]) continue;      // (round 122) no fireball sheet (its download failed): slot 3 is empty, and this line stopped the whole game from starting
         this.batches[i].mat.uniforms.uFogColor.value.setHex(colorHex);
         this.batches[i].mat.uniforms.uFogDensity.value = density;
       }
@@ -1204,7 +1205,7 @@
     /** The light smoke and dust are seen by, linear RGB (1 at noon). */
     setLight: function (r, g, b) {
       this.day = Math.max(0, Math.min(1, (0.3 * r + 0.6 * g + 0.1 * b - 0.15) / 0.6));   // (round 120) as the shader reads it
-      for (var i = 0; i < this.batches.length; i++) this.batches[i].mat.uniforms.uLight.value.setRGB(r, g, b);
+      for (var i = 0; i < this.batches.length; i++) if (this.batches[i]) this.batches[i].mat.uniforms.uLight.value.setRGB(r, g, b);
     },
 
     clear: function () { this.n = 0; for (var i = 0; i < this.batches.length; i++) if (this.batches[i]) this.batches[i].flush(0); },
