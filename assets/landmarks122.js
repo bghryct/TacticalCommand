@@ -511,7 +511,8 @@
    *  picture (its walls would be all there was to see); in first person nothing is. */
   L122.tick = function (g) {
     if (this._due && this._due === g && this.any && (root.LANDMARKS122PACK || this._noPack)) this.redraw(g);
-    if (this._stale) { let left = false, t0 = performance.now(); for (const r of this.list) if (r.stale) { for (const k of r.stale) { if (performance.now() - t0 > 2) { left = true; break; } r.stale.delete(k); if (r.drawn && r.S === g.structures) this._remake(r.S, r, k); } if (!r.stale.size) r.stale = null; } this._stale = left; }
+    if (this._stale && g && g.lmStep122 === true) this._steps(g);
+    else if (this._stale) { let left = false, t0 = performance.now(); for (const r of this.list) if (r.stale) { for (const k of r.stale) { if (performance.now() - t0 > 2) { left = true; break; } r.stale.delete(k); if (r.drawn && r.S === g.structures) this._remake(r.S, r, k); } if (!r.stale.size) r.stale = null; } this._stale = left; }
     const cam = g && g.camera, fp = this.SHOW_ALL === true || !!(g && g.fpv && g.fpv.unit); if (!cam) return; const p = cam.position;
     for (const m of this._meshes) { const b = m.userData.box; if (!b) continue; const h = !fp && p.x > b[0] && p.x < b[3] && p.y > b[1] && p.y < b[4] && p.z > b[2] && p.z < b[5]; if (m.visible === h) m.visible = !h; }
   };
@@ -524,7 +525,7 @@
   const cosmetic = f => (typeof cosmeticScope === 'function' ? cosmeticScope(f) : f());
   L122._undraw = function () {
     for (const m of this._meshes) { if (m.parent) m.parent.remove(m); m.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); }); }
-    this._meshes.length = 0; this.live = false; for (const r of this.list) { r.parts = null; r.chunks = null; r.drawn = false; r.stale = null; }
+    this._meshes.length = 0; this.live = false; this._job = null; for (const r of this.list) { r.parts = null; r.chunks = null; r.drawn = false; r.stale = null; }
   };
   L122.redraw = function (g) {
     if (!g || !g.scene || this.MODEL === false) return; if (!this._pack()) return; this._due = null;
@@ -576,15 +577,17 @@
       return w ? sum / w : 1;
     }
     /** Every vertex's colour by what it sees; within a voxel, facing the same way, once (`cache`, kept for the first build). */
-    shade(G) {
-      const P = G.P, N = G.N, C = G.C, K = this.cache, s = this.s, o = this.o, n = this.n, B = G.bare; let bi = 0;
-      for (let i = 0; i < G.n; i++) {
+    shade(G, st) {
+      const P = G.P, N = G.N, C = G.C, K = this.cache, s = this.s, o = this.o, n = this.n, B = G.bare, H = st ? st.table : null; let bi = st ? st.bi : 0, left = st ? st.n : 0;
+      for (let i = st ? st.at : 0; i < G.n; i++) {
+        if (st && left-- <= 0) { st.at = i; st.bi = bi; return false; }
         if (B && bi < B.length && i >= B[bi]) { i = Math.max(i, B[bi + 1]); bi += 2; if (i >= G.n) break; }
-        const j = i * 3; let nx = N[j], ny = N[j + 1], nz = N[j + 2]; const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; nx /= nl; ny /= nl; nz /= nl; let a, k = -1;
-        if (K) { const X = ((P[j] + nx * 0.4 - o[0]) / s) | 0, Y = ((P[j + 1] + ny * 0.4 - o[1]) / s) | 0, Z = ((P[j + 2] + nz * 0.4 - o[2]) / s) | 0; if (X >= 0 && Y >= 0 && Z >= 0 && X < n[0] && Y < n[1] && Z < n[2]) { const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), f = ay > ax && ay > az ? (ny > 0 ? 0 : 1) : ax > az ? (nx > 0 ? 2 : 3) : (nz > 0 ? 4 : 5); k = ((Y * n[2] + Z) * n[0] + X) * 6 + f; if (K[k]) a = K[k] / 240; } }
-        if (a === undefined) { a = clamp(0.38 + 0.77 * this.open(P[j], P[j + 1], P[j + 2], nx, ny, nz), 0.42, 1.04); if (k >= 0) K[k] = Math.max(1, Math.round(a * 240)); }
+        const j = i * 3; let nx = N[j], ny = N[j + 1], nz = N[j + 2]; const nl = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1; nx /= nl; ny /= nl; nz /= nl; let a, k = -1, h = 0;
+        if (K || H) { const X = ((P[j] + nx * 0.4 - o[0]) / s) | 0, Y = ((P[j + 1] + ny * 0.4 - o[1]) / s) | 0, Z = ((P[j + 2] + nz * 0.4 - o[2]) / s) | 0; if (X >= 0 && Y >= 0 && Z >= 0 && X < n[0] && Y < n[1] && Z < n[2]) { const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), f = ay > ax && ay > az ? (ny > 0 ? 0 : 1) : ax > az ? (nx > 0 ? 2 : 3) : (nz > 0 ? 4 : 5); k = ((Y * n[2] + Z) * n[0] + X) * 6 + f; if (K) { if (K[k]) a = K[k] / 240; } else { h = Math.imul(k, 0x9E3779B1) >>> 16; if (H.k[h] === k + 1) a = H.v[h] / 240; } } }
+        if (a === undefined) { a = clamp(0.38 + 0.77 * this.open(P[j], P[j + 1], P[j + 2], nx, ny, nz), 0.42, 1.04); if (k >= 0) { const q = Math.max(1, Math.round(a * 240)); if (K) K[k] = q; else { H.k[h] = k + 1; H.v[h] = q; } } }
         C[j] *= a; C[j + 1] *= a; C[j + 2] *= a;
       }
+      return true;
     }
   }
 
@@ -605,9 +608,9 @@
   /** A piece of a landmark at its levels (near, middling, far; a missing one is skipped) -> one THREE.LOD in the scene. */
   function mount(g, r, lv, name) {
     const T = root.THREE, mat = r.S.mat, lod = new T.LOD(); if (!lv[0].ni && !(lv[2] && lv[2].ni)) return null;
-    const g0 = toWorld(r, lv[0].ni ? lv[0] : lv[2]), c = g0.boundingSphere.center.clone(), R = g0.boundingSphere.radius, at = r.D.lodAt || L122.LOD_AT;
+    const world = q => q.world || toWorld(r, q), g0 = world(lv[0].ni ? lv[0] : lv[2]), c = g0.boundingSphere.center.clone(), R = g0.boundingSphere.radius, at = r.D.lodAt || L122.LOD_AT;
     const mk = geo => { const P = geo.attributes.position.array; for (let i = 0; i < P.length; i += 3) { P[i] -= c.x; P[i + 1] -= c.y; P[i + 2] -= c.z; } geo.computeBoundingSphere(); const m = new T.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.name = 'landmark122:' + r.id + ':' + name; m.matrixAutoUpdate = false; m.raycast = function () {}; return m; };
-    lod.addLevel(mk(g0), 0); if (lv[0].ni) for (let k = 1; k < 3; k++) if (lv[k] && (lv[k].ni || k === 2)) lod.addLevel(lv[k].ni ? mk(toWorld(r, lv[k])) : new T.Object3D(), R + at[k]);
+    lod.addLevel(mk(g0), 0); if (lv[0].ni) for (let k = 1; k < 3; k++) if (lv[k] && (lv[k].ni || k === 2)) lod.addLevel(lv[k].ni ? mk(world(lv[k])) : new T.Object3D(), R + at[k]);
     lod.position.set(r.mid[0] + c.x, r.baseY + c.y, r.mid[1] + c.z); lod.name = 'landmark122:' + r.id + ':' + name; lod.matrixAutoUpdate = false; lod.updateMatrix();
     { const P = g0.attributes.position.array, b = lod.userData.box = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9], o = lod.position, q = [o.x, o.y, o.z]; for (let i = 0; i < P.length; i++) { const k = i % 3, v = P[i] + q[k]; if (v < b[k]) b[k] = v; if (v > b[k + 3]) b[k + 3] = v; } for (let k = 0; k < 6; k++) b[k] += k < 3 ? -0.8 : 0.8; }
     if (!L122.group || L122.group.parent !== g.scene) { L122.group = new T.Group(); L122.group.name = 'landmarks122'; L122.group.matrixAutoUpdate = false; g.scene.add(L122.group); }   // (one root: `Landmarks122.group.visible = false` hides the lot, for an A/B)
@@ -641,16 +644,43 @@
       r.chunks[k] = mount(g, r, [hi, mid, lo], 'c' + k);
     });
   };
+  /** A HURT PIECE DRAWN AGAIN IN STEPS (round 122, `game.lmStep122`). Drawing one again took 45-80 ms in one frame, the School by
+   *  the bridge at every shell: 44,000 vertices, each looking seventeen ways for what darkens it. Now the walls, their shading and
+   *  the meshes are done a few cells and a couple of thousand vertices at a time, two milliseconds a frame, and what a voxel's face
+   *  sees is looked up once (`table`). The old piece stands until the new one is whole, about a quarter of a second behind the burst; a
+   *  hit in the meantime has the piece done once more. -> true when it is in its place. */
+  L122._step122 = function (j) {
+    const r = j.r, k = j.k, V = r.vox, ST = [6, 12, 24];
+    if (!j.g) { const t = this._table || (this._table = { k: new Int32Array(65536), v: new Uint8Array(65536) }); if (t.of !== V) { t.k.fill(0); t.of = V; } j.g = [new Geo(8192), new Geo(4096, 1), new Geo(2048, 2)]; j.n = 0; j.st = { at: 0, n: 0, bi: 0, table: t }; j.M = L122._ctx(r); }
+    const lv = j.n % 3, G = j.g[lv], next = () => { j.n++; j.st.at = 0; j.st.bi = 0; };
+    if (j.n < 3) { j.st.n = ST[lv]; if (fabric(r, k, G, lv, j.M, j.st)) next(); return false; }
+    if (j.n < 6) { j.st.n = 1500; if (V.shade(G, j.st)) next(); return false; }
+    if (j.n < 9) { if (G.ni) G.world = toWorld(r, G); next(); return false; }
+    this._place(j.S, r, k, j.g); return true;
+  };
+  L122._place = function (S, r, k, lv) {
+    const g = S.game, old = r.chunks[k]; if (old) { if (old.parent) old.parent.remove(old); old.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); const i = L122._meshes.indexOf(old); if (i >= 0) L122._meshes.splice(i, 1); }
+    r.chunks[k] = mount(g, r, lv, 'c' + k);
+  };
+  /** …two milliseconds of it a frame. */
+  L122._steps = function (g) {
+    const t0 = performance.now(); if (this._job && (this._job.S !== g.structures || !this._job.r.drawn || this._job.V !== this._job.r.vox)) this._job = null;      // (another map, or all of it drawn again)
+    cosmetic(() => { do {
+      if (!this._job) { for (const r of this.list) { if (!r.stale) continue; if (!r.stale.size || !r.drawn || r.S !== g.structures) { r.stale = null; continue; } const k = r.stale.values().next().value; r.stale.delete(k); this._job = { S: r.S, r, k, V: r.vox }; break; } if (!this._job) { this._stale = false; return; } }
+      if (this._step122(this._job)) this._job = null;
+    } while (performance.now() - t0 < 2); });
+  };
   /** The colours a definition draws in, once a record: `D.pal` over the defaults. */
   L122._ctx = function (r) { return r.ctx || (r.ctx = Object.assign({ wall: COL.sand, inner: COL.render, trim: COL.sand, floor: COL.concD, roof: COL.slate, soot: 0, r, D: r.D, COL, kit, hsh: (a, b, c) => hsh(a, b, c, r.seed) }, typeof r.D.pal === 'function' ? r.D.pal(r) : r.D.pal || {})); };
 
   // -------------------------------------------------------------------------------- the walls, off the wall grid
   /** One chunk of a landmark's fabric: each wall panel, slab, flight and roof cell whose cell is in the chunk. A wall is
    *  drawn once, from the cell that is inside (the north or west one of two rooms). */
-  function fabric(r, k, G, lod, M) {
-    const S = r.S, D = r.D, N = GRID, cx = k % S.NC, cz = (k / S.NC) | 0, all = k < 0;
+  function fabric(r, k, G, lod, M, st) {      // (`st`: some of the cells and the rest another time, see `_step122`)
+    const S = r.S, D = r.D, N = GRID, cx = k % S.NC, cz = (k / S.NC) | 0, all = k < 0; let nth = 0;
     for (let gz = all ? r.z0 : cz * 8, ze = all ? r.z0 + r.d : Math.min(N, cz * 8 + 8); gz < ze; gz++) for (let gx = all ? r.x0 : cx * 8, xe = all ? r.x0 + r.w : Math.min(N, cx * 8 + 8); gx < xe; gx++) {
       if (gx < r.x0 || gz < r.z0 || gx >= r.x0 + r.w || gz >= r.z0 + r.d) continue;
+      if (st) { const q = nth++; if (q < st.at) continue; if (q >= st.at + st.n) { st.at = q; return false; } }
       const l = localOf(r, gx, gz), u = l[0], v = l[1], c = roomOf(D, at(D, u, v)); if (!c || c.yard) continue;
       const X = u * CELL, Z = v * CELL;
       for (let L = 0; L < 4; L++) {
@@ -677,6 +707,7 @@
       const fc = D.ground ? D.ground(u, v, c.c, r) : M.ground || mulc(COL.concD, 0.8); if (fc) G.quad([X, 0.07, Z + CELL], [X + CELL, 0.07, Z + CELL], [X + CELL, 0.07, Z], [X, 0.07, Z], mulc(fc, 0.92 + hsh(u, v, 5, r.seed) * 0.12));
       if (r.ruin > 0 && lod === 0 && D.debris !== false) debris(G, r, u, v, X, Z, M, c, S, gx, gz);
     }
+    return true;
   }
   L122._fabric = fabric;
   /** The two windows a panel of the wall grid has (a quarter of the bay each side), as wide and tall as a front wants to draw
@@ -1676,13 +1707,13 @@
   function krollParts(r, M) {
     const c = M.wall, tr = M.trim; return [['stage', (G, lod) => {
       // the stage tower's top: ragged, its grid iron hanging in it
-      for (let e = 0; e < 4; e++) { G.push(21, 0, 39, e * Math.PI / 2); const L = e & 1 ? 42 : 30, t = e & 1 ? 15.3 : 21.3; storey(G, L, 12, 24, { n: Math.round(L / 6), th: 0.8, col2: M.inner, pil: 0.9, pilD: 0.25 }, t, mulc(COL.brick, 1.05), lod, r, 1031 + e); storey(G, L, 24, 28.5, { n: Math.round(L / 6), w: 1.6, sill: 1.2, head: 3.2, top: 'round', th: 0.8, line: 1, col2: M.inner, trim: tr, gone: i => hsh(i, e, 91, r.seed) < r.ruin * 0.35 }, t, mulc(COL.brick, 1.05), lod, r, 1001 + e); G.pop(); }
-      if (lod < 2) for (let i = 0; i < 7; i++) { const z = 20 + i * 6.2; G.bar([3, 25, z], [33, 25 - hsh(i, 1, 1, r.seed) * 7, z + (hsh(i, 2, 1, r.seed) - 0.5) * 5], 0.4, 0.6, COL.iron); } bank(G, 6, 30, 39, 4.2, 1.6, M.rubble, 1011); bank(G, 40, 68, 39, 4, 1.3, M.rubble, 1012);
-      if (lod < 2) for (let i = 0; i < 9; i++) { const X = 38 + i * 4; if (hsh(i, 7, 1, r.seed) < r.ruin * 0.6) { G.bar([X, 16.5, 19], [X + 1, 3 + hsh(i, 8, 1, r.seed) * 8, 30 + hsh(i, 9, 1, r.seed) * 16], 0.3, 0.5, COL.iron); continue; } G.bar([X, 17, 18.5], [X, 21, 39], 0.3, 0.5, COL.iron); G.bar([X, 21, 39], [X, 17, 59.5], 0.3, 0.5, COL.iron); }
+      for (let e = 0; e < 4; e++) { G.push(15, 0, 57, e * Math.PI / 2); const L = e & 1 ? 42 : 30, t = e & 1 ? 15.3 : 21.3; storey(G, L, 12, 24, { n: Math.round(L / 6), th: 0.8, col2: M.inner, pil: 0.9, pilD: 0.25 }, t, mulc(COL.brick, 1.05), lod, r, 1031 + e); storey(G, L, 24, 28.5, { n: Math.round(L / 6), w: 1.6, sill: 1.2, head: 3.2, top: 'round', th: 0.8, line: 1, col2: M.inner, trim: tr, gone: i => hsh(i, e, 91, r.seed) < r.ruin * 0.35 }, t, mulc(COL.brick, 1.05), lod, r, 1001 + e); G.pop(); }
+      if (lod < 2) for (let i = 0; i < 7; i++) { const z = 38 + i * 6.2; G.bar([-0.3, 25, z], [27, 25 - hsh(i, 1, 1, r.seed) * 7, z + (hsh(i, 2, 1, r.seed) - 0.5) * 5], 0.4, 0.6, COL.iron); } bank(G, 3, 27, 57, 4.2, 1.6, M.rubble, 1011); bank(G, 34, 62, 57, 4, 1.3, M.rubble, 1012);
+      if (lod < 2) for (let i = 0; i < 9; i++) { const X = 32 + i * 4; if (hsh(i, 7, 1, r.seed) < r.ruin * 0.6) { G.bar([X, 16.5, 37], [X + 1, 3 + hsh(i, 8, 1, r.seed) * 8, 48 + hsh(i, 9, 1, r.seed) * 16], 0.3, 0.5, COL.iron); continue; } G.bar([X, 17, 36.5], [X, 21, 57], 0.3, 0.5, COL.iron); G.bar([X, 21, 57], [X, 17, 77.5], 0.3, 0.5, COL.iron); }
     }], ['porch', (G, lod) => {
       // the carriage porch before the foyer, toward the Koenigsplatz: three arches, a balcony on them
-      const x0 = 96, x1 = 101.6; on(G, [x1, 51], [x1, 27], 0, L => { storey(G, L, 0, 5.4, { n: 4, w: 4.2, sill: 0.001, head: 4.6, top: 'round', th: 0.9, frame: 0.35, key: 1, trim: tr }, 0, c, lod, r, 1021); G.box(-L / 2 - 0.3, 5.2, -5.6, L / 2 + 0.3, 5.7, 0.5, tr, 63); if (lod < 2) for (let i = 0; i <= 30; i++) if (hsh(i, 1, 2, r.seed) > r.ruin * 0.4) G.box(-L / 2 + i * L / 30 - 0.1, 5.7, 0, -L / 2 + i * L / 30 + 0.1, 6.6, 0.25, tr, 15); G.box(-L / 2, 6.55, -0.1, L / 2, 6.8, 0.35, tr, 63); }); for (const z of [27, 51]) on(G, z === 27 ? [x1, z] : [x0, z], z === 27 ? [x0, z] : [x1, z], 0, L => storey(G, L, 0, 5.4, { n: 1, w: 3.6, sill: 0.001, head: 4.4, top: 'round', th: 0.9, trim: tr, frame: 0.3 }, 0, c, lod, r, 1025));
-    }], publicRoof2(r, M, [[[96, 0, 0], 18, 24], [[96, 0, 18], 42, 24, undefined, 17.0, 4.2], [[96, 0, 60], 18, 24], [[0, 0, 0], 72, 18, 'n'], [[0, 0, 60], 72, 18, 's']])];
+      const x0 = 90, x1 = 95.6; on(G, [x1, 69], [x1, 45], 0, L => { storey(G, L, 0, 5.4, { n: 4, w: 4.2, sill: 0.001, head: 4.6, top: 'round', th: 0.9, frame: 0.35, key: 1, trim: tr }, 0, c, lod, r, 1021); G.box(-L / 2 - 0.3, 5.2, -5.6, L / 2 + 0.3, 5.7, 0.5, tr, 63); if (lod < 2) for (let i = 0; i <= 30; i++) if (hsh(i, 1, 2, r.seed) > r.ruin * 0.4) G.box(-L / 2 + i * L / 30 - 0.1, 5.7, 0, -L / 2 + i * L / 30 + 0.1, 6.6, 0.25, tr, 15); G.box(-L / 2, 6.55, -0.1, L / 2, 6.8, 0.35, tr, 63); }); for (const z of [45, 69]) on(G, z === 45 ? [x1, z] : [x0, z], z === 45 ? [x0, z] : [x1, z], 0, L => storey(G, L, 0, 5.4, { n: 1, w: 3.6, sill: 0.001, head: 4.4, top: 'round', th: 0.9, trim: tr, frame: 0.3 }, 0, c, lod, r, 1025));
+    }], publicRoof2(r, M, [[[90, 0, 0], 36, 42], [[90, 0, 36], 42, 24, undefined, 17.0, 4.2], [[90, 0, 78], 36, 42], [[0, 0, 24], 48, 12, 'n'], [[0, 0, 78], 48, 12, 's']])];
   }
   /** The opera's front to the Koenigsplatz: over the porch seven arched windows six metres high between giant pilasters, square
    *  windows over them; everywhere else a public building's wall. */
@@ -1693,8 +1724,14 @@
     for (const q of p.run.i === p.run.n - 1 ? [-3, 3] : [-3]) { G.box(q - 0.5, 0, t, q + 0.5, FL, t + 0.34, tr, 13); if (p.L === 3 && lod < 2) { G.box(q - 0.66, 2.35, t, q + 0.66, 2.6, t + 0.46, tr, 63 & ~2); G.box(q - 0.58, 1.7, t, q + 0.58, 2.35, t + 0.42, mulc(tr, 0.92), 13); } }
     if (p.L === 3) G.box(-3, FL - 0.35, t, 3, FL, t + 0.5, tr, 1 | 16 | 32); if (p.L === 2) G.box(-3, FL - 0.1, t, 3, FL + 0.12, t + 0.14, tr, 1 | 16 | 32);
   }
-  /** Roofs over single wings: `[corner, length, depth, along]`; 'e' (left out) a wing north-south, 'n'/'s' east-west. */
-  function publicRoof2(r, M, wings) { const s = r.D.style, e = Math.max(4, s.storeys || 5) * FL + (s.cor || 1.1); return ['wings', (G, lod) => { wings.forEach((w, k) => { const L = w[1], dp = w[2], y = w[4] === undefined ? e : w[4], rise = w[5] === undefined ? 4.6 : w[5], ns = !w[3]; G.frame(w[0], ns ? [0, 0, 1] : [1, 0, 0], [0, 1, 0], ns ? [-1, 0, 0] : [0, 0, 1]); const n = Math.max(1, Math.round(L / 6)); for (let i = 0; i < n; i++) for (const q of [0, 1]) { const x0 = L * i / n, x1 = L * (i + 1) / n, z0 = q ? dp + 0.4 : -0.4, zr = dp / 2, P = [[x0, y, z0], [x1, y, z0], [x1, y + rise, zr], [x0, y + rise, zr]]; if (r.ruin > 0.15 && hsh(i, q + k * 3, 95, r.seed) < r.ruin * (s.burn || 0.95)) { if (!lod && hsh(i, q + k * 3, 96, r.seed) > (s.burn || 0) * 0.3) rafters(G, x0, x1, z0, y, zr, y + rise, 1.6, COL.char, r, 1100 + k * 9 + i * 2 + q); continue; } const c = mulc(s.roof || COL.slate, 0.92 + hsh(i, q, k, 3) * 0.14); G.poly(q ? P : P.slice().reverse(), c); if (lod < 2) G.poly(q ? P.slice().reverse() : P, COL.woodD); } G.pop(); }); }]; }
+  /** The heaps its fronts dropped into the street, along an outline of any shape: `P` its corners clockwise from above. */
+  function heapsRound(r, M, P, n) {
+    return ['heaps', (G, lod) => { if (!(r.ruin > 0.2)) return; const S = P.map((a, i) => { const b = P[(i + 1) % P.length]; return [a, b, Math.hypot(b[0] - a[0], b[1] - a[1])]; }), all = S.reduce((q, s) => q + s[2], 0);
+      for (let i = 0; i < n; i++) { const k = hsh(i, 1, 81, r.seed); if (hsh(i, 2, 81, r.seed) > r.ruin) continue; let t = (i + k) / n * all, j = 0; while (t > S[j][2] && j < S.length - 1) t -= S[j++][2]; const [a, b, L] = S[j], x = (b[0] - a[0]) / L, z = (b[1] - a[1]) / L; heap(G, a[0] + x * t + z * 1.4, 0, a[1] + z * t - x * 1.4, 1.6 + k * 1.6, 0.7 + hsh(i, 3, 81, r.seed) * 1.3, M.rubble, 900 + i); } }];
+  }
+  /** Roofs over single wings: `[corner, length, depth, along]`; 'e' (left out) a wing north-south, 'n'/'s' east-west, `[x, z]`
+   *  any direction (its other side to the right of it). */
+  function publicRoof2(r, M, wings) { const s = r.D.style, e = Math.max(4, s.storeys || 5) * FL + (s.cor || 1.1); return ['wings', (G, lod) => { wings.forEach((w, k) => { const L = w[1], dp = w[2], y = w[4] === undefined ? e : w[4], rise = w[5] === undefined ? 4.6 : w[5], a = !w[3] ? [0, 1] : typeof w[3] === 'string' ? [1, 0] : w[3]; G.frame(w[0], [a[0], 0, a[1]], [0, 1, 0], [-a[1], 0, a[0]]); const n = Math.max(1, Math.round(L / 6)); for (let i = 0; i < n; i++) for (const q of [0, 1]) { const x0 = L * i / n, x1 = L * (i + 1) / n, z0 = q ? dp + 0.4 : -0.4, zr = dp / 2, P = [[x0, y, z0], [x1, y, z0], [x1, y + rise, zr], [x0, y + rise, zr]]; if (r.ruin > 0.15 && hsh(i, q + k * 3, 95, r.seed) < r.ruin * (s.burn || 0.95)) { if (!lod && hsh(i, q + k * 3, 96, r.seed) > (s.burn || 0) * 0.3) rafters(G, x0, x1, z0, y, zr, y + rise, 1.6, COL.char, r, 1100 + k * 9 + i * 2 + q); continue; } const c = mulc(s.roof || COL.slate, 0.92 + hsh(i, q, k, 3) * 0.14); G.poly(q ? P : P.slice().reverse(), c); if (lod < 2) G.poly(q ? P.slice().reverse() : P, COL.woodD); } G.pop(); }); }]; }
 
   /** A MASONRY ARCH BRIDGE along z: `B` { x0, x1 (its faces), spans [[z0, z1, rise]], pier (thickness), spring (over the
    *  water), h (the road), col, trim, bite: [z0, z1, side] where the charge took a corner of it off }. */
@@ -2093,16 +2130,18 @@
   });
   /** "HIMMLER'S HOUSE": the Ministry of the Interior on the Koenigsplatz, the old General Staff building. */
   L122.define('interior_ministry', Object.assign({
-    name: 'Ministry of the Interior', city: 'berlin', w: 16, d: 14, h: 24, ruin: 0.55, tall: (u, v, c, r) => r.ruin > 0.15 ? 15 : 19, fig: { note: 'the General Staff building of 1871 on Koenigsplatz and Moltkestrasse; its outline of about 96 x 84 m is an estimate from the city plan' },
-    war: { roof: 1.1, floor: 0.6, wall: 0.4, hole: 0.9 }, win: () => K_WINDOW, doors: [[7, 13, 2, 'arch'], [8, 13, 2, 'arch'], [0, 6, 3, 'door'], [15, 7, 1, 'door'], [7, 0, 0, 'door'], [4, 2, 2, 'door'], [11, 11, 0, 'door']],
-    style: { storeys: 6, base: 1, order: 0, line: 1, ped: 1, brick: 0.7, cor: 1.2, dormer: 1, top: 'seg' }, pal: { wall: mixc(COL.brickP, COL.sandD, 0.35), base: mulc(COL.sandD, 0.95), trim: mulc(COL.sandD, 1.1), inner: mulc(COL.render, 0.6), scar: mulc(COL.sand, 1.05), floor: mulc(COL.concD, 0.5), ground: mulc(COL.concD, 0.45), rubble: mixc(COL.brick, COL.dust, 0.5) }, parts: (r, M) => [publicRoof(r, M)],
-  }, PUB, ringPlan(16, 14, { cut: true, seed: 4 })));
+    name: 'Ministry of the Interior', city: 'berlin', w: 15, d: 26, h: 24, ruin: 0.55, tall: (u, v, c, r) => r.ruin > 0.15 ? 15 : 19, fig: { note: 'the General Staff building of 1871 between Koenigsplatz and Moltkestrasse: 91 x 168 m on the plan of 1940, its north-east side cut along the Moltkestrasse; the last twelve metres of the northern point, under two cells wide, are left out' },
+    plan: ['AAA............', 'AAA............', 'AAAAA..........', 'BBkIII.........', 'BBkkIII........', 'BBkkkJJJ.......', 'CCkkkkkJJJ.....', 'CCkoookkLLL....', 'CCkooookkLLL...', 'DDkoooookkMMM..', 'DDkooooookkkMMM', 'DDkooooooookkNN', 'EEkoooooooookNN', 'EEkoooooooookNN', 'EEkoooooooookPP', 'FFkoooooooookPP', 'FFkXXXXXXXXXkPP', 'FFkXXXXXXXXXkQQ',
+      'GGkoooooooookQQ', 'GGkoooooooookQQ', 'GGkoooooooookRR', 'HHkoooooooookRR', 'HHkoooooooookRR', 'HHkkkkkkkkkkkRR', 'SSTTTTUUUVVVVWW', 'SSTTTTUUUVVVVWW'], rooms: { o: 'O' }, defRoom: 'F4', stairs: [[2, 7, 0], [8, 9, 1], [2, 13, 2], [12, 14, 2], [5, 23, 1]],
+    war: { roof: 1.1, floor: 0.6, wall: 0.4, hole: 0.9 }, win: () => K_WINDOW, doors: [[6, 25, 2, 'arch'], [7, 25, 2, 'arch'], [7, 24, 0, 'arch'], [7, 23, 0, 'arch'], [0, 13, 3, 'door'], [0, 19, 3, 'door'], [14, 12, 1, 'door'], [14, 18, 1, 'door'], [9, 6, 1, 'door'], [1, 0, 0, 'door'], [2, 2, 2, 'door'], [1, 13, 1, 'door'], [1, 19, 1, 'door'], [13, 12, 3, 'door'], [13, 18, 3, 'door'], [7, 6, 3, 'door'], [2, 15, 1, 'door'], [12, 20, 3, 'door'], [5, 16, 0, 'door'], [9, 17, 2, 'door'], [3, 16, 3, 'door'], [11, 17, 1, 'door']],
+    style: { storeys: 6, base: 1, order: 0, line: 1, ped: 1, brick: 0.7, cor: 1.2, dormer: 1, top: 'seg' }, pal: { wall: mixc(COL.brickP, COL.sandD, 0.35), base: mulc(COL.sandD, 0.95), trim: mulc(COL.sandD, 1.1), inner: mulc(COL.render, 0.6), scar: mulc(COL.sand, 1.05), floor: mulc(COL.concD, 0.5), ground: mulc(COL.concD, 0.45), rubble: mixc(COL.brick, COL.dust, 0.5) }, parts: (r, M) => [publicRoof2(r, M, [[[0, 0, 0], 18, 18, 'n'], [[18, 0, 18], 120, 18], [[18, 0, 4], 92, 15, [0.784, 0.621]], [[90, 0, 66], 72, 18], [[18, 0, 96], 54, 12, 'n', undefined, 3.6], [[0, 0, 138], 90, 18, 'n']]), heapsRound(r, M, [[0, 0], [18, 4], [90, 61], [90, 156], [0, 156]], 18)],
+  }, PUB));
   L122.define('kroll', Object.assign({
-    name: 'The Kroll Opera', city: 'berlin', w: 16, d: 13, h: 29, ruin: 0.7, tall: (u, v, c, r) => c === 'T' ? 26 : c === 'F' ? 16 : 0, fig: { note: 'opposite the Reichstag across the Koenigsplatz, its front to the east; about 96 x 78 m, estimated from the city plan' },
-    plan: [R('12c 4a'), R('12c 4a'), R('12c 4a'), R('1. 5T 6S 4F'), R('1. 5T 6S 4F'), R('1. 5T 6S 4F'), R('1. 5T 6S 4F'), R('1. 5T 6S 4F'), R('1. 5T 6S 4F'), R('1. 5T 6S 4F'), R('12e 4b'), R('12e 4b'), R('12e 4b')],
-    rooms: { c: 'F4', e: 'F4', a: 'F4', b: 'F4', T: 'H4', S: 'H4', F: 'H4' }, roofless: (u, v, c, r) => r.ruin > 0.2 && 'TS'.indexOf(c) >= 0,
-    doors: [[15, 5, 1, 'arch'], [15, 6, 1, 'arch'], [15, 7, 1, 'arch'], [12, 5, 3, 'arch'], [12, 7, 3, 'arch'], [6, 4, 3, 'arch'], [6, 8, 3, 'arch'], [3, 0, 0, 'door'], [9, 0, 0, 'door'], [3, 12, 2, 'door'], [9, 12, 2, 'door'], [8, 3, 0, 'door'], [8, 9, 2, 'door'], [13, 3, 0, 'door'], [13, 9, 2, 'door'], [2, 3, 0, 'door'], [2, 9, 2, 'door'], [1, 6, 3, 'door']],
-    stairs: [[4, 1, 1], [9, 1, 1], [14, 1, 3], [4, 11, 1], [9, 11, 1], [14, 11, 3]], war: { roof: 1.2, floor: 0.7, wall: 0.35, hole: 0.8 }, win: (u, v, e, L, run, r) => K_WINDOW,
+    name: 'The Kroll Opera', city: 'berlin', w: 15, d: 19, h: 29, ruin: 0.7, tall: (u, v, c, r) => c === 'T' ? 26 : c === 'F' ? 16 : 0, fig: { front: 114, deep: 43, note: 'opposite the Reichstag across the Koenigsplatz, its front to the east: the front building 43 m deep and 112-119 m long (LANDMARKS, off the plan of 1940 and the photographs), the old house behind it' },
+    plan: rep(3, R('8. 7a')).concat([R('8. 7c'), R('8g 7c'), R('8g 7c')], rep(7, R('5T 6S 4F')), [R('8h 7e'), R('8h 7e'), R('8. 7e')], rep(3, R('8. 7b'))),
+    rooms: { c: 'F4', e: 'F4', a: 'F4', b: 'F4', g: 'F4', h: 'F4', T: 'H4', S: 'H4', F: 'H4' }, roofless: (u, v, c, r) => r.ruin > 0.2 && 'TS'.indexOf(c) >= 0,
+    doors: [[14, 8, 1, 'arch'], [14, 9, 1, 'arch'], [14, 10, 1, 'arch'], [11, 8, 3, 'arch'], [11, 10, 3, 'arch'], [5, 7, 3, 'arch'], [5, 11, 3, 'arch'], [11, 0, 0, 'door'], [11, 18, 2, 'door'], [5, 4, 0, 'door'], [5, 14, 2, 'door'], [12, 2, 2, 'door'], [12, 16, 0, 'door'], [7, 5, 1, 'door'], [7, 13, 1, 'door'], [8, 6, 0, 'door'], [8, 12, 2, 'door'], [13, 6, 0, 'door'], [13, 12, 2, 'door'], [2, 6, 0, 'door'], [2, 12, 2, 'door'], [0, 9, 3, 'door']],
+    stairs: [[10, 1, 1], [12, 4, 3], [2, 4, 1], [2, 14, 1], [12, 14, 3], [10, 17, 1]], war: { roof: 1.2, floor: 0.7, wall: 0.35, hole: 0.8 }, win: (u, v, e, L, run, r) => K_WINDOW,
     skin: krollSkin, style: { storeys: 4, up: { T: 0, S: 1, F: 1 }, blind: 'TS', base: 1, order: 0, ped: 1, line: 1, plain: 1, top: 'flat', cor: 1.2, attic: 0.8, brick: 0.3, w2: 1.35 }, pal: { wall: hex(0x6f6757), base: hex(0x625b4d), trim: hex(0x7c7361), inner: mulc(COL.render, 0.55), scar: mulc(COL.brick, 1.1), floor: mulc(COL.concD, 0.5), ground: mulc(COL.concD, 0.42), rubble: mixc(COL.brick, COL.dust, 0.55) }, parts: krollParts,
   }, PUB, { skin: krollSkin }));
   /** THE BRANDENBURG GATE, Pariser Platz to the east at rot 0. The five passages are open ground between walls (vehicles drive

@@ -391,7 +391,13 @@
     REACH: 40,           // u: the enemy who matters to a house (`SHUFFLE_R`)
     KNOWN_S: 25,         // s an enemy's last known place is worth turning to
     QUIET_S: 60,         // s with nobody known in reach: back to the window he was given
-    TRY: 10              // windows looked out of in one look
+    TRY: 10,             // windows looked out of in one look
+    // in the open
+    PATCH: 3.75,         // u, fifteen metres: his post is that much ground round the place he was given
+    SNAP: 2,             // cells looked over for cover in it
+    CALM_OPEN_S: 20,     // s without a shot at him before a man who has run thinks of going back
+    EYES_R: 75, EYES_S: 30,   // an enemy known this near, this lately, may see him on the way
+    DIG: 0.45            // under this much cover he digs
   }, EDGE = [[0, -1], [1, 0], [0, 1], [-1, 0]];
   /** The standing order of a squad the player put down with one (`D.closing`): Close Combat's Defend, Ambush or Hold fire,
    *  and where each man was told to stand. An order given in a battle ends for a man whose nerve breaks for a moment (round
@@ -400,11 +406,15 @@
   D.post = function (g, s) {
     var men = menOf(s), k = s._stance122, o = { k: k, t: g.time, tgt: null, men: men };
     men.forEach(function (u) { u._pOrd = o; u._pOrdOffT = 0; u._pSplit = false; });
-    // ONLY IN A HOUSE. In the open the same rule walked men out of the cover they had found under fire and back to the spot
-    // they were given: 78 of 105 lost against 43 (Arnhem Bridge, three seeds, 7 minutes). There it is an order like any
-    // given in a battle, and nothing of what follows touches it.
+    // IN A HOUSE a post is a window (below). IN THE OPEN it is a patch of ground (`inOpen`, behind `game.openPost122`): kept as a
+    // point it walked men out of the cover they had found under fire and back across the open: 78 of 105 lost against 43.
     var foot = men.filter(function (u) { return !u.def.vehicle && !u.def.towed; }), seated = foot.filter(function (u) { return u._strSpot != null && !u.garrison; });
-    if (!seated.length || seated.length * 2 < foot.length) return;
+    if (!seated.length || seated.length * 2 < foot.length) {
+      if (g.openPost122 !== true || !foot.length) return;
+      o.post122 = true; var Q = g.posts122 = g.posts122 || new Map();
+      foot.forEach(function (u) { if (!u.garrison) Q.set(u, { open: true, x: u.pos.x, z: u.pos.z, L: 0, key: null, k: k, t: g.time, next: 0, bad: 0, sited: !!u.dugin }); });
+      return;
+    }
     o.post122 = true;
     var P = g.posts122 = g.posts122 || new Map();
     foot.forEach(function (u, n) {
@@ -424,7 +434,7 @@
     seen.forEach(function (q, sq) {
       (sq.members || []).forEach(function (v) {
         if (P.has(v) || v._pOrd || !v.alive || v.downed || v.surrendered || v.embarkedIn || v.garrison || v.def.vehicle || v.def.towed || v._lastOrderT === -99) return;   // (-99: the player has handed him back to Auto)
-        v._pOrd = q[0]._pOrd; v._pOrd.men.push(v); v._pOrdOffT = 0; P.set(v, placeOf(g, v, v._strSpot != null ? v : q[0], q[1].k, 1));
+        v._pOrd = q[0]._pOrd; v._pOrd.men.push(v); v._pOrdOffT = 0; P.set(v, q[1].open ? { open: true, x: q[0].pos.x, z: q[0].pos.z, L: 0, key: null, k: q[1].k, t: g.time, next: 0, bad: 0, sited: false } : placeOf(g, v, v._strSpot != null ? v : q[0], q[1].k, 1));
       });
     });
   }
@@ -438,12 +448,29 @@
     }
     return false;
   };
-  /** Send him to a place of his post. `indoors`: only by a way that stays in the house — refused, he is as he was. */
-  function toPost(g, u, q, indoors) {
+  /** Can an enemy his side knows of see him on the way he has just been given? */
+  D.wayseen = function (g, u) {
+    var ix = g._knownIndex(u.team), E = [], i, n = 0, x = u.pos.x, z = u.pos.z, H = g.terrain;
+    for (i = 0; i < ix.n; i++) if (g.time - ix.t[i] < POST.EYES_S && hy(ix.x[i] - x, ix.z[i] - z) < POST.EYES_R) E.push([ix.x[i], ix.z[i], hy(ix.x[i] - x, ix.z[i] - z)]);
+    if (!E.length) return false;
+    E.sort(function (a, b) { return a[2] - b[2]; }); E.length = Math.min(E.length, 5);
+    for (i = 0; i < u.path.length && n < 14; i++) {
+      var w = u.path[i], m = Math.max(1, Math.ceil(hy(w.x - x, w.z - z) / 4));
+      for (var k = 1; k <= m && n < 14; k++, n++) {
+        var px = x + (w.x - x) * k / m, pz = z + (w.z - z) * k / m, py = H.heightAt(px, pz) + MARK_H;
+        for (var e = 0; e < E.length; e++) if (g.sightClear(E[e][0], H.heightAt(E[e][0], E[e][1]) + EYE_H, E[e][1], px, py, pz)) return true;
+      }
+      x = w.x; z = w.z;
+    }
+    return false;
+  };
+  /** Send him to a place of his post. `indoors`: only by a way that stays in the house; `hidden`: only by one no known enemy
+   *  sees. Refused, he is as he was. */
+  function toPost(g, u, q, indoors, hidden) {
     var was = g._aiOrders, k = { s: u._strSpot, d: u.dugin, p: u.posture, h: u.hold, a: u.ccAmbushR, l: u._anchorL, f: u.targetFace }, go = function () { u.orderMove(q.x, q.z, false, indoors ? 'fast' : 'normal', q.L); };
     g._aiOrders = true;
     try { if (u.squad && u.squad.internal) u.squad.internal(go); else go(); } finally { g._aiOrders = was; }
-    if (!u.path.length || (indoors && (u._pathPartial || D.leaves(g, u)))) {
+    if (!u.path.length || (indoors && (u._pathPartial || D.leaves(g, u))) || (hidden && (u._pathPartial || D.wayseen(g, u)))) {
       u.path = []; u.state = 'idle'; u.explicit = false; u._strSpot = k.s; u.dugin = k.d; u.posture = k.p; u.hold = k.h; u.ccAmbushR = k.a; u._anchorL = k.l; u.targetFace = k.f; u.anchor.copy(u.pos);
       return false;
     }
@@ -486,6 +513,55 @@
     p.look = now + POST.LOOK_S * 4;
     return false;
   }
+  /** The covered place of his patch nearest (x, z), if it is worth `gain` more than where he is; else null. */
+  function coverIn(g, u, p, x, z, gain) {
+    var d = hy(x - p.x, z - p.z), f = d > POST.PATCH * 0.7 ? POST.PATCH * 0.7 / d : 1, b = g._coverSnap118(u, p.x + (x - p.x) * f, p.z + (z - p.z) * f, POST.SNAP);
+    if (!b || hy(b.x - p.x, b.z - p.z) > POST.PATCH + 0.5) return null;
+    var full = false; g.posts122.forEach(function (q, v) { if (full || v === u || !v.alive || v.downed) return; var w = v.path.length ? v.path[v.path.length - 1] : v.pos; full = hy(w.x - b.x, w.z - b.z) < 1; });
+    if (full) return null;                                                     // somebody is behind that wall already, or on his way: one shell must not have them both
+    return b.cover > g._cellCover118(worldToCell(u.pos.x), worldToCell(u.pos.z)) + gain ? b : null;
+  }
+  /** `Unit.orderTakeCover` for a man posted in the open: cover IN HIS PATCH, and the ground itself where there is none. The
+   *  game's own rule walks him to the nearest wall or tree within 252 m, which is off his post. True: it is dealt with. */
+  D.takeCover = function (g, u) {
+    var p = g.posts122 && g.posts122.get(u); if (!p) return false;
+    if (!p.open) return g.openPost122 === true && p.home === true;   // in his house, knocked off his window a moment ago: he does not run out of it for a wall in the street
+    if (hy(u.pos.x - p.x, u.pos.z - p.z) > POST.PATCH + 1) return false;
+    if (u.dugin || u.digT > 0) return true;                                    // his hole is his cover
+    var b = u.suppression < 0.6 ? coverIn(g, u, p, u.pos.x, u.pos.z, 0.15) : null;
+    if (b && hy(b.x - u.pos.x, b.z - u.pos.z) < 3.5) { u.orderMove(b.x, b.z, false, 'fast'); if (u.path.length) { u._pendingCover = true; u.explicit = false; return true; } }
+    if (u.posture !== 'prone' && u.posture !== 'ambush' && u.posture !== 'hide') u._setPosture('prone');
+    return true;
+  };
+  /** DEFEND HERE IS A PATCH OF GROUND, NOT A POINT. Anywhere in it he is at his post, in the best cover it has, dug in where it
+   *  has none. Driven off it he comes back when nobody has shot at him for a while, to a covered place on ITS NEAR SIDE, and
+   *  only by a way no known enemy sees: a man walked back to the exact spot across the open is a man lost. */
+  function inOpen(g, P, u, p, rank, st, down) {
+    var now = g.time, calm = now - (u._attackedT || -99), here = hy(u.pos.x - p.x, u.pos.z - p.z) <= POST.PATCH + 0.75, supp = u.suppression || 0;
+    p.home = here;
+    if (p.k === 'ambush' && u.posture === 'defend' && !p.moved) p.sprung = true;
+    var want = p.k === 'ambush' && (p.sprung || (u._attackedT || -99) > p.t) ? 'defend' : p.k;
+    if (!here) {
+      // drawn in by his section (`_keepPlayerSections`: a man alone goes to his nearest mate): his patch goes with him
+      var by = null; if (!down && rank <= 1) P.forEach(function (q, v) { if (!by && v !== u && q.open && q.home && v.squad === u.squad && v.alive && !v.downed && hy(v.pos.x - u.pos.x, v.pos.z - u.pos.z) < POST.PATCH) by = v; });
+      if (by) { p.x = u.pos.x; p.z = u.pos.z; p.home = true; p.bad = 0; return; }
+      if (down || st === 'shaken' || rank > 1 || supp > 0.25 || calm < POST.CALM_OPEN_S || now < p.next) return;
+      p.next = now + POST.AGAIN_S;
+      var d = hy(u.pos.x - p.x, u.pos.z - p.z) || 1, ex = p.x + (u.pos.x - p.x) / d * POST.PATCH * 0.7, ez = p.z + (u.pos.z - p.z) / d * POST.PATCH * 0.7, b = coverIn(g, u, p, u.pos.x, u.pos.z, -9), q = b || { x: ex, z: ez };
+      if (!g._knownFoeAt(u.team, p.x, p.z, POST.FOE_R, 30) && toPost(g, u, { x: q.x, z: q.z, L: 0, key: null }, false, true)) { p.moved = true; p.sited = !!b; p.bad = 0; return; }
+      p.bad += POST.AGAIN_S; if (p.bad >= POST.LOST_S * 1.5) lostPost(g, P, u, p);
+      return;
+    }
+    p.bad = 0;
+    if (down || rank > 1 || u._proneReflex) return;                            // he is on the ground, and there he stays
+    if (!p.sited && calm > 6 && supp < 0.2 && !u.dugin && !(u.digT > 0)) {     // once: the best cover of the patch
+      p.sited = true; var c = coverIn(g, u, p, u.pos.x, u.pos.z, 0.12);
+      if (c && toPost(g, u, { x: c.x, z: c.z, L: 0, key: null }, false, true)) { p.moved = true; return; }
+    }
+    if (p.moved) { p.moved = false; stanceMan(u, want); }
+    if (!u.dugin && !(u.digT > 0) && supp < 0.5 && want === 'defend' && g._cellCover118(worldToCell(u.pos.x), worldToCell(u.pos.z)) < POST.DIG) { u.orderDigIn(); return; }
+    if (!(u.digT > 0) && !u.target && supp < 0.3 && calm > 4 && (u.posture === 'normal' || u.posture === 'prone')) stanceMan(u, want);
+  }
   /** …and he KEEPS it (`Game._updateRoutes`, twice a second). Knocked off his window by the section's "pinned" he has it
    *  again; run off, he goes back when he and his section are steady and nobody shoots at him, unless the enemy is in it,
    *  it burns or it has come down: after LOST_S of that the post is lost and he is his commander's. */
@@ -496,6 +572,7 @@
       if (!u._pOrd || !u._pOrd.post122 || !u.alive || u.downed || u.surrendered || u.embarkedIn || u.garrison) { P.delete(u); return; }
       if (u._cel122 || u.path.length || u._assault || u._vaultTo || u._enterTarget) return;   // busy: in the cellar, or on his way
       var st = u.squad ? u.squad.state : 'steady', down = st === 'pinned' || st === 'broken', rank = (CCSTATE[u.ccState] || CCSTATE.steady).rank;
+      if (p.open) { inOpen(g, P, u, p, rank, st, down); return; }
       var home = p.home = hy(u.pos.x - p.x, u.pos.z - p.z) < 1.1 && (u.lvl | 0) === p.L;
       if (home && p.k === 'ambush' && u.posture === 'defend' && !p.moved) p.sprung = true;    // a sprung ambush is a Defend (`_holdsFire`), and so is one that was shot at
       var want = p.k === 'ambush' && (p.sprung || (u._attackedT || -99) > p.t) ? 'defend' : p.k;
@@ -524,6 +601,7 @@
     P.forEach(function (q, v) { if (v !== u && v.squad && v.squad === u.squad && v.alive && !v.downed && !v.surrendered) { mates.push(v); if (q.home) home.push(v); } });
     if (home.length) {
       home.forEach(function (v) { var d = hy(v.pos.x - u.pos.x, v.pos.z - u.pos.z); if (d < bd) { bd = d; best = v; } });
+      if (p.open) { p.x = best.pos.x; p.z = best.pos.z; p.bad = 0; p.next = g.time; return; }
       p.first = { x: best.pos.x, z: best.pos.z, L: best.lvl | 0, key: null }; p.x = p.first.x; p.z = p.first.z; p.L = p.first.L; p.key = null; p.bad = 0; p.next = g.time;
       return;
     }
@@ -701,6 +779,10 @@
     WATCH_S: 12,         // s a reconnaissance watches at each corner of its route
     BREAK: 26,           // u it goes back when it is fired on
     SBF_R: 150,          // u: how far a support group's target may lie
+    SHELTER_R: 22,       // u looked over for a house or a hidden place by a group that waits or has broken off
+    VIEW_R: 16,          // u round a firing position in which a house with the view is taken instead
+    WINDOW_S: 8,         // s before a man who could not get to a window is sent again
+    HOUSE_R: 7,          // u: a house this near a section's place is what it holds
     GAP: 26,             // u a following group keeps behind the one ahead
   };
   function commander(g, T) {
@@ -761,8 +843,8 @@
     }
     commander(g, T);
     if (run.state === 'wait') {
-      if (!started(g, P, a)) { for (i = 0; i < recs.length; i++) stay(g, recs[i], a.kind === 'reserve' ? 'in reserve' : 'for the start'); return; }
-      run.state = 'go'; run.t0 = P.t; run.str0 = strength(recs);
+      if (!started(g, P, a)) { for (i = 0; i < recs.length; i++) { var wt = a.kind === 'reserve' ? 'in reserve' : 'for the start'; if (!shelter(g, a, run, recs[i], wt)) stay(g, recs[i], wt); } return; }
+      run.state = 'go'; run.sh = run.hs = null; run.t0 = P.t; run.str0 = strength(recs);
       sync(g, P);
     }
     // ---- the picture: who is in a fight, what is known ahead, what is left -------------
@@ -772,7 +854,7 @@
     run.inC = P.t - run.conT < X.CONTACT_S;
     // ---- mauled: it breaks off, one corner back, and digs in there --------------------
     if (run.str0 > 0 && a.kind !== 'hold' && a.kind !== 'withdraw' && run.state !== 'back' && run.state !== 'done' && strength(recs) < run.str0 * X.MAULED) {
-      run.state = 'back'; var L = cornerBefore(a.pts, run.s); run.back = pathAt(a.pts, L); event(g, a, run, 'mauled');
+      run.state = 'back'; run.sh = run.hs = null; var L = cornerBefore(a.pts, run.s); run.back = pathAt(a.pts, L); event(g, a, run, 'mauled');
     }
     for (i = 0; i < recs.length; i++) recs[i].sq._say122 = null;
     if (run.state === 'back') { fallBack(g, a, run, recs); return; }
@@ -792,6 +874,7 @@
     var q = run.back, f = foeNear(g, a, q.x, q.z, 160, 60), n = recs.length;
     for (var i = 0; i < n; i++) {
       var r = recs[i], L = run.lane[r.sq.uid] || { off: (i - (n - 1) / 2) * 10 }, x = q.x - q.dz * L.off, z = q.z + q.dx * L.off;
+      if (shelter(g, a, run, r, 'after a mauling', true)) continue;             // into a house or out of his sight, near where it was hit, before the long way back to the corner
       if (hy(r.cx - x, r.cz - z) < X.ARRIVE) L.home = true;
       if (L.home) stay(g, r, 'after a mauling'); else g._squadTask(r, 'withdraw', x, z, f ? { from: { x: f.x, z: f.z } } : {});
     }
@@ -959,12 +1042,133 @@
   }
   function friendsNear(g, T, x, z, r) { for (var i = 0; i < g.units.length; i++) { var u = g.units[i]; if (u.alive && !u.downed && u.team === T && hy(u.pos.x - x, u.pos.z - z) < r) return true; } return false; }
 
-  /** On the ground it was sent to: each section its share of the line across the arrow's head, dug in as it can be. */
-  function settle(g, a, run, recs, label) {
+  /** A HOUSE IS HELD FROM ITS WINDOWS (`game.occupy122`). A place taken by arrow was held from the street: Pavlov's House fell
+   *  at 328 s and thirteen men died "Holding the objective" outside its walls. The town defence sends men to windows for the
+   *  computer's sections only (`_udGarrison119` returns at once for the player's); here it is done for whoever is on the arrow:
+   *  two men of a section a look, each to the window that defence would give him, by the door and the stairs. */
+  function garrison(g, run, r, h, dx, dz) {
+    var M = run.men || (run.men = new Map()), n = 0, B = window.Buildings122; unclaim(g, r);
+    for (var i = 0; i < r.live.length; i++) {
+      var u = r.live[i]; if (u._strSpot != null && seated(g, M, u) || n >= 2 || u.garrison || u.path.length && !u._assault || !B.canSeat(u) || u.ccState === 'routed' || u.ccState === 'broken' || (u.suppression || 0) > 0.6 || g.time < (M.get(u) || 0)) continue;
+      M.set(u, g.time + X.WINDOW_S); if (g._udOccupy119(u, h.x, h.z, X.HOUSE_R, { ax: dx, az: dz })) n++;
+    }
+    return n;
+  }
+  /** AT HIS WINDOW HE STAYS; ON HIS WAY HE IS LEFT ALONE. False: his walk was cut (a fight, a dash for cover) and he stands about
+   *  with a claim, so he gives it up and is asked again. Nobody else does that once he is in a room (`_entryTick119` lets
+   *  go of him there), and of 21 men in a house they had taken none stood at a window eight minutes later. */
+  function seated(g, M, u) {
+    if (g._atStrSpot(u)) { if (!u.hold) { u.hold = true; if (u.posture !== 'ambush' && u.posture !== 'hide') u.posture = 'defend'; u.anchor.copy(u.pos); u.path = []; } return true; }
+    if (u.path.length || u._stack || u._entryPend119 || g.time < (M.get(u) || 0)) return true;
+    u._strSpot = null; u.hold = false; return false;
+  }
+  /** A window that has come down with its house, or burns, is nobody's: his claim on it kept a section "indoors" in the street. */
+  function unclaim(g, r) { for (var i = 0; i < r.live.length; i++) { var u = r.live[i]; if (u._strSpot != null && !g._strSpotSound(u._strSpot)) { u._strSpot = null; u.hold = false; } } }
+  /** The house a section holds: the nearest to (x, z) within `R` with windows for it that no other section has been given and
+   *  no enemy is known to be in; null = there is none, looked for again every so often. */
+  function houseFor(g, a, run, r, x, z, R, ok) {
+    var B = window.Buildings122, S = g.structures, H = run.hs || (run.hs = {}), id = r.sq.uid, q = H[id];
+    if ((ok ? g.shelter122 : g.occupy122) !== true || !B || !S || !S.any || planted(r)) return null;
+    if (q && q.id && (g.time < q.t || B.buildingAt(q.x, q.z, 0))) { if (g.time >= q.t) q.t = g.time + 10; return q; }      // his while it stands
+    if (q && !q.id && g.time < q.t) return null;
+    var men = r.live.filter(function (u) { return B.canSeat(u); }).length, best = null, L = [];
+    if (men) B.inRect({ x0: x - R, x1: x + R, z0: z - R, z1: z + R }).forEach(function (h) {
+      var d = hy(h.cx - x, h.cz - z), room = h.spots; if (h.prop || d > R || room < 2) return;
+      g.plan122.arrows.forEach(function (o) { var t = o._run && o._run.hs; if (o.team === a.team && t) for (var k in t) if (k !== id && t[k].id === h.id) room -= t[k].n; });
+      if (room >= Math.min(4, men) && !g._knownFoeAt(a.team, h.cx, h.cz, 5, 15)) L.push([d, h]);
+    });
+    L.sort(function (p, q2) { return p[0] - q2[0] || p[1].id - q2[1].id; });
+    for (var i = 0; i < L.length && i < 5 && !best; i++) if (!ok || ok(L[i][1])) best = L[i][1];
+    if (!best) { H[id] = { id: 0, t: g.time + (ok ? 30 : 6) }; return null; }
+    var c = inHouse(best); return (H[id] = { id: best.id, x: c.x, z: c.z, n: men, t: g.time + 10 });
+  }
+  function holdHouse(g, run, r, h, dx, dz, label, quietly) { g._squadTask(r, 'hold', h.x, h.z, { r: 9, label: label, inPlace: true, stay122: false }); if (!quietly) r.sq._say122 = 'Holding the house'; garrison(g, run, r, h, dx, dz); }
+
+  // ---- out of his sight, and under cover (`game.shelter122`) --------------------------------
+  // From one battle in Stalingrad: of thirty men one mortar killed, eleven lay in the open "Holding after a mauling", thirteen
+  // as "Base of fire", five "Holding for the start".
+  /** Who may be looking: the enemies known within the minute, and the place the arrow is aimed at, for he is there until
+   *  somebody has been to see; an arrow that is aimed at nothing of his, the side he is on. */
+  function eyesOn(g, a, x, z) {
+    var ix = g._knownIndex(a.team), E = [], H = g.terrain, i, t = aimOf(g, a), f;
+    for (i = 0; i < ix.n; i++) if (g.time - ix.t[i] < 60 && hy(ix.x[i] - x, ix.z[i] - z) < 110) E.push([ix.x[i], ix.z[i]]);
+    E.sort(function (p, q) { return hy(p[0] - x, p[1] - z) - hy(q[0] - x, q[1] - z); }); E.length = Math.min(E.length, 4);
+    if (a.kind === 'hold' || a.kind === 'withdraw' || a.kind === 'reserve') { f = D.faceFoe(g, a.team, x, z); t = { x: x + Math.sin(f) * 70, z: z + Math.cos(f) * 70 }; }
+    if (!a._run || a._run.ev.taken == null) E.push([cl(t.x, 2 - HALF, HALF - 2), cl(t.z, 2 - HALF, HALF - 2)]);
+    return E.map(function (p) { return [p[0], H.heightAt(p[0], p[1]) + EYE_H, p[1]]; });
+  }
+  function seenAt(g, E, x, z) { var y = g.terrain.heightAt(x, z) + MARK_H; for (var i = 0; i < E.length; i++) if (g.sightClear(E[i][0], E[i][1], E[i][2], x, y, z)) return true; return false; }
+  /** Is this place no nearer to him than the section stands? (`slack` u of grace) */
+  function behind(r, E, x, z, slack) { var e = E[0]; return !e || hy(x - e[0], z - e[2]) > hy(r.cx - e[0], r.cz - e[2]) - slack; }
+  /** The nearest place none of them sees, and of those as near the one with the most cover; null = there is none in reach. */
+  function hidden(g, r, E, R) {
+    var S = g.structures, O = D.openGround(g);
+    for (var d = 0; d <= R; d += 4) {
+      var best = null, bs = -1;
+      for (var k = 0, n = d ? 12 : 1; k < n; k++) {
+        var x = r.cx + Math.cos(k * Math.PI / 6) * d, z = r.cz + Math.sin(k * Math.PI / 6) * d, cx = worldToCell(x), cz = worldToCell(z);
+        if (!inGrid(cx, cz) || O.id[cz * GRID + cx] !== O.main || (S && S.any && S.has(cx, cz) && S.insideAt(cx, cz, 0) >= 0.35) || !behind(r, E, x, z, 3) || seenAt(g, E, x, z)) continue;
+        var c = g._cellCover118(cx, cz); if (c > bs) { bs = c; best = { x: x, z: z }; }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+  /** Stopped in the open, each man without cover digs; none while he shoots or is held flat. */
+  function scrape(g, r) {
+    var S = g.structures;
+    r.live.forEach(function (u) {
+      if (u.def.vehicle || u.def.towed || u.dugin || u.digT > 0 || u.path.length || u._strSpot != null || u.garrison || u.target || (u.suppression || 0) > 0.5 || u.posture === 'ambush' || (CCSTATE[u.ccState] || CCSTATE.steady).rank > 1) return;
+      var x = worldToCell(u.pos.x), z = worldToCell(u.pos.z); if (g._cellCover118(x, z) < POST.DIG && !(S && S.any && S.has(x, z) && S.insideAt(x, z, u.lvl | 0) >= 0.35)) u.orderDigIn();
+    });
+  }
+  function indoors(g, r) { var S = g.structures, n = 0; if (!S || !S.any) return false; r.live.forEach(function (u) { if (u._strSpot != null || u.garrison || (S.has(worldToCell(u.pos.x), worldToCell(u.pos.z)) && S.insideAt(worldToCell(u.pos.x), worldToCell(u.pos.z), u.lvl | 0) >= 0.35)) n++; }); return n * 2 >= r.live.length; }
+  /** WAITING, OR BROKEN OFF: into the nearest house that is not towards him, or to the nearest place he does not see, and
+   *  there it digs. Looked for once, and again when it is found out. False: there is nowhere better; it stays. */
+  function shelter(g, a, run, r, what, always) {
+    if (g.shelter122 !== true || planted(r)) return false;
+    var Q = run.sh || (run.sh = {}), id = r.sq.uid, q = Q[id], E = null;
+    if (q && q.h && !window.Buildings122.buildingAt(q.h.x, q.h.z, 0)) { q = null; if (run.hs) run.hs[id] = null; unclaim(g, r); }      // it has come down
+    if (!q || (g.time > q.t && r.supp > 0.2 && !q.h)) {
+      E = eyesOn(g, a, r.cx, r.cz); q = Q[id] = { t: g.time + 20, here: true };
+      if (!indoors(g, r) && (always || r.supp > 0.2 || seenAt(g, E, r.cx, r.cz))) {
+        q.h = houseFor(g, a, run, r, r.cx, r.cz, X.SHELTER_R, function (h) { return behind(r, E, h.cx, h.cz, 3); });
+        if (!q.h) { q.p = hidden(g, r, E, X.SHELTER_R); if (q.p && hy(q.p.x - r.cx, q.p.z - r.cz) < 3) q.p = null; }
+        q.here = !q.h && !q.p; if (E[0]) q.d = [E[0][0] - r.cx, E[0][2] - r.cz];
+      }
+    }
+    if (q.h) { var L = q.d ? hy(q.d[0], q.d[1]) || 1 : 1; holdHouse(g, run, r, q.h, q.d ? q.d[0] / L : 0, q.d ? q.d[1] / L : 0, what, true); return true; }
+    if (q.p && hy(r.cx - q.p.x, r.cz - q.p.z) > 4 && g.time < q.t + 40) { g._squadTask(r, 'withdraw', q.p.x, q.p.z, E && E[0] ? { from: { x: E[0][0], z: E[0][2] } } : {}); r.sq._say122 = 'Getting under cover'; return true; }
+    stay(g, r, what); scrape(g, r); return true;
+  }
+  /** A base of fire at windows: the house near its position with the most openings that really see the target (two at least). */
+  function viewHouse(g, a, run, r, t) {
+    var B = window.Buildings122, y = g.terrain.heightAt(t.x, t.z) + MARK_H;
+    return houseFor(g, a, run, r, r.cx, r.cz, X.VIEW_R, function (h) { return B._spots(g, h).filter(function (s) { return outOf(g, s, t.x, y, t.z); }).length >= 2; });
+  }
+  /** Its men to the openings that see the target, two a look; a man who stands at one has it, whatever his last order dropped. */
+  function atOpenings(g, run, r, h, t) {
+    var B = window.Buildings122, V = run.view || (run.view = {}), v = V[h.id], M = run.men || (run.men = new Map()), n = 0, used = new Set(), y = g.terrain.heightAt(t.x, t.z) + MARK_H;
+    if (!v || g.time - v.t > 8) { var b = B.buildingAt(h.x, h.z, 0); v = V[h.id] = { t: g.time, P: b ? B._spots(g, b).filter(function (s) { return outOf(g, s, t.x, y, t.z); }) : [] }; }
+    g.units.forEach(function (u) { if (u.alive && u._strSpot != null) used.add(u._strSpot); });
+    r.live.forEach(function (u) {
+      if (!B.canSeat(u) || u.garrison) return;
+      var key = ((u.lvl | 0) * GRID + worldToCell(u.pos.z)) * GRID + worldToCell(u.pos.x), at = v.P.some(function (s) { return s.key === key; });
+      if (at) { if (u._strSpot == null) { u._strSpot = key; u.hold = true; } return; }
+      if (u._strSpot != null && seated(g, M, u) || u.path.length || n >= 2 || (u.suppression || 0) > 0.6 || u.ccState === 'routed' || u.ccState === 'broken' || g.time < (M.get(u) || 0)) return;
+      var best = null, bd = Infinity; v.P.forEach(function (s) { if (used.has(s.key)) return; var d = hy(s.px - u.pos.x, s.pz - u.pos.z) + 5 * Math.abs(s.L - (u.lvl | 0)); if (d < bd) { bd = d; best = s; } });
+      M.set(u, g.time + X.WINDOW_S); if (best && toPost(g, u, { x: cellCenter(best.x), z: cellCenter(best.z), L: best.L, key: best.key }, false)) { used.add(best.key); n++; }
+    });
+  }
+
+  /** On the ground it was sent to: each section its share of the line across the arrow's head, dug in as it can be, or at the
+   *  windows of the house that stands there. `at`: the place that was taken; its own houses come before the line. */
+  function settle(g, a, run, recs, label, at) {
     lanes(a, run, recs);
     var e = endOf(a), p = pathAt(a.pts, pathLen(a.pts)), dx = p.dx, dz = p.dz;
     for (var i = 0; i < recs.length; i++) {
-      var r = recs[i], L = run.lane[r.sq.uid], x = e.x - dz * L.off - dx * L.lag * 0.6, z = e.z + dx * L.off - dz * L.lag * 0.6;
+      var r = recs[i], L = run.lane[r.sq.uid], x = e.x - dz * L.off - dx * L.lag * 0.6, z = e.z + dx * L.off - dz * L.lag * 0.6, h = (at && houseFor(g, a, run, r, at.x, at.z, at.r + 4)) || (!at && houseFor(g, a, run, r, x, z, X.HOUSE_R + 2)) || null;
+      if (h) { L.set = true; holdHouse(g, run, r, h, dx, dz, label); continue; }
       if (hy(r.cx - x, r.cz - z) < X.ARRIVE + 3 || L.stay) L.set = true;
       if (L.set) stay(g, r, label); else g._squadTask(r, 'hold', x, z, { r: 9, label: label, inPlace: false, stay122: false });
     }
@@ -1013,7 +1217,7 @@
      *  until its men are down or SOFT_S has gone; the others cross. As they close, the fire lifts beyond them. */
     assault: function (g, a, run, recs) {
       var e = aimOf(g, a), i, r, tot = pathLen(a.pts);
-      if (run.state === 'done') { settle(g, a, run, recs, 'the objective'); return; }
+      if (run.state === 'done') { settle(g, a, run, recs, 'the objective', e); return; }
       if (run.state === 'go') {
         if (!march(g, a, run, recs, { end: Math.max(0, tot - X.ASSAULT_R * 0.75) })) return;
         run.state = 'fire'; run.fireT = run.t; event(g, a, run, 'arrived');
@@ -1066,8 +1270,10 @@
       var in1 = goingIn(g, a, t), friends = friendsNear(g, a.team, t.x, t.z, X.LIFT);
       recs.forEach(function (r) {
         if (planted(r)) { stay(g, r, 'to support them'); return; }
+        var vh = g.shelter122 === true ? viewHouse(g, a, run, r, t) : null; if (!vh && g.shelter122 === true) scrape(g, r);
         var dx = t.x - r.cx, dz = t.z - r.cz, L = hy(dx, dz) || 1, x = t.x + (friends ? dx / L * (X.LIFT + 8) : 0), z = t.z + (friends ? dz / L * (X.LIFT + 8) : 0), f = foeNear(g, a, x, z, friends ? 16 : 26, 20);
         if (f) shoot(g, a, r, f); else if (in1 && !friends && run.t - (run.beatT || (run.beatT = run.t)) < 240) beat(g, a, r, x, z); else stay(g, r, friends ? 'fire lifted' : 'to support them');
+        if (vh) atOpenings(g, run, r, vh, t);                                  // after the order: a change of task drops their windows
       });
     },
     /** SNEAK, WATCH, REPORT, GET AWAY. It halts at each corner to look; an enemy seen ahead stops it where it can watch
@@ -1119,7 +1325,8 @@
         if (!q.at && d < X.ARRIVE) q.at = run.t;
         var idle = r.live.every(function (u) { return !u.path.length; });
         if (q.at && (idle && run.t - q.at > (q.house ? 20 : 4) || run.t - q.at > 60)) q.set = true;
-        if (q.set) { stay(g, r, 'the line'); all++; } else g._squadTask(r, d > 30 ? 'move' : 'hold', q.x, q.z, { r: 7, label: q.house ? 'the house' : 'the line', inPlace: false, stay122: false });
+        if (q.set && q.house && g.occupy122 === true) { all++; if (run.face == null) run.face = a.face != null ? a.face : D.faceFoe(g, a.team, q.x, q.z); holdHouse(g, run, r, q, Math.sin(run.face), Math.cos(run.face), 'the house'); }   // out toward the enemy, on whichever side of the line he is
+        else if (q.set) { stay(g, r, 'the line'); all++; } else g._squadTask(r, d > 30 ? 'move' : 'hold', q.x, q.z, { r: 7, label: q.house ? 'the house' : 'the line', inPlace: false, stay122: false });
       }
       if (all === n) { event(g, a, run, 'arrived'); run.state = 'done'; }
     },
@@ -1129,7 +1336,7 @@
         var tail = Infinity; o.group.squads.forEach(function (id) { var s = D.squadOf(g, id), c = s && D.centre([s]); if (c) tail = Math.min(tail, pathProj(a.pts, c.x, c.z).s); });
         lim = tail === Infinity ? null : Math.max(0, tail - X.GAP);
       } else if (o && !o._run) lim = 0;
-      if (run.state === 'done') { settle(g, a, run, recs, 'behind them'); return; }
+      if (run.state === 'done') { settle(g, a, run, recs, 'behind them', o && o._run && o._run.ev.taken != null ? aimOf(g, o) : null); return; }   // the place the others took: they come in too
       if (lim != null && lim < run.s + 3 && !run.inC) { recs.forEach(function (r) { stay(g, r, 'behind them'); }); return; }
       if (march(g, a, run, recs, { end: lim == null ? undefined : lim }) && lim == null) { event(g, a, run, 'arrived'); run.state = 'done'; }
     },
@@ -1168,7 +1375,7 @@
   };
   /** The next line to fall back to: a corner of the arrow, or 30 u on where the corners are further apart. */
   function nextLine(p, s) { var at = 0, tot = pathLen(p); for (var i = 1; i < p.length; i++) { at += hy(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z); if (at > s + 10) return Math.min(at, s + 34 < at - 8 ? s + 30 : at); } return tot; }
-  D._x = { started: started, lanes: lanes, march: march, KIND: KIND, nextLine: nextLine, cornerBefore: cornerBefore, legKind: legKind };
+  D._x = { started: started, lanes: lanes, march: march, KIND: KIND, nextLine: nextLine, cornerBefore: cornerBefore, legKind: legKind, shelter: shelter, fallBack: fallBack };
 
   // what the player is told, once each: his own arrows only
   D.onEvent = function (g, a, name) {

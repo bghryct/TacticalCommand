@@ -103,6 +103,7 @@
     CM.line = function () { return 0; };                                           // every house is the survey's: no other fronts along the streets
     CM._roof = function (S, cells, on, f, style, gone, r) { return style === 'flat' ? was._roof(S, cells, on, f, style, gone, r) : roof(S, cells, on, f, gone); };
     try { CM.lay(c, 'berlin', { bombs: 60, dress: dress, trams: [[-640, 437, -13], [-420, 288, -44], [238, 330, 92], [120, 424, 15], [170, -72, 9]].map(function (t) { return [(t[0] - X0) / 6, (Y1 - t[1]) / 6, t[2]]; }) }); } finally { for (var k in was) CM[k] = was[k]; }
+    c.T._dryEdge122 = window.game && window.game.mapDef;                              // nobody walks off the edge of the two diagonal decks (`Unit._dryStep122`)
     if (window.document) { C.main = straight(C); var mk = function () { quays(c.STR, C, CM.live.off); }; if (window.cosmeticScope) window.cosmeticScope(mk); else mk(); }
   }
 
@@ -123,13 +124,15 @@
       history: 'The Ministry fell at four in the morning on 30 April after a day and a night, room by room. Two rushes over the square that morning failed in the fire from the Opera; the third was stopped at the flooded cutting by the flak tower. At six in the evening, with ninety guns firing on the building, three regiments got up the steps. The fight on the stairs and in the cellars went on for two more days. (Every building stands here as the city’s survey of 1945 records it.)',
     },
     hist122: {
-      type: 'urban', attacker: 1, clockMin: 90, date: '29 April 1945',
+      type: 'urban', attacker: 1, clockMin: 90, date: '29 April 1945', key: 'Reichstag',
       zones: {
-        // the bridgehead's corner houses and everything north of the river, to the Lehrter station and the customs yard. Between the
-        // bridgehead and the two nearest German zones stand houses, a street apart: MISSIONS leaves such ground as it is given
-        1: [r(-850, 440, -345, 850), r(-850, 170, -590, 440), r(-462, 352, -380, 440)],
+        // two battalions are over by the 29th: the embankment beyond the bridge as far as the Alsenstrasse, behind the corner houses,
+        // and at the north end what is still to cross, the guns and tanks with it. (MISSIONS shares a side out by the size of its
+        // rectangles: the first list, the whole north bank and one corner, started nine men in ten on the far side of the only bridge.)
+        // The corner houses, sixty metres of them, stand between the start line and the Ministry's windows
+        1: [r(-444, 366, -375, 446), r(-375, 366, -306, 452), r(-690, 432, -574, 530)],
         // the Ministry, the legations, the Opera and the Zelten, the square and the Reichstag, the government quarter, the Gate
-        2: [r(-482, 142, -380, 296, true), r(-344, 246, -60, 300, true), r(-600, -90, -484, 140, true), r(-480, -90, 62, 140, true), r(62, -400, 330, 60, true), r(-480, -330, 90, -90)],
+        2: [r(-482, 142, -380, 312, true), r(-344, 246, -60, 300, true), r(-600, -90, -484, 140, true), r(-480, -90, 62, 140, true), r(62, -400, 330, 60, true), r(-480, -330, 90, -90)],
       },
       forces: {
         1: { id: 'sov_storm_45', name: '150th and 171st Rifle Divisions, 79th Rifle Corps', att: { sov_isus: 1, sov_heavy: 1, sov_t34s: 1, sov_sus: 1, sov_zis: 2, sov_smgs: 1, sov_82: 1, sov_snip: 1 } },
@@ -146,23 +149,23 @@
       lose: 'The square is still theirs. Everything that has tried to cross it is lying in it, and at first light the flak tower will begin again.' },
     deploy: function (o) {
       var deploy = o.deploy, gx = o.gx, d = function (x, y, t, l) { deploy(gx(F((x - X0) / 6)), gx(F((Y1 - y) / 6)), t, l); };
-      // the 171st in the corner houses of the bridgehead, the 150th coming over behind it, the guns and the armour in Alt-Moabit
-      d(-432, 374, 1, ['sovofficer', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovdp28', 'sovsapper', 'sovsapper', 'sovsanin']);
+      // the 171st and the first of the 150th on the embankment behind the corner houses, the rest and the guns and armour before the bridge
+      d(-425, 384, 1, ['sovofficer', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovdp28', 'sovsapper', 'sovsapper', 'sovsanin']);
       d(-404, 398, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim', 'sovsniper']);
-      d(-394, 422, 1, ['sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsapper', 'sovsapper']);
-      d(-420, 362, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovdp28']);
-      d(-560, 452, 1, ['sovofficer', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovdp28', 'sovsapper', 'sovsapper', 'sovsanin']);
-      d(-520, 500, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']);
-      d(-600, 470, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']);
-      d(-446, 384, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']); d(-400, 370, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsniper']);
-      d(-470, 516, 1, ['zis3', 'zis3', 'sovmortar', 'sovmortar', 'sovmortar', 'sovsapper']);
-      d(-590, 432, 1, ['isu152', 'isu152', 't3485']); d(-680, 442, 1, ['is2', 't3485', 't3485']); d(-760, 458, 1, ['su76', 'su76']);
+      d(-392, 420, 1, ['sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsapper', 'sovsapper']);
+      d(-408, 380, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovdp28']);
+      d(-352, 420, 1, ['sovofficer', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovdp28', 'sovsapper', 'sovsapper', 'sovsanin']);
+      d(-328, 428, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']);
+      d(-580, 478, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']);
+      d(-372, 428, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']); d(-384, 396, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsniper']);
+      d(-624, 496, 1, ['zis3', 'zis3', 'sovmortar', 'sovmortar', 'sovsapper']);
+      d(-584, 442, 1, ['isu152', 'isu152', 't3485']); d(-606, 466, 1, ['is2', 't3485', 't3485']); d(-590, 510, 1, ['su76', 'su76']);
       // Himmler's House; the legations; the Opera; the square; the Reichstag; the Gate and the Tiergarten
-      d(-430, 190, 2, ['gerofficer', 'gersani', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(-430, 262, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'panzerfaust']);
+      d(-430, 190, 2, ['gerofficer', 'gersani', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(-464, 268, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'panzerfaust']);
       d(-330, 274, 2, ['germp40', 'gervolks', 'gervolks', 'mg42']);
       d(-540, 6, 2, ['germp40', 'gerss', 'gerss', 'mg42', 'mg42', 'schreck']); d(-410, 40, 2, ['flak38', 'gervolks']);
       d(-8, 0, 2, ['gerofficer', 'gersani', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42', 'mg42', 'panzerfaust', 'gersniper']); d(-142, 40, 2, ['flak88', 'gervolks']); d(-140, -36, 2, ['pak75', 'gervolks']);
-      d(64, 10, 2, ['stug']); d(80, -190, 2, ['germp40', 'gerss', 'gerss', 'mg42']); d(-120, -276, 2, ['germortar', 'germortar', 'gervolks']);
+      d(64, 10, 2, ['stug']); d(80, -190, 2, ['germp40', 'gerss', 'gerss', 'mg42']); d(-120, -276, 2, ['germortar', 'gervolks']);
     },
   });
 })();

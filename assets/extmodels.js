@@ -1248,5 +1248,26 @@
     return g;
   };
 
+  // ---- (round 122, `game.texWarm122`) THE PICTURES OF WHAT STANDS ON THE FIELD, SENT UP BEFORE THE EYE ASKS ------------------
+  // three.js sends a texture to the GPU in the frame that first draws it. A tank carries three of 2048 x 2048 (16 MB each before their
+  // mipmaps), so the first look at a troop of them was one long frame: 104 MB and 137 ms in a flight over Cologne, on a loaded
+  // machine. Every vehicle and gun ON THE FIELD (never the roster) has its pictures sent up from the moment its model has arrived, one
+  // picture every fourth frame: under the loading screen, the setup and the deployment phase, long before most of them are seen.
+  // Drawing only: no die is rolled, nothing the simulation reads is touched.
+  var MAPS_OF = ['map', 'normalMap', 'specularMap', 'aoMap', 'bumpMap', 'alphaMap', 'emissiveMap', 'roughnessMap', 'metalnessMap', 'lightMap'];
+  E.WARM_EVERY = 4;      // frames between two pictures
+  E.warm = function (g) {
+    var R = g && g.renderer, W = E._warm || (E._warm = { q: [], n: 0, sent: 0, MB: 0, done: new WeakSet() }); if (!R || !R.initTexture || !R.properties) return;
+    W.n++;
+    if (!W.q.length && W.n % 40 === 1) {
+      var look = function (o) { if (!o.isMesh || !o.material) return; var l = Array.isArray(o.material) ? o.material : [o.material];
+        for (var i = 0; i < l.length; i++) for (var k = 0; k < MAPS_OF.length; k++) { var t = l[i][MAPS_OF[k]]; if (t && t.isTexture && !W.done.has(t) && t.version > 0 && t.image && t.image.width) { W.done.add(t); if (R.properties.get(t).__version !== t.version) W.q.push(t); } } };
+      for (var i = 0, us = g.units || []; i < us.length; i++) { var u = us[i]; if (u.alive && u.mesh && u.def && (u.def.vehicle || u.def.kind === 'atgun' || u.def.kind === 'artillery')) { u.mesh.traverse(look); if (u.lodGroup) u.lodGroup.traverse(look); } }
+    }
+    if (!W.q.length || W.n % E.WARM_EVERY) return;
+    var t = W.q.shift(); if (R.properties.get(t).__version === t.version) return;      // (seen meanwhile)
+    R.initTexture(t); W.sent++; W.MB += t.image.width * t.image.height * 4 / 1048576;
+  };
+
   root.ExtModels = E;
 })(window);

@@ -1647,6 +1647,105 @@ vec3 w8Sky(vec3 d) {
   }
   W.layoutSig = layoutSig;
 
+  // ---- (round 122, `game.waterCells122`) A CRATER TOUCHES ITS OWN CELLS, and the skyline is read a little a frame --------------
+  /** What a cell is to the water, as `layoutSig` reads it: 1 water, 2 a ford, 3 a bridge's wet span, 0 nothing. */
+  function wetClass(T, i, WT, FT) { const t = T.type[i]; return t === WT ? 1 : (FT != null && t === FT) ? 2 : wetBridge(T, i) ? 3 : 0; }
+  /** The next upload of a per-cell attribute covers rows lo..hi and whatever of it has not gone up yet (`Terrain._uploadRows`:
+   *  widened, never replaced; a whole upload is a range too, never -1, or the next crater would lose it). */
+  function upRows(a, lo, hi, N) { const s = a.itemSize * N, u = a.updateRange; let o = lo * s, e = (hi + 1) * s; if (u.count !== -1) { o = Math.min(o, u.offset); e = Math.max(e, u.offset + u.count); } u.offset = o; u.count = e - o; a.needsUpdate = true; }
+  /** `chamferFrom`, `skyline`, `emptySkip` and `halfSkip`, word for word, with places to stop: the caller goes on next frame. */
+  function* chamferG(N, src, pass, cap) {
+    const D = new Int32Array(N * N).fill(-1), B = [[], [], [], [], [], [], [], []]; let left = 0, n = 0;
+    for (let i = 0; i < N * N; i++) { if (src(i)) { D[i] = 0; B[0].push(i); left++; } if ((i & 16383) === 16383) yield; }
+    for (let cur = 0; left > 0 && cur <= cap; cur++) {
+      const bk = B[cur & 7];
+      while (bk.length) {
+        if ((++n & 4095) === 0) yield;
+        const i = bk.pop(); left--; if (D[i] !== cur) continue; const x = i % N, z = (i / N) | 0;
+        for (let k = 0; k < 8; k++) { const xx = x + NB8[k][0], zz = z + NB8[k][1]; if (xx < 0 || zz < 0 || xx >= N || zz >= N) continue; const j = zz * N + xx; if (!pass(j)) continue; const nd = cur + NB8[k][2]; if (D[j] < 0 || nd < D[j]) { D[j] = nd; B[nd & 7].push(j); left++; } }
+      }
+    }
+    return D;
+  }
+  function* skylineG(g, T, N, wy, HS) {
+    const solid = new Float32Array(N * N), ct = new Float32Array(N * N), cb = new Float32Array(N * N).fill(1e9), house = new Uint8Array(N * N);
+    for (let i = 0; i < N * N; i++) {
+      if (wetBridge(T, i)) { solid[i] = bedH(T, i) * HS - wy; const dk = T.h[i] * HS - wy; ct[i] = dk + 0.30; cb[i] = Math.max(0.05, dk - 0.35); house[i] = 255; }
+      else solid[i] = T.h[i] * HS - wy;
+      if ((i & 32767) === 32767) yield;
+    }
+    const st = g.structures, S = root.Structures;
+    if (st && st.any && st.mask && typeof st.floorY === 'function') {
+      const FH = (S && S.FLOOR_H) || 2.2;
+      for (let gz = 0; gz < N; gz++) {
+        for (let gx = 0; gx < N; gx++) {
+          const i = gz * N + gx; if (!st.mask[i]) continue;
+          const L = typeof st.topLevel === 'function' ? st.topLevel(gx, gz) : 0, top = st.floorY(gx, gz, L) + FH * 1.45 - wy;
+          if (top > solid[i]) { solid[i] = top; house[i] = 255; }
+        }
+        if ((gz & 7) === 7) yield;
+      }
+    }
+    const ob = g.obstacles && g.obstacles.list; let q = 0;
+    if (ob) for (const o of ob.slice()) {
+      if ((++q & 511) === 0) yield;
+      if (!o || !(o.height > 0.3) || o.gx == null) continue;
+      const i = o.gz * N + o.gx; if (i < 0 || i >= N * N) continue;
+      const gy = T.h[i] * HS - wy, top = gy + o.height;
+      if (LEAF.has(o.type)) {
+        const bot = o.type === 'hedge' || o.type === 'bush' || o.type === 'shrub' || o.type === 'scrub' || o.type === 'bramble' ? gy : gy + o.height * (o.type === 'pine' || o.type === 'conifer' ? 0.12 : 0.32), r = o.height > 2.4 ? 1 : 0;
+        for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+          const xx = o.gx + dx, zz = o.gz + dz; if (xx < 0 || zz < 0 || xx >= N || zz >= N) continue;
+          const j = zz * N + xx, tj = top - (dx || dz ? 0.18 * o.height : 0), bj = bot + (dx || dz ? 0.12 * o.height : 0);
+          if (tj > ct[j]) ct[j] = tj;
+          if (bj < cb[j]) cb[j] = bj;
+        }
+      } else if (top > solid[i]) { solid[i] = top; house[i] = o.def && o.def.garrison ? 255 : 200; }
+    }
+    let hs = 1;
+    for (let i = 0; i < N * N; i++) { if (solid[i] > hs) hs = solid[i]; if (ct[i] > hs) hs = ct[i]; }
+    hs = Math.min(48, hs); yield;
+    const px = new Uint8Array(N * N * 4), k = 255 / hs;
+    for (let i = 0; i < N * N; i++) {
+      const o = i * 4;
+      px[o] = Math.max(0, Math.min(255, Math.round(solid[i] * k)));
+      if (ct[i] > 0 && ct[i] > cb[i]) { px[o + 1] = Math.max(0, Math.min(255, Math.round(ct[i] * k))); px[o + 2] = Math.max(0, Math.min(255, Math.round(Math.max(0, cb[i]) * k))); }
+      px[o + 3] = house[i];
+      if ((i & 32767) === 32767) yield;
+    }
+    return { px, hs };
+  }
+  function* emptyG(px, hs, N, TL) {
+    const k = hs / 255, CAP = 400, D = yield* chamferG(N, i => px[i * 4] * k > 0.02 || px[i * 4 + 1] > px[i * 4 + 2], () => true, CAP), out = new Float32Array(N * N);
+    for (let i = 0; i < N * N; i++) { const d = D[i] < 0 || D[i] > CAP ? CAP : D[i]; out[i] = Math.max(0, (0.92 * d / 5 - 2.9) * TL); }
+    return out;
+  }
+  function* halfG(px, hs, N, TL) {
+    const k = hs / 255, CAP = 80, S2 = Math.SQRT2, occ = new Uint8Array(N * N);
+    for (let i = 0; i < N * N; i++) occ[i] = px[i * 4] * k > 0.02 || px[i * 4 + 1] > px[i * 4 + 2] ? 1 : 0;
+    const out = new Float32Array(N * N * 4), F = new Float32Array(N * N); yield;
+    for (let d = 0; d < 4; d++) {
+      const alongX = d < 2, sgn = d === 0 || d === 2 ? 1 : -1, idx = (u, w) => (alongX ? w * N + u : u * N + w); let n = 0;
+      for (let u = sgn > 0 ? N - 1 : 0; u >= 0 && u < N; u -= sgn) {
+        const up = u + sgn, has = up >= 0 && up < N; if ((++n & 31) === 0) yield;
+        for (let w = 0; w < N; w++) {
+          const i = idx(u, w); if (occ[i]) { F[i] = 0; continue; } let v = CAP;
+          if (has) { const a = F[idx(up, w)] + 1; if (a < v) v = a; if (w > 0) { const b = F[idx(up, w - 1)] + S2; if (b < v) v = b; } if (w < N - 1) { const c = F[idx(up, w + 1)] + S2; if (c < v) v = c; } }
+          F[i] = v;
+        }
+        for (let w = 1; w < N; w++) { const i = idx(u, w), j = idx(u, w - 1); if (F[j] + 1 < F[i]) F[i] = F[j] + 1; }
+        for (let w = N - 2; w >= 0; w--) { const i = idx(u, w), j = idx(u, w + 1); if (F[j] + 1 < F[i]) F[i] = F[j] + 1; }
+      }
+      yield;
+      for (let z = 0; z < N; z++) { for (let x = 0; x < N; x++) {
+        const bx = d === 0 ? Math.max(0, x - 2) : d === 1 ? Math.min(N - 1, x + 2) : x, bz = d === 2 ? Math.max(0, z - 2) : d === 3 ? Math.min(N - 1, z + 2) : z;
+        out[(z * N + x) * 4 + d] = Math.max(0, 0.92 * F[bz * N + bx] - 4.9) * TL;
+      } if ((z & 63) === 63) yield; }
+    }
+    return out;
+  }
+  W.parts122 = { skylineG, emptyG, halfG };
+
   // ---------------------------------------------------------------- the controller
   function cosmetic(fn, self) {
     return typeof root.cosmeticScope === 'function' ? root.cosmeticScope(fn, self, []) : fn.call(self);
@@ -1773,7 +1872,7 @@ vec3 w8Sky(vec3 d) {
     let at = geo.attributes.aW120;
     if (!at || at.count !== N * N) { at = new THREE.BufferAttribute(new Float32Array(N * N * 4), 4); geo.setAttribute('aW120', at); }
     fillAttr(at.array, T, N, A, HS);
-    at.needsUpdate = true;
+    upRows(at, 0, N - 1, N);
     if (!light) {   // (WATER-3) the layout's own data: not again for a crater
     // metres from the bank, in the water (the shelf the eye is shown at a beach, a lake's or a pond's edge)
     let as = geo.attributes.aW120S;
@@ -1869,6 +1968,7 @@ vec3 w8Sky(vec3 d) {
     try { this._cull(T, N); } catch (e) { W.cullFails = (W.cullFails || 0) + 1; }
     if (light) { this.rebeds = (this.rebeds || 0) + 1; this.rebedMs = +(performance.now() - t0).toFixed(1); return; }
     this._sig = layoutSig(T, N);
+    { const cl = this._cls = new Uint8Array(N * N); for (let i = 0; i < N * N; i++) cl[i] = wetClass(T, i, TY.water, TY.ford); W.box = null; this._skyJ = null; }   // (round 122) `_rebed122`
     this._skyT = K.skyDelay; this._skyAgain = K.skyAgain;
     this.buildMs = +(performance.now() - t0).toFixed(1);
   };
@@ -1911,6 +2011,32 @@ vec3 w8Sky(vec3 d) {
       }
     }
     this.skyMs = +(performance.now() - t0).toFixed(1);
+  };
+  /** (round 122, `game.waterCells122`) THE GROUND MOVED IN ONE BOX (`Terrain._waterCells122`): the bed of its own cells, where a crater
+   *  had every cell of the field read, the fords laid again and the whole plane sent up (15-30 ms on Arnhem's 240 cells, at every shell). False
+   *  where the box holds more than a moved bed: a cell that is not to the water what it was, or a ford beside it; that is the old way's. */
+  C._rebed122 = function (g) {
+    const T = g.terrain, N = this._N, b = W.box, at = T.water.geometry.attributes.aW120, cl = this._cls, TY = root.TYPE || (typeof TYPE !== 'undefined' ? TYPE : null), HS = hscale();
+    if (!b || !TY || !cl || cl.length !== N * N || !at || at.count !== N * N) return false;
+    const x0 = Math.max(0, b.x0), z0 = Math.max(0, b.z0), x1 = Math.min(N - 1, b.x1), z1 = Math.min(N - 1, b.z1);
+    for (let z = Math.max(0, z0 - 1); z <= Math.min(N - 1, z1 + 1); z++) for (let x = Math.max(0, x0 - 1); x <= Math.min(N - 1, x1 + 1); x++) { const i = z * N + x, c = wetClass(T, i, TY.water, TY.ford); if (c !== cl[i] || c === 2) return false; }
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) { const i = z * N + x; at.array[i * 4] = bedH(T, i) * HS; }
+    if (z1 >= z0) upRows(at, z0, z1, N); this.cells122 = (this.cells122 || 0) + 1; return true;
+  };
+  /** …and `_sky` a couple of milliseconds a frame (it took 60-90 ms in one, six seconds after every load of a map with water). */
+  C._skyGen122 = function* (g) {
+    const T = g.terrain, N = this._N, TL = tileU(), r = yield* skylineG(g, T, N, T.waterY, hscale()), E = yield* emptyG(r.px, r.hs, N, TL), H = yield* halfG(r.px, r.hs, N, TL), ga = T.water.geometry.attributes, kind = this.A && this.A.kind;
+    let s = 0, s2 = 0, n = 0; if (kind) for (let i = 0; i < N * N; i++) if (kind[i]) { s += E[i]; s2 += Math.max(H[i * 4], H[i * 4 + 1], H[i * 4 + 2], H[i * 4 + 3]); n++; } yield;
+    this.skipMean = n ? +(s / n).toFixed(1) : 0; this.skipDirMean = n ? +(s2 / n).toFixed(1) : 0;
+    const ae = ga.aW120E; if (ae && ae.count === N * N) { ae.array.set(H); upRows(ae, 0, N - 1, N); } yield;
+    const ax = ga.aW120X; if (ax && ax.count === N * N) { for (let i = 0; i < N * N; i++) ax.array[i * 2] = E[i]; upRows(ax, 0, N - 1, N); } yield;
+    if (U.uW120Map.value && U.uW120Map.value.image && U.uW120Map.value.image.width === N) { U.uW120Map.value.image.data = r.px; U.uW120Map.value.needsUpdate = true; }
+    else { if (U.uW120Map.value) U.uW120Map.value.dispose(); U.uW120Map.value = dataTex(r.px, N, true, false, false); }
+    this.hs = r.hs;
+  };
+  C._skyStep122 = function (g) {
+    const J = this._skyJ, t0 = performance.now(); if (J.map !== g.mapDef || J.N !== this._N) { this._skyJ = null; return; }
+    do { if (J.it.next().done) { this._skyJ = null; this.skySteps122 = J.n; if (J.first) this._prewarm(g); return; } } while (performance.now() - t0 < 1.5); J.n++;
   };
   C._uniforms = function (g, dt) {
     const T = g.terrain, N = this._N, TL = tileU(), WD = N * TL;
@@ -2137,6 +2263,7 @@ vec3 w8Sky(vec3 d) {
     if (gm && gm !== this._ground && (gm.userData.groundSplat || !root.GroundSplat || (this._waitT = (this._waitT || 0) + dt) > 8)) {
       if (W.patchGround(gm) || gm._w120) this._ground = gm;
     }
+    if (W.dirty && W.box && g.waterCells122 === true && g.mapDef === this._map && T === this._terr && this._N === gridN()) { if (this._rebed122(g)) W.dirty = false; W.box = null; }
     if (g.mapDef !== this._map || T !== this._terr || W.dirty || this._N !== gridN() || !T.water.geometry.attributes.aW120) {
       // (WATER-3) a crater marks the water dirty on every water map: with the same layout only the beds moved (light)
       const light = W.lightRebuild !== false && !!this.A && this._sig && g.mapDef === this._map && T === this._terr && this._N === gridN()
@@ -2170,7 +2297,11 @@ vec3 w8Sky(vec3 d) {
     try { this._overlay(g, T); } catch (e) { W.ovFails = (W.ovFails || 0) + 1; W.ovErr = String(e && e.message || e); }
     if (this.fords) { T.water.visible = true; if (this._boxMine && T._waterBox !== this._boxMine) { this._boxOrig = T._waterBox; T._waterBox = this._boxMine; } }
     this._t = ((this._t || 0) + dt) % 3600; U.uW120T.value = this._t;
-    if (this._skyT >= 0) { this._skyT -= dt; if (this._skyT < 0) { this._sky(g); this._prewarm(g); } }
+    if (this._skyJ) this._skyStep122(g);
+    else if (g.waterCells122 === true && (this._skyT >= 0 || this._skyAgain >= 0)) {
+      const first = this._skyT >= 0, k = first ? '_skyT' : '_skyAgain'; this[k] -= dt; if (this[k] < 0) this._skyJ = { it: this._skyGen122(g), map: g.mapDef, N: this._N, first, n: 1 };
+    }
+    else if (this._skyT >= 0) { this._skyT -= dt; if (this._skyT < 0) { this._sky(g); this._prewarm(g); } }
     else if (this._skyAgain >= 0) { this._skyAgain -= dt; if (this._skyAgain < 0) this._sky(g); }
     this._uniforms(g, dt);
     this._wade(g, dt);

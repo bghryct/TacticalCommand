@@ -1579,6 +1579,7 @@
         // (round 116) the clock this battle will actually run (a briefed clock is tripled in a skirmish)
         + (this.vp116 !== false && this.battleDuration > 0 ? Math.round(this.battleDuration / 60) : (brief.clock || 20)) + ' minutes');
       if (brief.history) txt += sect('What happened', brief.history, 'br-hist');
+      if (map && map.credits) txt += sect('The map', map.credits, 'br-hist');       // (round 122) whose survey the ground was laid from
       el.querySelector('#brText').innerHTML = txt;
 
       var self = this;
@@ -1634,6 +1635,7 @@
         + hhmm(brief.hour == null ? 480 : brief.hour) + ' · ' + (brief.clock || 20)
         + ' minutes · the ground here held about ' + b.deployMax + ' formations');
       if (brief.history) txt += sect('What happened', brief.history, 'br-hist');
+      if (map && map.credits) txt += sect('The map', map.credits, 'br-hist');       // (round 122) whose survey the ground was laid from
       el.querySelector('#brText').innerHTML = txt;
 
       this._drawStrategicMap(el.querySelector('#brStrat'));

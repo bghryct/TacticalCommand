@@ -531,7 +531,7 @@
   function isHull(t) { var d = DEF(t); return !!(d && (d.vehicle || d.towed)); }
   /** `spawnSquad`'s `clear` for a side: men anywhere in the zone, hulls where they fit. */
   function clearFor(g, rects, G, fwd) {
-    return function (x, z, type, tight) { return (!rects || inCells(rects, x, z)) && (!isHull(type) || hullRoom(g, x, z, G, tight, fwd)); };
+    return function (x, z, type, tight) { return x > 1 && z > 1 && x < G - 2 && z < G - 2 && (!rects || inCells(rects, x, z)) && (!isHull(type) || hullRoom(g, x, z, G, tight, fwd)); };
   }
   function settle(g, spots, rects, G, fwd) {
     var pf = g.pathfinder, T = g.terrain, W = A.waterType == null ? -1 : A.waterType, taken = [], hull = false, tight = 0;
@@ -610,6 +610,7 @@
       if (!sq) return;
       sq.formationName = co;
       sq.arm122 = all[q.t] && all[q.t].cat === 'command' ? 'hq' : p.g.arm;
+      if (p.g.wave && !g.mission122) sq.members.forEach(function (u) { u._echelon = true; });   // it waits for the first (`_aiObjectives`, (0)); a mission has its own order of attack
       n++;
     });
     return n;
@@ -732,6 +733,7 @@
     var st = { map: name, edited: edited, sides: {}, support: {}, more: {} };
     // (round 118) …and a memory of the map as it fielded something else is not this map's
     st.fp = forcesPrint(g.units);
+    if (toeOn()) st.odds = ownOdds(g, name, reason);     // (round 122) what a computer's attack is brought up to in a standard battle
     if (mem && g.setupMem118 !== false && reason !== 'restart' && mem.fp !== st.fp) mem = { support: mem.support };
     firstMission(g, st, name, reason);   // (round 122) before the sides: what each is there to do suggests what it brings
     for (var T = 1; T <= 2; T++) {
@@ -801,7 +803,28 @@
   }
   // How many times the defender's strength a computer's attack is brought up to: the missions' own figures
   // (missions122.js, `echelon`), which leave a force of formations as it was chosen.
-  var ODDS122 = { assault: 2.5, hasty: 1.7, counter: 1.6, breakthrough: 2.7, crossing: 2.4, urban: 2.4, laststand: 2.1, relief: 2.1, breakout: 1.4, delay: 2.1, armour: 1.2 };
+  var ODDS122 = { assault: 2.5, hasty: 1.7, counter: 1.6, breakthrough: 2.7, crossing: 2.4, urban: 2.4, laststand: 2.1, relief: 2.1, breakout: 1.4, delay: 1.7, armour: 1.2 };
+  // …and in a STANDARD BATTLE (no mission, which is what the screen opens with) THE MAP'S OWN: its attacker had a second wave
+  // (`Game._deployEchelon`), and a company laid in the place of those men has to bring one. On the 35 maps where the computer
+  // attacks it stood at 1.0 to 2.9 to one, 1.84 in the middle; with a platoon laid against a platoon it was 0.7 to 1.7, and a
+  // defence at even odds is not attacked, it is besieged. STANDARD122 is for a field whose own odds nobody saw.
+  var STANDARD122 = 1.8;
+  /** What the map's own men gave its attacker against its defender (a vehicle counts four), its second wave included. Read
+   *  when the screen opens on a field where nobody has laid a force yet, and kept for the restarts on the same map. */
+  function ownOdds(g, name, reason) {
+    var o = g._own122, a = (g.mapDef && g.mapDef.brief && g.mapDef.brief.attacker) | 0, w = { 1: 0, 2: 0 };
+    if ((reason === 'map' || !o || o.map !== name) && !(g.squads || []).some(function (sq) { return sq.tmpl; })) {
+      g.units.forEach(function (u) { if (u.alive && w[u.team] != null) w[u.team] += u.def && u.def.vehicle ? 4 : 1; });
+      o = g._own122 = { map: name, odds: a && w[1] && w[2] ? w[a] / w[a === 1 ? 2 : 1] : 0 };
+    }
+    return o && o.map === name && o.odds > 0 ? Math.min(3, o.odds) : STANDARD122;
+  }
+  /** Who attacks: the mission's attacker, or in a standard battle the map's own; 0 for nobody, or for both. */
+  function attackerIn(g, st) {
+    var mi = missionsOf(g) ? st.mission : null, br = g.mapDef && g.mapDef.brief;
+    if (mi) return mi.attacker | 0;
+    return (g.units || []).some(function (u) { return u.alive && (u.team === 3 || u.team === 4); }) ? 0 : (br && br.attacker) | 0;      // (the stock rule is for two sides)
+  }
   function gaveOf(g, st) { return st.gave || (st.gave = mapGave(g)); }
   function weighSide(g, st, T) {
     var s = st.sides[T], n = 0, all = TPL();
@@ -825,14 +848,14 @@
     var X = window.Toe122, s = st.sides[T], c = s.toe, foe = T === 1 ? 2 : 1, mi = missionsOf(g) ? st.mission : null, k, big = g._forceScale || 1, gave = gaveOf(g, st);
     var want = (gave[T].men + 4 * gave[T].veh) * big;
     var att = s.hist && s.base ? JSON.parse(JSON.stringify(s.base)) : X.suggest(c.id, roleIn(g, st, T), st.when, { own: gave[T].veh, foe: gave[foe].veh, type: mi ? mi.type : null });
+    delete c.wave;
     if (s.sized) c.att = c.n ? X.shareAtt(att, c.n) : att; else X.fit(c, att, want, st.when);
-    k = mi && mi.attacker === T && T !== g.playerTeam ? ODDS122[mi.type] : 0;
+    k = attackerIn(g, st) === T && T !== g.playerTeam && g._echelon !== false ? (mi ? ODDS122[mi.type] : st.odds || STANDARD122) : 0;
     if (k && !s.sized) X.wave(c, weighSide(g, st, foe) * k, st.when, Math.min(WAVE122 * big, FIELD122 * big - headsSide(g, st, 1) - headsSide(g, st, 2)));
   }
   /** Every side that nobody has changed, the attacker last: its wave is weighed against the other. */
   function resuggest(g, st) {
-    var at = st.mission && st.mission.attacker;
-    (at === 1 ? [2, 1] : [1, 2]).forEach(function (T) { var s = st.sides[T]; if (s.mode === 'toe' && s.toe && (s.auto || s.hist)) offer(g, st, T); });
+    (attackerIn(g, st) === 1 ? [2, 1] : [1, 2]).forEach(function (T) { var s = st.sides[T]; if (s.mode === 'toe' && s.toe && (s.auto || s.hist)) offer(g, st, T); });
   }
   /** A formation for an army here: who was there, or what the map's men are most like. */
   function freshToe(g, st, T, army, own) {
@@ -958,7 +981,7 @@
       var on = 0, full = 0;
       x.squads.forEach(function (q) { full += q.full; if (q.on) on += q.men.length; });
       if (!x.squads.length) return;
-      h += '<div class="bt-pl' + (x.off ? ' off' : '') + '"><u data-pl="' + x.key + '" data-t="' + T + '" title="' + (x.off ? 'Bring it' : 'Leave it out') + '">' + (x.off ? '☐' : '☑') + '</u><b>' + esc(x.name) + '</b><em>' + (x.off ? 'left out' : on + '/' + full) + '</em>'
+      h += '<div class="bt-pl' + (x.off ? ' off' : '') + '"><u data-pl="' + x.key + '" data-t="' + T + '" title="' + (x.off ? 'Bring it' : 'Leave it out') + '">' + (x.off ? '☐' : '☑') + '</u><b>' + esc(x.name) + '</b><em' + (x.wave && !x.off ? ' title="It stands behind the first wave and follows it"' : '') + '>' + (x.off ? 'left out' : on + '/' + full + (x.wave ? ' · second wave' : '')) + '</em>'
         + '<div>' + x.squads.map(function (q) { return squadChip(q, T); }).join('') + '</div></div>';
     });
     if (pane === 'co') {
@@ -966,7 +989,7 @@
       h += '<div class="bt-pl lent"><u></u><b>Attached</b><em>' + (s.auto ? 'as suggested' : s.hist ? 'as on the day' : 'your choice') + '</em><div>' + (lent.length ? lent.map(function (x) {
         var n = 0;
         x.squads.forEach(function (q) { if (q.on) n += q.men.length; });
-        return '<i class="bt-q" data-pane="att" title="' + esc(x.name + ': ' + x.squads.map(function (q) { return q.name; }).join(', ')) + '">' + esc(x.name) + '<b>' + n + '</b></i>';
+        return '<i class="bt-q" data-pane="att" title="' + esc(x.name + (x.wave ? ', second wave' : '') + ': ' + x.squads.map(function (q) { return q.name; }).join(', ')) + '">' + esc(x.name) + '<b>' + n + '</b></i>';
       }).join('') : '<i class="bt-q" data-pane="att">nothing: choose</i>') + '</div></div>';
       return h + '</div>';
     }
@@ -1414,6 +1437,7 @@
     return { n: n, squads: g.squads.map(function (sq) {
       var o = { m: sq.members.filter(function (u) { return ix.has(u); }).map(function (u) { return ix.get(u); }) };
       ['name', 'tmpl', 'group', 'vet', 'uid', 'platoon', 'platoonName', 'formationName', 'arm122', 'initial'].forEach(function (k) { if (sq[k] !== undefined) o[k] = sq[k]; });
+      if (sq.members.some(function (u) { return u._echelon; })) o.ech = 1;
       return o;
     }).filter(function (o) { return o.m.length; }) };
   }
@@ -1424,7 +1448,8 @@
     org.squads.forEach(function (o) {
       var sq = new C(g, o.m.map(function (i) { return men[i]; }));
       if (sq.ccInit) sq.ccInit();
-      for (var k in o) if (k !== 'm') sq[k] = o[k];
+      for (var k in o) if (k !== 'm' && k !== 'ech') sq[k] = o[k];
+      if (o.ech) sq.members.forEach(function (u) { u._echelon = true; });
       g.squads.push(sq);
     });
     g.squads = g.squads.filter(function (sq) { return sq.members.length; });
@@ -1580,6 +1605,7 @@
       // a narrow one: the squads go under the platoon's name
       '@media (max-width:1100px){.bt-pl{grid-template-columns:17px minmax(0,1fr) auto;row-gap:3px}.bt-pl>em{grid-column:3;grid-row:1;padding-top:2px}.bt-pl>div{grid-column:2/4;grid-row:2}}',
       '@media (max-width:900px){.bt-ag{grid-template-columns:1fr}}',
+      '@media (max-width:1100px) and (min-height:801px){.bt-line{-webkit-line-clamp:4}}',      // a tall narrow window has the room: the whole line, no "..."
       // the mission row (assets/missions122.js) in this screen's own letters
       'body.ui117.u7m #bsetup .m122 i{font:600 var(--u7-t-sm)/1 var(--u7-font);letter-spacing:.2px;padding:5px 8px;border-color:var(--u7-line);border-radius:2px;color:var(--u7-text)}',
       'body.ui117.u7m #bsetup .m122 i.on{border-color:var(--u7-khaki);background:var(--u7-khaki);color:#14150f}',

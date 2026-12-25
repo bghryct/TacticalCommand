@@ -1617,6 +1617,7 @@ body.fpv #tacMap { display: none !important; }
 <script src="assets/editorkit118.js"></script>
 <script src="assets/deploy122.js"></script>   <!-- (round 122) the deployment phase and the big arrow orders: Deploy122.place / addArrow; game.deploy122 -->
 <script src="assets/toe122.js"></script>   <!-- (round 122) the forces as they were organised: companies from the period's own tables. Toe122.groups; game.toe122 -->
+<script src="assets/guns122.js"></script>   <!-- (round 122) the player's fire missions are his: Auto points out the target and asks. Guns122, `game.playerGuns122` -->
 <script src="assets/missions122.js"></script>   <!-- (round 122) battles with orders: the engagements, their zones, briefings, victory and doctrine by role. Missions122; game.missions122, game.mission122 -->
 <script src="assets/buildings122.js"></script>   <!-- (round 122) houses named, filled and fought for: Buildings122.buildingAt / seat -->
 <script src="assets/maps/citymap122.js"></script>   <!-- (round 122) city maps to scale from real street plans (tools/citymap122): CityMap122.lay, the far level of building chunks (game.cityLod122) -->
@@ -1626,8 +1627,12 @@ body.fpv #tacMap { display: none !important; }
 <script src="assets/maps/arnhem122.js"></script>   <!-- (round 122) Arnhem, 17-21 September 1944, the bridge and its ramp: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script src="assets/maps/berlin122.data.js"></script>
 <script src="assets/maps/berlin122.js"></script>   <!-- (round 122) Berlin, 28 April - 2 May 1945, from the Moltke Bridge to the Reichstag: window.CITY_MAPS122 (`ready: false` until judged) -->
+<script src="assets/maps/oosterbeek122.data.js"></script>
+<script src="assets/maps/oosterbeek122.js"></script>   <!-- (round 122) Oosterbeek and Driel, 21-25 September 1944, the perimeter: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script src="assets/maps/stalingrad122.data.js"></script>
 <script src="assets/maps/stalingrad122.js"></script>   <!-- (round 122) Stalingrad, September-November 1942, the centre from the railway to the Volga: window.CITY_MAPS122 (`ready: false` until judged) -->
+<script src="assets/maps/nijmegen122.data.js"></script>
+<script src="assets/maps/nijmegen122.js"></script>   <!-- (round 122) Nijmegen, 17-20 September 1944, both Waal bridges and the town between them: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script>
 'use strict';
 /* ============================================================================
@@ -3633,6 +3638,9 @@ const HULL_MG_ARC = 25 * Math.PI / 180;
 // See `Unit._tankGuns`. A target the crew has not seen for TANK_LOST_S is given
 // up (the computer's crews only), so the gunner is free for what he CAN see.
 const TANK_LOST_S = 4.0;
+// (round 122, `Unit._lose122`) a man on foot: S unseen and he lets him go; FIRE s at the last place he saw him; BACK: what the one he has
+// just lost is worth over another at the same distance; who fires (FIRES) and who has a rule of his own (NOT)
+const LOST122 = { S: 4, FIRE: 6, BACK: 1.35, FIRES: new Set(['rifle', 'hmg', 'officer', 'engineer']), NOT: new Set(['mortar', 'artillery', 'atgun', 'melee', 'suicide', 'arrow', 'javelin', 'bomb', 'fireball']) };
 // Sightlines a gunner casts looking for his next target, nearest first. The
 // old scans cast one at every man nearer than the best so far.
 const TANK_LOS_TRIES = 4;
@@ -10357,6 +10365,8 @@ const FPF_HOLD_S = 20;   // (s) the signal goes up once per assault
 // and a tube fires every few seconds.
 const RANGE_FIRST = 3.4;    // opening error, as a multiple of the tube's dispersion
 const RANGE_CORR  = 4;      // observed rounds to come fully on
+const RANGE_OBS122 = 3;     // s from the burst to the corrected round's order (`game.range122`)
+const RANGE_LAY122 = 40;    // s from the first call to a tube's first round, and up to twenty more by the tube (`game.range122`)
 const RANGE_SHIFT = 8.0;    // (u) a shift inside this keeps the registration whole
 const RANGE_FRESH = 45.0;   // (u) …and past this it is different ground, from scratch
 // ---- BLOWN MEN, AND THE HALT THAT PREVENTS THEM --------------------------
@@ -19742,6 +19752,23 @@ class Terrain {
     if (window.Water120) window.Water120.dirty = true;   // (round 120) the bed or the level moved: the water's data again
   }
 
+  /** (round 122, `game.waterCells122`) `_updateWaterColors` for one box of cells, after a crater in it: the same tint and the same
+   *  ground-less-level, only where the ground moved, and the water's data (assets/water120.js `_rebed122`) told which cells. */
+  _waterCells122(x0, z0, x1, z1) {
+    const W = window.Water120, B = this._waterBox;
+    if (W) { const b = W.box; if (!W.dirty) W.box = { x0, z0, x1, z1 }; else if (b) W.box = { x0: Math.min(b.x0, x0), z0: Math.min(b.z0, z0), x1: Math.max(b.x1, x1), z1: Math.max(b.z1, z1) }; W.dirty = true; }   // (dirty with no box: all of it is due already)
+    if (!B) return;
+    const X0 = Math.max(B.x0, x0), Z0 = Math.max(B.z0, z0), X1 = Math.min(B.x1, x1), Z1 = Math.min(B.z1, z1); if (X1 < X0 || Z1 < Z0) return;
+    const lagoon = /Pacific/.test((window.game && window.game.mapDef && window.game.mapDef.era) || ''), at = this.water.geometry.attributes, col = at.color, ag = at.aWaterG, E = this._waterEdge, dh = this._drawH120;
+    const shallow = new THREE.Color(lagoon ? 0x7ab8c4 : 0x4a6e66), mid = new THREE.Color(lagoon ? 0x2e6a88 : 0x2a4a52), deep = new THREE.Color(lagoon ? 0x102c42 : 0x10242e), c = new THREE.Color(), fade = (this.wetRingK != null ? this.wetRingK : WATER_RING_K) > 0;
+    for (let z = Z0; z <= Z1; z++) for (let x = X0; x <= X1; x++) {
+      const i = z * GRID + x, depth = this.waterY - (dh && dh[i] === dh[i] ? dh[i] : this.h[i]) * HSCALE;
+      if (depth < 0.18) c.copy(shallow); else if (depth < 0.7) c.copy(shallow).lerp(mid, (depth - 0.18) / 0.52); else c.copy(mid).lerp(deep, Math.min(1, (depth - 0.7) / 0.5));
+      col.setXYZ(i, c.r, c.g, c.b); if (ag) ag.array[i] = !fade ? -1 : (E && E[i] ? 0.08 : -depth);
+    }
+    this._uploadRows(col, Z0, Z1); this._uploadRows(ag, Z0, Z1);
+  }
+
   /** Ambient animation (waves + shimmer) — runs even while paused.
    *  Skipped entirely on dry maps: most WW2 fields have no water at all, and
    *  waving 50k vertices every frame for an invisible plane is pure waste. */
@@ -20243,7 +20270,10 @@ class Terrain {
     if (anyH) {
       this._uploadRows(pos, hLo - 1, hHi + 1);
       this._uploadRows(this.mesh.geometry.attributes.normal, hLo - 1, hHi + 1);
-      if (this._hasWater) this._updateWaterColors();   // depth tint follows the terrain
+      if (this._hasWater && !full && window.game && window.game.waterCells122 === true) {   // (round 122) …the cells that moved, no others
+        let x0 = GRID, x1 = -1; for (let k = 0; k < boxes.length; k += 5) if (boxes[k + 4] & 2) { x0 = Math.min(x0, boxes[k]); x1 = Math.max(x1, boxes[k + 2]); }
+        this._waterCells122(x0, hLo, x1, hHi);
+      } else if (this._hasWater) this._updateWaterColors();   // depth tint follows the terrain
     }
     if (anyC) {
       this._uploadRows(col, cLo, cHi);
@@ -32157,7 +32187,12 @@ class Projectiles {
     const scatter = (1.5 + range * 0.035) * (1 + (shooter.suppression || 0) * 1.2) * (2 - this.game.weather.accuracy) * rangeErr;
     const e = new THREE.Vector3(tx + rand(-scatter, scatter), 0, tz + rand(-scatter, scatter));
     e.y = this.game.terrain.heightAt(e.x, e.z) + 0.2;
-    if (shooter._registerRound) shooter._registerRound(tx, tz);
+    // (round 122, `range122`, OFF) A ROUND IS OBSERVED WHERE IT FALLS, WHEN IT FALLS. This credited it as it left the tube:
+    // a mortar whose first bomb went at 0.5 s was fully ranged by its fifth at 12.7 s, before the second had landed (Stalingrad,
+    // seed 11, INTEGRATE2's log), and the men under it had no wide ones to run from. With the switch the bomb carries its
+    // registration and is credited at the burst (below, in `update`), and the tube waits for it (`Unit._rangeWait122`).
+    const reg122 = this.game.range122 === true && shooter._registerRound && shooter._reg && (shooter.def.kind === 'mortar' || shooter.def.kind === 'artillery') ? shooter._reg : null;
+    if (shooter._registerRound && !reg122) shooter._registerRound(tx, tz);
     const d = s.distanceTo(e);
     const mesh = this._mortarMesh();
     mesh.position.copy(s);
@@ -32171,10 +32206,12 @@ class Projectiles {
       // which is why mortar fire is called onto GROUND and not onto men.
       ...(lobShot(d, muzzleOf(shooter.def, opts), 50) || { speed: mps(70), apex: d * 0.6 }),
       dmg: opts.dmg, aoe: opts.aoe, mortar: true, shooter, grace: 0.2,
+      reg122: reg122 ? { reg: reg122, x: tx, z: tz } : undefined,
     });
     // The rising whistle that arrives just before the bomb does.
     const lob = lobShot(d, muzzleOf(shooter.def, opts), 50);
     const flight = lob ? lob.time : d / mps(70);
+    if (reg122 && reg122.n < RANGE_CORR) reg122.wait122 = this.game.time + flight + RANGE_OBS122;
     this.game.sfx.whistle(e, 1.7, Math.max(0, flight - 1.5));
     // A BOMB IN THE AIR IS A WARNING TO EVERYONE UNDER IT. `_incomingT` drives
     // the get-flat reflex in `Unit._survival` and the INCOMING badge on the
@@ -33084,6 +33121,8 @@ class Projectiles {
             crater: (p.wp || (impact === 'structure' && pos.y - game.terrain.heightAt(pos.x, pos.z) > 0.35)) ? false : undefined,
             fire: p.wp === true || undefined, flame: p.wp === true || undefined,
             craterDepth: mortar ? 0.22 : p.rail ? 0.55 : (p.rocketTrail ? 0.14 : 0.28) });
+        // (round 122, `range122`) it has fallen: whoever watched it calls the correction, if the tube is still on that ground
+        if (p.reg122 && p.shooter && p.shooter.alive && p.shooter._reg === p.reg122.reg) { if (p.reg122.reg.n < RANGE_CORR) p.reg122.reg.wait122 = game.time + RANGE_OBS122; p.shooter._registerRound(p.reg122.x, p.reg122.z); }
         // WP: the burst IS the smoke screen — an instant blinding cloud on the point
         if (p.wp) game.spawnSmokeAt(pos.x, pos.z, p.shooter);
       } else if (p.kind === 'flame') {
@@ -36173,7 +36212,7 @@ class Unit {
     this._fearWhy = undefined; this._aiSmokeT = undefined; this._maskT = undefined; this._maskBear = undefined;
     this._tracerN = undefined; this._pathPartial = undefined; this.limbered = undefined; this.setupT = undefined;
     this.crew = undefined; this.maxCrew = undefined; this._limberIdleT = undefined; this._gpOf = undefined;
-    this._gp = undefined; this._gunL = undefined; this._gunAim = undefined; this._reg = undefined; this._burstLeft = undefined;
+    this._gp = undefined; this._gunL = undefined; this._gunAim = undefined; this._reg = undefined; this._call122 = undefined; this._laid122 = undefined; this._burstLeft = undefined;
     this._shellScanT = undefined; this._softScanT = undefined; this._softT = undefined; this._shellT = undefined;
     this._susp = undefined; this._hatchT = undefined; this.buttoned = undefined; this._visMul = undefined;
     this._reversing = undefined; this._rutX = undefined; this._rutZ = undefined; this._whl = undefined; this.groundAtk = undefined;
@@ -39632,12 +39671,52 @@ class Unit {
   }
 
   /** Decision tick (~4 Hz): target acquisition, AI behaviour, repathing. */
+  /**
+   * A MAN LETS GO OF A TARGET HE HAS LOST SIGHT OF (round 122, `game.lost122`).
+   *
+   * He held it until one of them was dead: no fire at it (`_updateCombat` asks for the line), no look round for another (only a
+   * man without a target acquires, `think`), and no area fire when his section was told to lay it (`_updateCombat` again). And
+   * most men were GIVEN one they had never seen: whoever acquired an enemy handed him to everybody within 56 m
+   * (`Game.alertAllies`). In the assault bench (tools/probe_rush122.js, streets of Cologne) the sections firing another into a
+   * house spent half to two thirds of their time so. A tank's crew has had the rule since round 104 (TANK_LOST_S, `_tankCombat`).
+   *
+   * Unseen for LOST122.S he gives him up and KEEPS THE DIRECTION: he faces the place he last saw him, and with a rifle or a
+   * machine gun, standing still, he puts a few rounds there (LOST122.FIRE s: `orderAttackGround`, so fire discipline, our own
+   * men and a house's windows count as for any area fire), free all the while to take anybody he can see. He does not walk
+   * back to his post for it. Of the men he can see he prefers the one he has just lost (LOST122.BACK), or two enemies bobbing
+   * up in turn would have him swing between them. One who has given himself up, mounted a vehicle or gone under a house is
+   * let go at once. A target YOU gave him he keeps; guns, tubes and vehicles have rules of their own.
+   */
+  _lose122() {
+    const g = this.game, now = g.time, ga = this.groundAtk, t = this.target;
+    if (ga && ga.lost122 && !t && now > ga.lost122) { this.groundAtk = null; if (this.state === 'attack') this.state = 'idle'; return; }
+    if (!t || this.def.vehicle || this.def.towed || LOST122.NOT.has(this.def.kind) || this.explicit || this._ccResume || (g.fpv && g.fpv.unit === this)) return;
+    if (this._lostFor122 !== t) { this._lostFor122 = t; this._lostT122 = now; this._lostSaw122 = false; }
+    const gone = t.surrendered || t.embarkedIn || t._celIn122;
+    if (!gone && g.hasLOS(this, t)) { this._lostT122 = now; this._lostSaw122 = true; this._lostX122 = t.pos.x; this._lostY122 = t.pos.y; this._lostZ122 = t.pos.z; return; }
+    if (!gone && now - this._lostT122 < LOST122.S) return;
+    this.target = null; this._lostN122 = (this._lostN122 || 0) + 1; g._lost122N = (g._lost122N || 0) + 1;
+    if (!this._underAI()) { if (this.state === 'attack') this._afterCombat(); return; }      // yours goes back to where you put him
+    if (this.path.length) { if (this.state === 'attack') this.state = this._strSpot != null ? 'move' : 'advance'; return; }      // on his way: he goes on
+    if (this.state === 'attack') { this.state = 'idle'; if (!this.hold) this.anchor.copy(this.pos); }
+    if (!this._lostSaw122 || gone) return;
+    const x = this._lostX122, z = this._lostZ122, k = this.def.kind, d = hyp(x - this.pos.x, z - this.pos.z);
+    this.targetFace = Math.atan2(x - this.pos.x, z - this.pos.z) - this._gunBase(); this._faceT = now;
+    if (!LOST122.FIRES.has(k) || d > (this.def.rng || 0) * 0.9 || d < 5 || this.posture === 'hide' || this.posture === 'ambush' || this.suppState === 'Pinned' || this._cc().rank >= 3
+      || (this.squad && this.squad._ammoState === 'low') || !g.sightClear(this.pos.x, this.pos.y + 0.2, this.pos.z, x, this._lostY122 + MARK_H, z, null, true)) return;
+    const hold = this.hold;
+    this.orderAttackGround(x, z, true);
+    this.hold = hold;
+    if (this.groundAtk) this.groundAtk.lost122 = now + LOST122.FIRE;
+  }
+
   think(thinkDt) {
     const game = this.game;
     if (this.target && (!this.target.alive || this.target.downed || this.target.crewBailed
         || !areHostile(this.team, this.target.team))) { this.target = null; if (this.state === 'attack') this._afterCombat(); }
     // A Close Combat Move that stopped for a man it can no longer see gives
     // him up after a few seconds and goes on (`_ccResumeMove`).
+    if (game.lost122 === true && (this.target || (this.groundAtk && this.groundAtk.lost122))) this._lose122();   // (round 122) a target out of sight is let go
     if (this._ccResume && this.target && this.state === 'attack') {
       if (game.hasLOS(this, this.target)) this._ccSeenT = game.time;
       else if (game.time - (this._ccSeenT || 0) > CC_RESUME_BLIND) { this.target = null; this._afterCombat(); }
@@ -39724,7 +39803,7 @@ class Unit {
     const ccMove = this.explicit && this.state === 'move' && this.moveMode === 'normal' && !this.def.vehicle
       && ((sqGoal && this.squad._ccMove === sqGoal)
         || (this._ccMoveAt && this._ccMoveAt.x === this.anchor.x && this._ccMoveAt.z === this.anchor.z));
-    const canAcquire = !this.target && !this.groundAtk && !this.def.heals
+    const canAcquire = !this.target && (!this.groundAtk || this.groundAtk.lost122) && !this.def.heals   // (round 122: a few rounds at where he last saw one do not stop him)
       && (!(this.explicit && this.state === 'move') || ccMove) && this.posture !== 'hide';
     if (canAcquire && (this.state === 'idle' || this.state === 'return' || this.state === 'advance' || ccMove)) {
       const wv = this.game.visScale ? this.game.visScale() : 1;   // weather + darkness
@@ -39821,6 +39900,7 @@ class Unit {
         }
         // …and the AI singles out the officers holding the enemy line together.
         if (this._underAI() && u.def.aura) threat *= 1.5;
+        if (game.lost122 === true && this._lostFor122 === u && game.time - this._lostT122 < LOST122.S + 8) threat *= LOST122.BACK;   // (round 122) the one he has just lost
         const score = d / threat;
         // Ranged units sense close enemies even without a sight line (allies
         // shout targets) — lets them lob over walls and crests.
@@ -39851,6 +39931,7 @@ class Unit {
       for (let i = 0; i < nSense; i++) SENSE_U[i] = null;
       if (best) {
         if (ccMove) { this._ccResume = { x: this.anchor.x, z: this.anchor.z, queue: this.queue.slice() }; this._ccSeenT = game.time; }
+        if (this.groundAtk) this.groundAtk = null;   // (round 122) only `_lose122`'s own fire gets this far
         this.target = best; this.state = 'attack'; this.explicit = false;
         if (this._underAI()) game.alertAllies(this, best);
         // (round 118) `game.coverFight118`: a man on the player's Move who stops to fight does it from the cover beside him
@@ -43173,6 +43254,7 @@ class Unit {
     const mount = def.vehicle || def.towed || def.kind === 'artillery';
     if (!mount || !this._inArc(t.pos.x, t.pos.z)) this.targetFace = Math.atan2(t.pos.x - this.pos.x, t.pos.z - this.pos.z);
     if (this.cd > 0 || d < def.minRng || d > def.rng) return;
+    if (this._rangeWait122()) return;                   // (round 122, `range122`) its ranging round is still in the air
     const aim = this._mortarAim(t);                     // observed, or the last reported reference
     if (!aim) { if (this.game.concealKnow119 === true) this._unseen119(); return; }   // (round 119) `_unseen119`
     // (round 105) …AND THE TUBE HAS TO POINT THAT WAY. `targetFace` above swings
@@ -43405,6 +43487,20 @@ class Unit {
    *      cycle he reports at rather than continuously. Half credit — two rounds
    *      to buy what one observed round buys.
    *  `reg.n` is therefore fractional, which `_rangingErr` already divides. */
+  /** (round 122, `range122`) WHILE IT RANGES, A TUBE FIRES ONE AND WAITS FOR IT: until the round has burst and its correction is
+   *  back. Ranged in, or with nothing of its own in the air, it does not wait. */
+  _rangeWait122() {
+    const g = this.game, reg = this._reg;
+    if (g.range122 !== true) return false;
+    if (reg && g.time < (reg.wait122 || 0)) return true;
+    // …AND NO TUBE OPENS AT H. The call comes back from the front, the crew works out the charge and lays the piece: its first round
+    // of the battle goes forty to sixty seconds after the first call on it. An order of the player's own is that call and more
+    if (this._laid122 || this.explicit) return false;
+    if (this._call122 == null) this._call122 = g.time;
+    if (g.time - this._call122 < RANGE_LAY122 + (this.id % 5) * 5) return true;
+    this._laid122 = true;
+    return false;
+  }
   _registerRound(gx, gz) {
     const reg = this._reg;
     if (!reg || reg.n >= RANGE_CORR) return;
@@ -43617,7 +43713,9 @@ class Unit {
       this.cdMg = this._burstTick(mg.burst) ? mg.cd * rand(0.9, 1.1) : mg.cd * rand(8, 14);
       return;
     }
+    if (ga.w122 && this.game.drill122 === true && window.Buildings122.winFire(this, ga)) return;   // (round 122) his own window to keep shut
     if (this.cd > 0) return;
+    if ((kind === 'mortar' || kind === 'artillery') && this._rangeWait122()) return;   // (round 122, `range122`)
     // A GUN THAT DOES NOT BEAR HAS NOT FIRED (round 110). Every reason to hold
     // the round that does not depend on where in the zone it goes is asked
     // BEFORE the round is spent: the bearing was asked after, so a casemate
@@ -43862,7 +43960,7 @@ class Unit {
     // (round 118) …but a man whose ground is burning runs: a cowering man's `move` is 0 and a pinned man's 0.35, so
     // with the flames on him he did not leave however he was pathed (`game.fireEscape118`, `_fireEscape118`)
     if (this._fe118 && this._fe118.leg && (this.game.fireEscape118 === true || this.game.fireOrder118 !== false)) condMul = Math.max(condMul, 1);
-    if (this._rush122 && condMul < 0.85 && this.game.drill122 === true && window.Buildings122.rushing(this)) condMul = 0.85;   // (round 122) up with his section, short of the wall he is running for
+    if (this._rush122 && this.game.drill122 === true && window.Buildings122.rushing(this)) condMul = Math.max(condMul, 0.85) * window.Buildings122.sprint(this);   // (round 122) up with his section, short of the wall he is running for, and at a sprint
     if (this._fatigued()) condMul *= 0.35; else if (this.fatState === 'Winded') condMul *= 0.78;
     if (this.posture === 'prone') condMul *= 0.35;                                         // crawling on your belly
     if (this.healthState === HEALTH.WOUNDED) condMul *= COMBAT.woundMoveMul;               // a wounded man hobbles
@@ -44003,8 +44101,15 @@ class Unit {
         this.game._layTrack(this, rgx, rgz);
       }
     } else {
-      this.pos.x += dx / d * step;
-      this.pos.z += dz / d * step;
+      let wx = dx / d * step, wz = dz / d * step;
+      const de = this.game.terrain._dryEdge122;          // (round 122) not off the edge of a deck or a quay: see `_dryStep122`
+      if (de && de === this.game.mapDef) {
+        const w = this._dryStep122(wx, wz, dx, dz);
+        if (w === 0) { this.stuckT = (this.stuckT || 0) + dt; this.targetFace = Math.atan2(dx, dz); return; }
+        if (w === 1) wz = 0; else if (w === 2) wx = 0;
+      }
+      this.pos.x += wx;
+      this.pos.z += wz;
       this.targetFace = Math.atan2(dx, dz);
       if (this.game._wallClamp(this) && this.game.door122 === true) this.game._toDoor122(this, dx, dz, step);   // (round 115) his width off the walls; (round 122) …and along the wall to the doorway he is making for
     }
@@ -45046,6 +45151,23 @@ class Unit {
     if (e && T.typeAt(worldToCell(e.x), worldToCell(e.z)) === W && this.team === this.game.playerTeam && !this._underAI()) return false;
     this._wetRefused120 = (this._wetRefused120 || 0) + 1;
     return true;
+  }
+  /** (round 122) A MAN DOES NOT WALK OFF THE EDGE OF A DECK OR A QUAY. His route goes in a straight line from one dry waypoint to
+   *  the next, and where a bridge runs across the grid its edge is a stair: the line clips the corner of a water cell, and deep
+   *  water takes seven hit points a second (`update`). Berlin's Moltke Bridge, seed 7: 34 of the 84 the attackers lost in seven
+   *  minutes had no shooter and no weapon, 33 of them at the bridge, 26 in the two cells at the corners of its north end; with
+   *  this rule, same seed, none. Only on a map that asks for it (`terrain._dryEdge122` = that map's def), men only, and a look
+   *  at the ground only when the step changes cell. A step from dry ground into deep water is turned along the edge (1: along
+   *  x, 2: along z, 0: he waits), unless the waypoint itself lies in the water. A man who is in it is never held. -1: go on. */
+  _dryStep122(wx, wz, dx, dz) {
+    const px = this.pos.x, pz = this.pos.z, cx = worldToCell(px), cz = worldToCell(pz), nx = worldToCell(px + wx), nz = worldToCell(pz + wz);
+    if ((nx === cx && nz === cz) || this.lvl || this.def.floats || this.def.amphib) return -1;
+    const T = this.game.terrain, W = TYPE.water;
+    if (T.typeAt(nx, nz) !== W || T.typeAt(cx, cz) === W || T.typeAt(worldToCell(px + dx), worldToCell(pz + dz)) === W) return -1;
+    this.game._dryTurned122 = (this.game._dryTurned122 || 0) + 1;
+    const ax = wx !== 0 && T.typeAt(nx, cz) !== W, az = wz !== 0 && T.typeAt(cx, nz) !== W;
+    if (ax && (!az || Math.abs(dx) >= Math.abs(dz))) return 1;
+    return az ? 2 : 0;
   }
   _inTheRiver(dt, cgx, cgz) {
     if (this.def.amphib) return;                 // it swims: this is its job
@@ -46921,7 +47043,7 @@ class Unit {
    *  his section's task says so — and by nothing else. */
   orderTakeCover() {
     if (this.posture === 'ambush') return;
-    if (this._pOrd && this._pOrd.post122 && this._strSpot != null) return;   // (round 122, DEPLOY) the window he was told to hold is his cover
+    if (this._pOrd && this._pOrd.post122 && (this._strSpot != null || window.Deploy122.takeCover(this.game, this))) return;   // (round 122, DEPLOY) the window he was told to hold is his cover; in the open, the best his patch of ground has
     if (!this.alive || this.def.vehicle) return;
     const gx = worldToCell(this.pos.x), gz = worldToCell(this.pos.z);
     let best = null, bd = 42 * 42;
@@ -48079,6 +48201,7 @@ class Unit {
     return !!(A && (A.phase === 'cross' || A.phase === 'follow' || A.phase === 'leap') && this.path.length && !this.def.vehicle && !this._inRoom());
   }
   _entryWalk119() {
+    if (this._close122 != null && this.game.drill122 === true && window.Buildings122.closing(this)) return true;   // (round 122) closing up on a house: he fights when he is there
     if (this._strSpot == null || !this.path.length || this.game.entry119 !== true || this.def.vehicle) return false;
     const s = this._stack;
     if (s && (s.at >= 0 || s.wait117)) return false;
@@ -58018,6 +58141,7 @@ class Game {
    *  itself. Without it the men drift back to picking targets and the section
    *  stops beating the position. */
   _squadFire(men, x, z, seek, pure) {
+    if (this.drill122 === true && window.Buildings122.fireFor(this, men, x, z)) return;   // (round 122, window 2) firing a section into a house: the windows that look at its way across
     const a = men.length && men[0].squad ? (men[0].squad._centre || men[0].squad._anchor) : null;
     // FIRE DISCIPLINE — "save your ammo for the enemy". A section's fire task
     // names a POINT: the ground its riflemen are bounding onto, the objective,
@@ -62452,6 +62576,9 @@ class Game {
     // sooner. Without an observer the commander is shooting off a map, which
     // is what the old code always did.
     const obs = this._observerOn(T, best.x, best.z);
+    // (round 122, `playerGuns122`) HIS BATTERIES ARE THE PLAYER'S TO SPEND: Auto points at the target and asks (assets/guns122.js),
+    // unless he has told it that it may fire them. The computer's side goes on calling its own
+    if (T === this.playerTeam && this.playerGuns122 === true && this.autoArty122 !== true) { cmd.fireT = this.time + 8; window.Guns122.ask(this, pick, best, obs, bs, contacts); return; }
     cmd.fireT = this.time + (obs ? 11 : 26) / Math.max(0.3, D.fireFirst || 1);
     this.callFireMission(T, pick.key, best.x, best.z, { observed: !!obs });
   }
@@ -69619,7 +69746,14 @@ class Game {
       // to be made again. With two sides it could not go wrong; with four it
       // very much can.
       if (!areHostile(u.team, target.team)) continue;
-      if (dist2(u.pos, unit.pos) < 14) { u.target = target; u.state = 'attack'; }
+      if (dist2(u.pos, unit.pos) < 14) {
+        // (round 122, `lost122`) TOLD where he is, a man who cannot see him looks that way, and stays free for whoever he can see
+        if (this.lost122 === true && !u.def.vehicle && !u.def.towed && !LOST122.NOT.has(u.def.kind) && !this.hasLOS(u, target)) {
+          if (u.state === 'idle' && !u.path.length && !u.explicit && !u.groundAtk && u._strSpot == null) u.targetFace = Math.atan2(target.pos.x - u.pos.x, target.pos.z - u.pos.z) - u._gunBase();
+          continue;
+        }
+        u.target = target; u.state = 'attack';
+      }
     }
   }
 
@@ -78478,6 +78612,7 @@ class Game {
     this._updateSeeThrough();                    // a building with your men in it stops hiding them
     this._drawTac(dt);                           // NATO counters over the field, when asked for
     this.ui.update(dt);
+    if (this.texWarm122 === true && !this._ctxLost && window.ExtModels && window.ExtModels.warm) window.ExtModels.warm(this);   // (round 122) the pictures of the vehicles on the field, before they are first seen
     if (!this._ctxLost) {
       const gq = this._gpuTimerBegin();   // (round 108) GPU_FRAME_MS
       try {
@@ -78578,8 +78713,13 @@ Game.prototype.sniperKit118 = true;
 // strength is not a remnant, and a team with its weapon neither gives nor takes men. false = as before.
 Game.prototype.teams121 = true;
 Game.prototype.deploy122 = true;   // ON (main, 24 Dec 21:33 UTC: PASS on six maps on the final files, twice; squads placed in houses hold and fight, 24 -> 58 of 96 alive after 5 min; open ground as before).     // (round 122, DEPLOY) every battle the player starts opens on the deployment phase (assets/deploy122.js); false = the battle starts at once, as before. Arrows run whenever `plan122` holds any
+Game.prototype.openPost122 = false;    // (round 122, DEPLOY) Defend given in the phase to a squad in the OPEN is a patch of ground of ~15 m round each man's place (`Deploy122`, inOpen); false = an order like any given in a battle
+Game.prototype.occupy122 = false;      // (round 122, DEPLOY) a place taken or held by arrow is held from the windows of its houses (`Deploy122`, garrison); false = a line across the arrow's head
+Game.prototype.shelter122 = false;     // (round 122, DEPLOY) a group on an arrow that waits for its start, or has broken off, gets into a house or out of the enemy's sight; a base of fire takes windows that see the target; all of them dig
 Game.prototype.posts122 = null;       // (round 122, DEPLOY) the men the player put at a post before the battle (`Deploy122.post`); null = none
 Game.prototype.plan122 = null;        // (round 122, DEPLOY) the big arrow orders of this battle: { arrows: [...] }; null = nobody has drawn one
+Game.prototype.playerGuns122 = true;   // (round 122, MISSIONS) Auto never spends the player's off-map fire missions: it suggests them (assets/guns122.js); `game.autoArty122` gives them back
+Game.prototype.range122 = false;    // (round 122, MISSIONS) a mortar's or howitzer's ranging round is credited when it bursts, and the next one waits for it (`Projectiles.fireMortar`, `Unit._rangeWait122`)
 Game.prototype.wp122 = true;   // ON (main, 24 Dec 20:05 UTC: white phosphorus was killing every man within 30 m, dug in or not; now by distance (M64 0.61 kg)).       // (round 122, MISSIONS) a white phosphorus shell is a burst that holes and walls shelter from (`Game.explode`)
 /** (round 122) DOES BURNING PHOSPHORUS LAND ON HIM, `d` units from the burst? For the 75 mm M64 (1.34 lb, 0.61 kg of WP,
  *  TM 9-1300-203): in the open 69% at 5 m, 37% at 10, 13% at 15, 3% at 20 and nobody at 30. The outer edge is held against the
@@ -78594,6 +78734,10 @@ Game.prototype._wpOn122 = function (u, d, cut, kind) {
 Game.prototype.missions122 = true;    // (round 122, MISSIONS) the battle setup offers fifteen kinds of battle beside the standard one, which is the default and sets no mission; false = no row
 Game.prototype.mission122 = null;     // …and the mission this battle is fought under: null = none, today's battle byte for byte. Only the player's path sets one
 Game.prototype.toe122 = false;        // (round 122) the battle setup picks a FORMATION (assets/toe122.js: companies from the armies' own tables, by date); false = the round 111-121 list
+// (round 122, CITY-B) three long frames of the page's own work; drawing only, the picture and the battle the same (tools/test_round122_hitches.js)
+Game.prototype.lmStep122 = true;      // ON (24 Dec 23:58 UTC: seeded battle OFF/ON/OFF identical with the loop drawn; every vertex the same). A landmark's piece hit by a shell is drawn again a little a frame (45-116 ms in one before; assets/landmarks122.js `_steps`)
+Game.prototype.waterCells122 = true;  // ON (24 Dec 23:58 UTC: OFF/ON/OFF identical at Arnhem and on Purple Heart Lane; every buffer the same). A crater on a map with water touches the water's data at its own cells (15-30 ms at every shell before), and the skyline is read a little a frame
+Game.prototype.texWarm122 = true;     // ON (24 Dec 23:58 UTC: OFF/ON/OFF identical; 104 MB in one frame of a flight over Cologne -> one picture every fourth frame from the load on). The pictures of the vehicles on the field go to the GPU a few frames apart while the battle loads and deploys (137 ms at first sight before; `ExtModels.warm`)
 Game.prototype.scopeView118 = true;   // (round 118) on a scope's glass the held rifle is not drawn: its ocular blacked out the zoomed view   // (round 118) the generic (American) sniper on a German or Soviet side is that army's own    // (round 118) the battle setup forgets a force remembered for a map whose own forces changed
 Game.prototype.fxBlast118 = true;     // HE: flash, hot core and a dust skirt on the baked ground burst (ON: better in every capture, no frame cost)
 Game.prototype.fxFire118 = true;      // fires: taller tongues, a wider glow (ON: better in the captures, no extra particles)
@@ -78696,6 +78840,7 @@ Game.prototype.rooms119 = true;    // (round 119, ENTRY) room by room once insid
 Game.prototype.concealKnow119 = true;   // (round 119) ON by main's decision (15 Nov): a side knows a man only by sight (reach x his concealment) or by his fire; holding a target is not knowledge. Rounds on unseen men -90..97%; casualties inside the floor on Village and Sedan, better on Longstop. `game.concealKnow119 = false` is the old omniscient survey
 Game.prototype.arcFight119 = true;   // (round 119) ON by main's decision (15 Nov): a casemate or tail gun in range of armour stops, turns its hull and fights from a position; it never flanks. Rounds per contact-minute up beyond the floor on 3 of 4 maps, flanking 2.2 -> 0; kills, losses and flags inside the floor. `game.arcFight119 = false` is the old behaviour
 Game.prototype.drill122 = false;    // (round 122, BUILDINGS) a section takes a house by the drill: fire on the windows, half of it across together while the rest cover, in by the door, room by room, held (`Buildings122.assaultHouse`)
+Game.prototype.lost122 = false;     // (round 122, HOUSE) a man on foot lets go of a target he has not seen for four seconds, fires a few rounds at where he last saw him, and nobody is handed one he cannot see (`Unit._lose122`, `alertAllies`); OFF until the A/B
 Game.prototype.he122 = true;   // ON (main, 24 Dec 20:05 UTC: HE in houses by room; a grenade hits about 70 % in its room; 76 mm holes brick; falling floors hurt).       // (round 122, BUILDINGS) high explosive in a house: men shielded by it as it stood, a room at a time, a mortar bomb bursts on the roof, a grenade fills its room, a storey coming down hurts (`Buildings122.shellIntoWall`, `blast`, `fell`)
 Game.prototype.cellar122 = false;   // (round 122, BUILDINGS; needs `he122`) under shell fire the men in a masonry house go down to its cellar, one stays up to watch, and they come up to their windows after it (`Buildings122.cellarTick`)
 Game.prototype.stay122 = true;   // ON (main, 24 Dec 20:05 UTC: men stay at the upstairs window they walked to (39-73 sent down in 15 min -> 0)).     // (round 122, BUILDINGS) a man who has walked up to his window stays at it: he was sent back to the ground floor three seconds after he got there (`Unit._endDryMove`)
@@ -78971,6 +79116,7 @@ function boot() {
   campaignInstall();
   battleSetupInstall();    // (round 111) after the squad layer, whose spawnSquad it deploys with
   missions122Install();    // (round 122) …and the missions it offers
+  if (window.Guns122) window.Guns122.install({ game, THREE, cosmeticScope });   // (round 122, MISSIONS) game.playerGuns122
   if (window.Deploy122) window.Deploy122.install();   // (round 122, DEPLOY) game.deploy122: the deployment phase after the setup
   playerOrdersInstall();   // (round 110) after every module that puts a command on the prototype
   if (typeof editFps118Install === 'function') editFps118Install();   // (118) game.editFps118

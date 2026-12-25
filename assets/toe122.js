@@ -1306,17 +1306,21 @@
     return s;
   }
   /** Bring choice `c` up to `want` (in `weigh`'s units) with no more than `room` more on the field: the company's own other
-   *  platoons first. Returns the platoons added. */
+   *  platoons first. Returns the platoons added. `c.wave` = { n, att }: what was there before them, so that `build` can say
+   *  which platoons are the second wave (they stand behind the first, and wait for it). */
   function wave(c, want, when, room) {
     var f = c && FORMATIONS[c.id], n = 0, inf = null, arm = null;
     if (!f) return 0;
-    var N = lineOf(f).length, h0 = headsOf(c, when);
+    delete c.wave;
+    var N = lineOf(f).length, h0 = headsOf(c, when), before = { n: c.n || N, att: Object.assign({}, c.att) };
     if (room == null) room = 1e9;
     attachmentsFor(f.nat, when, false).forEach(function (a) { if (a.cat === 'infantry' && !inf) inf = a; if (a.cat === 'armour' && c.att[a.id] && !arm) arm = a; });
-    var add = function (up, back) { up(); if (headsOf(c, when) - h0 > room) { back(); return false; } n++; return true; }, short = function () { return weigh(c, when) < want * 0.95; };
+    // whole platoons: one that does not fit the field, or that would carry the force further past the odds than it is short of them, stays behind
+    var add = function (up, back) { var was = weigh(c, when); up(); if (headsOf(c, when) - h0 > room || weigh(c, when) - want > want - was) { back(); return false; } n++; return true; }, short = function () { return weigh(c, when) < want * 0.95; };
     while (c.n && short()) { var was = c.n; if (!add(function () { c.n = was + 1 >= N ? 0 : was + 1; }, function () { c.n = was; })) break; }
     while (!c.n && inf && short() && (c.att[inf.id] | 0) < inf.max) { if (!add(function () { c.att[inf.id] = (c.att[inf.id] | 0) + 1; }, function () { if (!--c.att[inf.id]) delete c.att[inf.id]; })) break; }
     if (arm && short() && c.att[arm.id] + 1 <= arm.max) { var had = c.att[arm.id]; add(function () { c.att[arm.id] = had < 1 ? 1 : had + 1; }, function () { c.att[arm.id] = had; }); }
+    if (n) c.wave = before;
     return n;
   }
 
@@ -1372,7 +1376,7 @@
    *    0 | 2 }, att: { attachment: n }, ride: do the vehicles come, name } */
   function choice(id, o) {
     o = o || {};
-    return { id: id, n: o.n | 0, tank: o.tank | 0, str: o.str || 1, q: o.q == null ? null : o.q, off: o.off || {}, lost: o.lost || {}, vet: o.vet || {}, att: o.att || {}, ride: o.ride !== false, name: o.name || '' };
+    return { id: id, n: o.n | 0, tank: o.tank | 0, str: o.str || 1, q: o.q == null ? null : o.q, off: o.off || {}, lost: o.lost || {}, vet: o.vet || {}, att: o.att || {}, ride: o.ride !== false, name: o.name || '', wave: o.wave || null };
   }
   /** …made safe: what a remembered or hand-written choice may ask for. A map's
    *  `hist122.forces` side may say `formation` for `id` and `attach` for `att`. */
@@ -1386,6 +1390,10 @@
     out.n = c.size === 'platoon' ? 1 : c.size === 'company' ? 0 : clampN(c.n, 0, 9);
     if (out.n >= lineOf(f).length) out.n = 0;
     out.q = c.q === 0 || c.q === 1 || c.q === 2 ? c.q : null;
+    if (c.wave && c.wave.n > 0) {                       // the platoons that come second (`wave`), as long as there are more than that
+      out.wave = { n: clampN(c.wave.n, 1, 9), att: {} };
+      for (k in (c.wave.att || {})) if (ATTACH[k] && +c.wave.att[k] > 0) out.wave.att[k] = +c.wave.att[k];
+    }
     out.ride = c.ride !== false;
     out.name = String(c.name || '').slice(0, 60);
     for (k in (c.off || {})) if (c.off[k] && f.parts[+k]) out.off[+k] = 1;
@@ -1441,6 +1449,7 @@
       if (sq.length) out.push({ key: String(pi), name: name, arm: p.arm, paper: p.paper, off: !!c.off[pi], att: null, squads: sq });
       else if (p.paper) out.push({ key: String(pi), name: p.name, arm: p.arm, paper: p.paper, off: true, att: null, squads: [] });
     });
+    if (c.wave) { var L0 = lineOf(f); out.forEach(function (g) { if (L0.indexOf(+g.key) >= c.wave.n) g.wave = true; }); }      // the platoons of the second wave
     if (line) {                                    // a platoon on its own comes first, then what the company gave it
       var rank = function (g) { return g.arm === 'hq' || +g.key === 0 && f.kind === 'armour' ? 0 : line.indexOf(+g.key) >= 0 ? 1 : 2; };
       out = out.map(function (g, i) { return { g: g, i: i }; }).sort(function (a, b) { return rank(a.g) - rank(b.g) || a.i - b.i; }).map(function (x) { return x.g; });
@@ -1465,6 +1474,7 @@
         if (!sq.length) continue;
         if (!g || apart) {
           g = { key: 'a.' + id + (apart ? '.' + i : ''), name: whole + (apart && n > 1 && whole === nm[0] ? ' ' + (i + 1) : ''), arm: ARM_OF_CAT[a.cat], paper: 0, off: false, att: id, squads: [] };
+          if (c.wave && apart && i >= Math.ceil(c.wave.att[id] || 0)) g.wave = true;
           out.push(g);
         } else { g.name = nm[nm.length - 1]; }
         sq.forEach(function (s) { g.squads.push(s); });
@@ -1545,18 +1555,40 @@
    *  abreast with its headquarters behind them; the company headquarters and
    *  the support weapons go behind the centre, armour on the flanks and
    *  between, guns and vehicles last. */
-  var LANE = 11, ROW = 9;
+  var LANE = 11, ROW = 9, BACK2 = 20, FRONT = 46, SUPP = 26;
   function lay(groups, lines, fwd, G) {
-    var px = -fwd.z, pz = fwd.x, zs = lines.map(function (z) { return { cx: z.cx, cz: z.cz }; });
+    var px = -fwd.z, pz = fwd.x, zs = lines.map(function (z) { return { cx: z.cx, cz: z.cz, w: z.w || 1 }; });
     zs.sort(function (a, b) { return (a.cx * px + a.cz * pz) - (b.cx * px + b.cz * pz); });
-    var nz = zs.length, mid = (nz - 1) >> 1, deep = zs.map(function () { return 0; }), out = [];
+    var nz = zs.length, mid = (nz - 1) >> 1, deep, out = [];
     var put = function (zi, g, s, lat, back) { out.push({ g: g, s: s, zi: zi, lat: lat, back: back }); };
     var live = groups.map(function (g) { return { g: g, sq: g.squads.filter(function (s) { return s.on; }) }; }).filter(function (x) { return x.sq.length; });
-    var of = function (arms) { return live.filter(function (x) { return arms.indexOf(x.g.arm) >= 0; }); };
+    var of = function (arms) { return live.filter(function (x) { return arms.indexOf(x.g.arm) >= 0 && !x.g.wave; }); }, second = live.filter(function (x) { return x.g.wave; });
     var foot = of(['infantry', 'engineers']), tanks = of(['armour']), front = foot.length ? foot : tanks;
     // the platoons in line, one to a start line; more than there are lines form a second wave behind
     var nl = Math.min(nz, front.length), pick = [], i;
     for (i = 0; i < nl; i++) pick.push(nl === 1 ? mid : Math.round(i * (nz - 1) / (nl - 1)));
+    // WHAT FIGHTS TOGETHER STANDS TOGETHER. The stock maps put a platoon's worth of men on five start lines a mile across, and
+    // a platoon dealt over them had its machine guns half a mile from its riflemen. The force stands on the start line in the
+    // middle of the map's own men, its platoons at most FRONT cells apart, its supports within SUPP cells to either side.
+    if (nz > 1) {
+      var lat = zs.map(function (z) { return z.cx * px + z.cz * pz; }), dep = zs.map(function (z) { return z.cx * fwd.x + z.cz * fwd.z; }), sw = 0, sl = 0, sd = 0, bd = Infinity;
+      zs.forEach(function (z, k) { sw += z.w; sl += z.w * lat[k]; sd += z.w * dep[k]; });
+      zs.forEach(function (z, k) { var a = lat[k] - sl / sw, b = dep[k] - sd / sw, q = a * a + b * b; if (q < bd) { bd = q; mid = k; } });
+      var M = zs[mid], lo = lat[0], hi = lat[nz - 1], gap = nl > 1 ? (hi - lo) / (nl - 1) : 0, want = null;
+      if (nl === 1) want = [Math.max(lo, lat[mid] - SUPP), lat[mid], Math.min(hi, lat[mid] + SUPP)].filter(function (v, k) { return k === 1 || Math.abs(v - lat[mid]) >= LANE; });
+      else if (gap > FRONT || nl < nz) {
+        gap = Math.min(FRONT, gap);
+        var half = gap * (nl - 1) / 2, c = Math.max(lo + half, Math.min(hi - half, lat[mid]));
+        for (want = [], i = 0; i < nl; i++) want.push(c - half + i * gap);
+      }
+      if (want) {
+        zs = want.map(function (v) { var d = v - lat[mid]; return { cx: clampN(M.cx + px * d, 7, G - 8), cz: clampN(M.cz + pz * d, 7, G - 8), w: 1 }; });
+        nz = zs.length;
+        pick = nl === 1 ? [want.indexOf(lat[mid])] : want.map(function (v, k) { return k; });
+        mid = nl === 1 ? pick[0] : (nz - 1) >> 1;
+      }
+    }
+    deep = zs.map(function () { return 0; });
     front.forEach(function (x, i) {
       var zi = pick[i % nl], base = deep[zi], wide = x.g.arm === 'armour' ? 13 : LANE;
       var cars = x.sq.filter(function (s) { return s.veh && x.g.arm !== 'armour'; });
@@ -1590,6 +1622,12 @@
     behind(of(['recon']), 12, 8);
     behind(of(['artillery']), 14, 9);
     behind(of(['transport']), 14, 9);
+    // the second wave in its assembly area, a hundred metres and more behind the first (`Game._deployEchelon`'s ECHELON_BACK)
+    second.forEach(function (x, i) {
+      var zi = second.length === 1 ? mid : Math.round(i % nz), base = Math.max(BACK2, deep[zi] + 4), wide = x.g.arm === 'armour' ? 13 : LANE;
+      x.sq.forEach(function (s, k) { put(zi, x.g, s, (k % 3 - (Math.min(3, x.sq.length - Math.floor(k / 3) * 3) - 1) / 2) * wide, base + Math.floor(k / 3) * ROW); });
+      deep[zi] = base + Math.ceil(x.sq.length / 3) * ROW;
+    });
     // room behind each line to the map's edge: a deep column closes up rather than leave the map
     zs.forEach(function (z, zi) {
       var need = 0, room = Infinity;
@@ -1599,8 +1637,8 @@
       var k = need > room ? Math.max(0.35, room / need) : 1;
       out.forEach(function (p) {
         if (p.zi !== zi) return;
-        p.x = clampN(z.cx + px * p.lat - fwd.x * p.back * k, 3, G - 4);
-        p.z = clampN(z.cz + pz * p.lat - fwd.z * p.back * k, 3, G - 4);
+        p.x = clampN(z.cx + px * p.lat - fwd.x * p.back * k, 7, G - 8);
+        p.z = clampN(z.cz + pz * p.lat - fwd.z * p.back * k, 7, G - 8);
       });
     });
     return out;

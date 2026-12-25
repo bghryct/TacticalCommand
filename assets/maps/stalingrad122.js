@@ -43,10 +43,13 @@
       else if (k === STREET) T.type[g] = C.main[i] ? (u < 0.05 && CM._edge(K, N, cx, cz) ? Y.cityrubble : cz < 78 ? Y.dirttrack : n < 0.80 ? Y.cobble : Y.gravel) : (u < 0.05 ? Y.cityrubble : n < 0.72 ? Y.dirttrack : Y.gravel);
       else if (k === SQUARE) T.type[g] = cx > 240 ? (n < 0.40 ? Y.dirttrack : n < 0.62 ? Y.gravel : n < 0.74 ? Y.mud : u < 0.12 ? Y.cityrubble : u < 0.5 ? Y.heath : Y.dirttrack) : (u < 0.05 ? Y.cityrubble : Y.cobble);
       else if (k === PARK) T.type[g] = n < 0.50 ? Y.heath : n < 0.70 ? Y.mud : Y.dirttrack;
-      else if (k === RAIL) T.type[g] = n < 0.72 ? Y.gravel : Y.ash;
+      else if (k === RAIL) T.type[g] = n < 0.72 || u < 0.6 ? Y.gravel : Y.ash;
       else if (k === LANDMARK || k === PUBLIC) T.type[g] = Y.cityrubble;
-      else if (C.plot[i]) T.type[g] = u < 0.62 ? Y.ash : u < 0.88 ? Y.cityrubble : Y.rubble;
-      else T.type[g] = n < 0.26 ? Y.ash : n < 0.40 ? (u < 0.5 ? Y.cityrubble : Y.gravel) : n < 0.66 ? Y.dirttrack : n < 0.76 ? Y.mud : u < 0.62 ? Y.heath : u < 0.86 ? Y.dirttrack : Y.gravel;
+      // (ash is nearly black: a quarter of every yard in it, in patches of thirty metres, read from above as stains. It lies where a house
+      // burnt, broken up with its rubble, and thinly over whole quarters that burnt together; the yards are earth)
+      else if (C.plot[i]) T.type[g] = u < 0.26 ? Y.ash : u < 0.66 ? Y.cityrubble : u < 0.86 ? Y.gravel : Y.rubble;
+      else if (clump(x, z, 15, 8) < 0.24 && u < 0.5) T.type[g] = u < 0.14 ? Y.ash : u < 0.34 ? Y.gravel : Y.cityrubble;
+      else T.type[g] = n < 0.22 ? (u < 0.5 ? Y.cityrubble : Y.gravel) : n < 0.64 ? Y.dirttrack : n < 0.72 ? Y.mud : u < 0.62 ? Y.heath : u < 0.86 ? Y.dirttrack : Y.gravel;
       if (k === YARD && !CM._beside(K, N, cx, cz)) T.h[g] += (u * 0.05 + Math.max(0, w - 0.55) * 0.34);
     }
     C.areas.forEach(function (a) {
@@ -54,10 +57,10 @@
       for (var q = 0; q < N * N; q++) {
         if (!a.m[q] || (K[q] !== YARD && K[q] !== PARK)) continue;
         var ax = q % N, az = (q / N) | 0, gi = (az + off) * G + ax + off, v = clump(ax, az, 5, 5), e = hsh(ax, az, 6);
-        T.type[gi] = a.surf === 'bluff' ? (v < 0.42 ? Y.dirttrack : v < 0.60 ? Y.heath : v < 0.74 ? Y.mud : v < 0.92 ? Y.gravel : Y.ash) : a.surf === 'shore' ? (v < 0.50 ? Y.sand : v < 0.74 ? Y.gravel : v < 0.90 ? Y.dirttrack : Y.cityrubble)
-          : a.surf === 'railyard' ? (v < 0.44 ? Y.gravel : v < 0.72 ? Y.ash : v < 0.88 ? Y.dirttrack : Y.cityrubble) : a.surf === 'setts' ? (v < 0.42 ? Y.cobble : v < 0.60 ? Y.cityrubble : v < 0.80 ? Y.ash : Y.dirttrack)
+        T.type[gi] = a.surf === 'bluff' ? (v < 0.42 ? Y.dirttrack : v < 0.60 ? Y.heath : v < 0.74 ? Y.mud : Y.gravel) : a.surf === 'shore' ? (v < 0.50 ? Y.sand : v < 0.74 ? Y.gravel : v < 0.90 ? Y.dirttrack : Y.cityrubble)
+          : a.surf === 'railyard' ? (v < 0.44 ? Y.gravel : v < 0.72 ? (e < 0.4 ? Y.ash : Y.gravel) : v < 0.88 ? Y.dirttrack : Y.cityrubble) : a.surf === 'setts' ? (v < 0.42 ? Y.cobble : v < 0.60 ? Y.cityrubble : v < 0.80 ? (e < 0.3 ? Y.ash : Y.gravel) : Y.dirttrack)
           : a.surf === 'park' ? (v < 0.40 ? Y.heath : v < 0.66 ? Y.mud : e < 0.15 ? Y.cityrubble : Y.dirttrack) : a.surf === 'sport' ? (v < 0.5 ? Y.heath : Y.dirttrack) : a.surf === 'ravine' ? (v < 0.5 ? Y.heath : v < 0.8 ? Y.mud : Y.gravel)
-          : (v < 0.30 ? Y.cityrubble : v < 0.50 ? Y.dirttrack : v < 0.66 ? Y.gravel : v < 0.80 ? Y.mud : v < 0.90 ? Y.heath : Y.ash);
+          : (v < 0.30 ? Y.cityrubble : v < 0.50 ? Y.dirttrack : v < 0.66 ? Y.gravel : v < 0.80 ? Y.mud : Y.heath);
       }
     });
     T._levelLock = { y: C.D.water * HSCALE, of: window.game && window.game.mapDef };
@@ -112,8 +115,68 @@
     if (!n) return; var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Q, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(R, 3)); g.setIndex(I); g.computeBoundingSphere();
     var rw = L.rw, M = rw._chimneys = new THREE.Mesh(g, S.mat); M.castShadow = M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); rw.add(M); var gone = function () { rw.geometry.removeEventListener('dispose', gone); g.dispose(); }; rw.geometry.addEventListener('dispose', gone);
   }
+  /** THE HOLES OF THE HEAVY BOMBS. The pipeline's are five to eight metres in radius, less than a cell and a half: on this ground, whose
+   *  heights stand six metres apart, a smudge. Fewer, and of the size a thousand kilos leaves: a dish three cells across with earth
+   *  thrown up round it. */
+  function bombs(c, C, off, n) {
+    if (!c.crater) return 0; var K = C.kind, S = c.STR, T = c.T, done = 0;
+    for (var i = 0; i < n * 24 && done < n; i++) {
+      var x = 5 + Math.floor(hsh(i, 1, 140) * (N - 10)), z = 5 + Math.floor(hsh(i, 2, 140) * (N - 10)), ok = true, k0 = K[z * N + x], a, b; if (!(k0 === PARK || (k0 === YARD && C.open[z * N + x]) || (k0 === SQUARE && hsh(i, 3, 140) < 0.6))) continue;
+      for (b = -3; b <= 3 && ok; b++) for (a = -3; a <= 3; a++) { var k = K[(z + b) * N + x + a]; if (k === STREET || k === RAIL || k === WATER || k === LANDMARK || k === PUBLIC || (S && S.mask[(z + b + off) * c.G + x + a + off])) { ok = false; break; } }
+      if (!ok) continue; var u = hsh(i, 4, 140), R = 9.5 + 4 * u, rc = R / 6; c.crater(x + off, z + off, R, 2.6 + 1.4 * u, TYPE.mud, TYPE.gravel); done++;
+      for (b = -4; b <= 4; b++) for (a = -4; a <= 4; a++) { var d = Math.hypot(a, b) - rc; if (d > 0.15 && d < 1.5) T.h[(z + b + off) * c.G + x + a + off] += 0.30 * (1 - Math.abs(d - 0.6) / 1.1) * (0.6 + 0.7 * hsh(x + a, z + b, 141)); }
+    }
+    return done;
+  }
+
+  /** THE COUNTRY BEYOND THE SHEET. Pavlov's House stands two hundred and fifty metres from the edge of the map, and the field ended there in
+   *  a straight line with flat grey behind it. The margin of the map is laid on once more, mirrored at the edge: the same ground at the
+   *  same heights where the two meet, in the terrain's own material, and the far level of the houses that stand along it (`mirror`); on
+   *  the river's side the water goes on. Drawing only: nobody walks there and nothing is hit there. */
+  function beyond(S) {
+    var L = S.lod122, T = S.terrain, m = T && T.mesh, A = m && m.geometry && m.geometry.attributes; if (!L || !L.rw || L.rw._beyond || !window.THREE || !A || !A.color) return;
+    var G = GRID, e = G - 1, far = [84, 70, 56, 44, 34, 25, 17, 10, 5, 2], ax = far.map(function (d) { return -d; }).concat([1]), i, j, k;
+    for (i = 6; i < e - 5; i += 5) ax.push(i); ax.push(e - 1); for (i = far.length - 1; i >= 0; i--) ax.push(e + far[i]);
+    var n = ax.length, id = new Int32Array(n * n).fill(-1), from = [], P = [], I = [], back = function (g) { return g < 0 ? -g : g > e ? 2 * e - g : g; };
+    var inn = function (a) { return ax[a] >= 1 && ax[a + 1] <= e - 1; };
+    var at = function (a, b) { var q = b * n + a; if (id[q] < 0) { id[q] = from.length; from.push([ax[a], ax[b]]); } return id[q]; };
+    for (j = 0; j + 1 < n; j++) for (i = 0; i + 1 < n; i++) { if ((inn(i) && inn(j)) || ax[j + 1] > e) continue; var a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1); I.push(a, d, b, b, d, c); }
+    var g = new THREE.BufferGeometry(), nv = from.length, src = from.map(function (v) { return back(v[1]) * G + back(v[0]); });
+    Object.keys(A).forEach(function (name) {
+      var s = A[name], w = s.itemSize, o = new s.array.constructor(nv * w); for (var v = 0; v < nv; v++) for (var q = 0; q < w; q++) o[v * w + q] = s.array[src[v] * w + q];
+      if (name === 'position') for (v = 0; v < nv; v++) { var gx = from[v][0], gz = from[v][1]; o[v * 3] = cellCenter(gx); o[v * 3 + 2] = cellCenter(gz); if (gx >= 0 && gx <= e && gz >= 0 && gz <= e) o[v * 3 + 1] -= 0.06; }
+      if (name === 'normal') for (v = 0; v < nv; v++) { if (from[v][0] < 0 || from[v][0] > e) o[v * 3] *= -1; if (from[v][1] < 0 || from[v][1] > e) o[v * 3 + 2] *= -1; }
+      g.setAttribute(name, new THREE.BufferAttribute(o, w, s.normalized));
+    });
+    g.setIndex(I); g.computeBoundingSphere();
+    var rw = L.rw, M = rw._beyond = new THREE.Mesh(g, m.material); Object.defineProperty(M, 'material', { get: function () { return m.material; }, set: function () { } });      // the terrain's, whatever it wears
+    M.receiveShadow = true; M.castShadow = false; M.matrixAutoUpdate = false; M.updateMatrix(); rw.add(M);
+    // the Volga, down the stream and up it and across
+    var x0 = cellCenter(-84), x1 = cellCenter(e + 84), z0 = cellCenter(Math.round(G * 0.62)), z1 = cellCenter(e + 84), xa = cellCenter(1), xb = cellCenter(e - 1), ze = cellCenter(e - 1), y = T.waterY - 0.02, W = new THREE.BufferGeometry(), wp = [], wi = [];
+    [[x0, z0, xa, z1], [xb, z0, x1, z1], [xa, ze, xb, z1]].forEach(function (r) { var q = wp.length / 3; wp.push(r[0], y, r[1], r[2], y, r[1], r[2], y, r[3], r[0], y, r[3]); wi.push(q, q + 2, q + 1, q, q + 3, q + 2); });
+    W.setAttribute('position', new THREE.Float32BufferAttribute(wp, 3)); W.setAttribute('normal', new THREE.Float32BufferAttribute(wp.map(function (v, q) { return q % 3 === 1 ? 1 : 0; }), 3)); W.setIndex(wi); W.computeBoundingSphere();
+    var wm = T.backdrop && T.backdrop.material.clone(); if (wm) { wm.color.setRGB(WATERC[0], WATERC[1], WATERC[2]); var R = new THREE.Mesh(W, wm); R.receiveShadow = false; R.matrixAutoUpdate = false; R.updateMatrix(); rw.add(R); }
+    var gone = function () { rw.geometry.removeEventListener('dispose', gone); g.dispose(); W.dispose(); if (wm) wm.dispose(); }; rw.geometry.addEventListener('dispose', gone);
+  }
+  var WATERC = [0.045, 0.075, 0.085];
+  /** the houses along the three landward edges once more behind them, mirrored with their ground: the far level's own tiles */
+  function mirror(S, t, c) {
+    if (!t.mesh || !t.full || !CM.live || CM.live.key !== 'stalingrad') return; var LOD = CM.lod, n = Math.ceil(S.NC / LOD.TILE), a = (c.cx / LOD.TILE) | 0, b = (c.cz / LOD.TILE) | 0, lo = cellCenter(0) * 2, hi = cellCenter(GRID - 1) * 2, E = [];
+    if (a === 0) E.push([0, lo]); if (a === n - 1) E.push([0, hi]); if (b === 0) E.push([2, lo]); if (!E.length) return;
+    t.mir = E.map(function (q) {
+      var A = t.mesh.geometry.attributes, g = new THREE.BufferGeometry(), nv = t.vn, w = q[0];
+      ['position', 'normal', 'color', 'cw'].forEach(function (k) { var s = A[k], o = s.array.slice(0, nv * s.itemSize), v; if (k === 'position') for (v = w; v < o.length; v += 3) o[v] = q[1] - o[v]; if (k === 'normal') for (v = w; v < o.length; v += s.itemSize) o[v] = o[v] === -128 ? 127 : -o[v]; g.setAttribute(k, new THREE.BufferAttribute(o, s.itemSize, s.normalized)); });
+      var f = t.full.slice(0, t.ni); for (var v = 0; v < f.length; v += 3) { var h = f[v + 1]; f[v + 1] = f[v + 2]; f[v + 2] = h; } g.setIndex(new THREE.BufferAttribute(f, 1)); g.computeBoundingSphere();
+      var M = new THREE.Mesh(g, t.mesh.material); M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); S.group.add(M); return M; });
+  }
+  if (CM.lod && CM.lod.buildTile && !CM.lod._mir122) {
+    CM.lod._mir122 = true; var build = CM.lod.buildTile, drop = CM.lod.dropTile;
+    CM.lod.dropTile = function (S, t) { if (t.mir) { t.mir.forEach(function (M) { S.group.remove(M); M.geometry.dispose(); }); t.mir = null; } return drop.call(CM.lod, S, t); };
+    CM.lod.buildTile = function (S, t, c) { var r = build.call(CM.lod, S, t, c); if (window.cosmeticScope) window.cosmeticScope(function () { mirror(S, t, c); }); else mirror(S, t, c); return r; };
+  }
+
   // drawn with the tracks, once the ground is as it finally is, and taken down with them
-  var tracks = CM.railway; CM.railway = function (S) { tracks.call(CM, S); if (CM.live && CM.live.key === 'stalingrad' && S.lod122 && S.lod122.rw && !S.lod122.rw._chimneys) { if (window.cosmeticScope) window.cosmeticScope(function () { chimneys(S); }); else chimneys(S); } };
+  var tracks = CM.railway; CM.railway = function (S) { tracks.call(CM, S); if (CM.live && CM.live.key === 'stalingrad' && S.lod122 && S.lod122.rw && !S.lod122.rw._chimneys) { var all = function () { chimneys(S); beyond(S); }; if (window.cosmeticScope) window.cosmeticScope(all); else all(); } };
 
   /** kerbs are drawn along C.main: only where the street runs with the grid, or they step like a saw */
   function straight(C) {
@@ -129,11 +192,11 @@
     C.D.landmarks.forEach(function (q) {
       var P = { pavlov_house: { f: 4, mat: 'stone' }, gerhardt_mill: { f: 4, mat: 'brick', state: 'roofless' }, stalingrad_station: { f: 3, mat: 'stone' }, univermag: { f: 4, mat: 'stone', L: 3 } }[q.id]; if (!P || REG[q.id]) return;
       var x0 = Math.round(q.x - q.w / 2), z0 = Math.round(q.z - q.d / 2), runs = []; for (var z = 0; z < q.d; z++) runs.push(z0 + z, x0, P.L && z >= P.L ? P.L : q.w); stand.push({ name: q.name, f: P.f, plan: 'rooms', mat: P.mat, state: P.state || 'gutted', runs: runs }); });
-    var was = { ground: CM.ground, dress: CM.dress, line: CM.line, viaduct: CM.viaduct }, pub = C.D.publics; CM.ground = ground; CM.dress = dress;
+    var was = { ground: CM.ground, dress: CM.dress, line: CM.line, viaduct: CM.viaduct, bombs: CM.bombs }, pub = C.D.publics; CM.ground = ground; CM.dress = dress; CM.bombs = bombs;
     CM.line = CM.viaduct = function () { return 0; };                                // no closed street fronts: these houses stood free; and the railway lies level with the town, no viaduct
     // Zabolotny's House, the twin across the branch line, was shelled down to its lower storeys while the other was held
     C.D.publics = pub.map(function (q) { return OCTOBER && /^Zabolotny/.test(q.name) ? Object.assign({}, q, { f: 2, state: 'roofless' }) : q; }).concat(stand);
-    try { CM.lay(c, 'stalingrad', { bombs: 90, trams: [[142.6, 151, 88], [201, 134.5, -10], [172, 128.5, -11], [118, 233.6, -3], [250.5, 186, 100], [91, 113, -9]] }); } finally { C.D.publics = pub; for (var k in was) CM[k] = was[k]; }
+    try { CM.lay(c, 'stalingrad', { bombs: 34, trams: [[142.6, 151, 88], [201, 134.5, -10], [172, 128.5, -11], [118, 233.6, -3], [250.5, 186, 100], [91, 113, -9]] }); } finally { C.D.publics = pub; for (var k in was) CM[k] = was[k]; }
     if (window.document) C.main = straight(C);
   }
 
@@ -153,10 +216,10 @@
       situation: 'Eight days ago the 13th Guards came over the river under fire and went up the bank with what they could carry. The station has changed hands more times than anyone has counted. The timber quarters burnt in August; between the chimneys you can see from the railway to the water. We hold the strip along the bluff, the mill, the State Bank, and an outpost in the four-storey house on the 9th of January Square.',
       mission: 'Keep them off the landing. Everything we eat and fire comes over at that pier after dark, and the wounded go back from it. Hold the House of the Specialists and the mill, and make them pay for each house between the Red Square and the river.',
       intel: '71st Infantry Division from the station and the Red Square, 295th from the slope beyond the railway, with assault guns and tanks in twos and threes and dive bombers overhead by day. They come behind the guns, house by house, and stop when it gets dark.',
-      history: 'By the end of September the Germans had the station, the Red Square and the southern landing, and had cut through to the river in places. They never took the mill. The house on the square was lost, and taken back on the night of the 27th by four men under Sergeant Pavlov, whose name it has had ever since. (Laid on the German Army’s own plan of October 1942, Library of Congress; street plan checked with © OpenStreetMap contributors.)',
+      history: 'By the end of September the Germans had the station, the Red Square and the southern landing, and had cut through to the river in places. They never took the mill. The house on the square was lost, and taken back on the night of the 27th by four men under Sergeant Pavlov, whose name it has had ever since.',
     },
     hist122: {
-      type: 'urban', attacker: 2, clockMin: 75, date: '22 September 1942',
+      type: 'urban', attacker: 2, clockMin: 75, date: '22 September 1942', key: 'Central Landing',
       zones: {
         1: [r(-230, -745, 560, -420, true), r(560, -640, 1110, -290, true), r(330, -420, 700, -210, true)],
         2: [r(-790, 20, -120, 420), r(-120, 140, 700, 330), r(-790, -320, -640, 20), r(330, 340, 900, 520)],
@@ -205,20 +268,22 @@
         history: 'Four men of the 42nd Guards Regiment under Sergeant Pavlov went into the house that night and cleared it. Reinforced to some two dozen, with a trench dug back to the mill, it was held for fifty-eight days. Its twin across the branch line, Zabolotny’s, was shelled to the ground.',
       },
       hist122: {
-        type: 'counter', attacker: 1, clockMin: 45, date: '27 September 1942',
-        zones: { 1: [r(560, -640, 1110, -400), r(330, -520, 620, -420)], 2: [r(380, -300, 990, 60, true), r(700, 60, 1000, 130)] },
-        forces: { 1: { id: 'sov_storm_42', name: 'Storm groups of the 42nd Guards Rifle Regiment', att: { sov_82: 1, sov_sap: 2, sov_smgs: 1 } }, 2: { id: 'ger_rifle_40', name: '295. Infanterie-Division', str: 0.5, att: { ger_smgs: 1, ger_8cm: 1, ger_snip: 1 } } },
+        type: 'counter', attacker: 1, clockMin: 45, date: '27 September 1942', key: 'Pavlov’s House',
+        // the garrison has the house itself; the groups form up behind the mill and the waterworks, a hundred and twenty metres off, and it is dark
+        zones: { 1: [r(560, -640, 1110, -484), r(330, -540, 560, -440)], 2: [r(800, -372, 990, 60, true), r(380, -300, 800, 60, true), r(700, 60, 1000, 130)] },
+        forces: { 1: { id: 'sov_storm_42', name: 'Storm groups of the 42nd Guards Rifle Regiment', att: { sov_82: 1, sov_sap: 2, sov_smgs: 1 } }, 2: { id: 'ger_rifle_40', name: '295. Infanterie-Division', str: 0.4, att: { ger_smgs: 1 } } },
       },
       win: { kind: 'seize', team: 1, flags: ['Pavlov’s House', '9th of January Square'], before: 30 * 60,
         win: 'The house is ours, from the cellar to the roof. By daylight there is a Maxim on the third floor and wire across the square.',
         lose: 'It is light, and they are still in the house. Nothing can cross that square now.' },
       deploy: function (o) {
         var deploy = o.deploy, gx = o.gx, d = function (x, y, t, l) { deploy(gx(F(gx_(x))), gx(F(gz_(y))), t, l); };
-        d(880, -430, 1, ['sovofficer', 'sovsanin', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovdp28', 'maxim', 'sovptrd']); d(820, -470, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28']); d(700, -490, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28', 'maxim']);
-        d(980, -470, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsniper']); d(600, -500, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovdp28', 'sovptrd', 'sovsapper']); d(860, -560, 1, ['sovmortar', 'sovmortar', 'sovrifle']);
-        d(1040, -480, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28']); d(760, -560, 1, ['sovofficer', 'sovsanin', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'maxim']);
-        d(868, -294, 2, ['germp40', 'gergren', 'gergren', 'mg34']); d(828, -290, 2, ['gergren', 'gergren', 'gergren']); d(712, -230, 2, ['gerofficer', 'gersani', 'gergren', 'gergren', 'mg34']); d(900, -110, 2, ['germp40', 'gergren', 'gergren', 'mg34']);
-        d(620, -130, 2, ['gergren', 'gergren', 'gergren', 'gerpak38']); d(560, 20, 2, ['germortar', 'gergren', 'gergren']);
+        d(884, -500, 1, ['sovofficer', 'sovsanin', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovdp28', 'maxim', 'sovptrd']); d(822, -496, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28']); d(700, -490, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28', 'maxim']);
+        d(984, -498, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsniper']); d(600, -500, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovdp28', 'sovptrd', 'sovsapper']); d(860, -560, 1, ['sovmortar', 'sovrifle']);
+        d(1040, -504, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28']); d(760, -560, 1, ['sovofficer', 'sovsanin', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'maxim']);
+        // (the game makes a detachment of rifles up to a section: three of them are the few men the history has round the square)
+        d(868, -310, 2, ['germp40', 'gergren', 'gergren', 'mg34']); d(712, -230, 2, ['gerofficer', 'gersani', 'gergren', 'gergren', 'mg34']); d(900, -110, 2, ['germp40', 'gergren', 'gergren', 'mg34']);
+        d(620, -130, 2, ['gerpak38']);
       },
     }));
     // ---- and the third: October, the siege of the house
@@ -234,8 +299,8 @@
         history: 'Some two dozen men under Lieutenant Afanasyev and Sergeant Pavlov, of half a dozen peoples of the Union, held the building until the counter-offensive relieved them on 24 November, fifty-eight days in all. It was one of the first houses the city built up again, and people live in it; the mill still stands as it was left.',
       },
       hist122: {
-        type: 'laststand', attacker: 2, clockMin: 50, date: '4 October 1942',
-        zones: { 1: [r(800, -375, 910, -290, true), r(810, -510, 1000, -376, true), r(640, -530, 800, -400, true)], 2: [r(420, -200, 760, 130), r(760, -20, 1110, 120), r(1010, -330, 1110, -30)] },
+        type: 'laststand', attacker: 2, clockMin: 50, date: '4 October 1942', key: 'Pavlov’s House',
+        zones: { 1: [r(792, -378, 928, -282, true), r(810, -510, 1000, -378, true), r(640, -530, 800, -400, true)], 2: [r(420, 0, 690, 190), r(690, 0, 1110, 170)] },      // behind the houses north of the square, three hundred metres from the windows of the house
         forces: { 1: { id: 'sov_storm_42', name: '42nd Guards Rifle Regiment, the garrison of the house and the mill', att: { sov_max: 1, sov_82: 1, sov_ptr: 2, sov_sap: 1, sov_snip: 1, sov_45: 1 } }, 2: { id: 'ger_rifle_40', name: '295. Infanterie-Division', att: { ger_zug: 2, ger_stugs: 1, ger_pion: 1, ger_smgs: 1, ger_8cm: 1, ger_ig: 1, ger_flamm: 1, ger_snip: 1 } } },
       },
       terrain: october,
@@ -246,8 +311,8 @@
         var deploy = o.deploy, gx = o.gx, d = function (x, y, t, l) { deploy(gx(F(gx_(x))), gx(F(gz_(y))), t, l); };
         d(868, -330, 1, ['sovofficer', 'sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovdp28', 'maxim', 'sovptrd', 'sovptrd', 'sovsniper']); d(828, -340, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sovptrd']);
         d(890, -404, 1, ['sovsanin', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsapper']); d(912, -450, 1, ['sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'maxim', 'sovptrd', 'sovsniper']); d(700, -450, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim', 'sov45mm']); d(860, -490, 1, ['sovmortar', 'sovmortar', 'sovrifle']);
-        d(712, -130, 2, ['gerofficer', 'gersani', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gerengineer']); d(620, -120, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gerflame', 'gerengineer']); d(560, -80, 2, ['stug', 'stug', 'panzer3']);
-        d(880, 40, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gersniper']); d(1050, -160, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'leig18']); d(500, 40, 2, ['germortar', 'germortar', 'gergren', 'gergren']);
+        d(712, 24, 2, ['gerofficer', 'gersani', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gerengineer']); d(620, 20, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gerflame', 'gerengineer']); d(560, 70, 2, ['stug', 'stug', 'panzer3']);
+        d(880, 40, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gersniper']); d(1030, 30, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'leig18']); d(500, 40, 2, ['germortar', 'germortar', 'gergren', 'gergren']);
       },
     }));
   })();
