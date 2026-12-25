@@ -1031,7 +1031,7 @@ body.fpv #tacMap { display: none !important; }
 
 <div id="controlsHint">
   <kbd>WASD</kbd> Pan <kbd>Q/E</kbd> Rotate <kbd>MMB</kbd> Orbit <kbd>Scroll</kbd> Zoom<br>
-  <kbd>LMB</kbd> Select / Drag-box <kbd>RMB</kbd> Orders <kbd>Ctrl+Click</kbd> Attack ground<br>
+  <kbd>LMB</kbd> Select / Drag-box <kbd>RMB</kbd> Orders <kbd>Ctrl+Click</kbd> Fire on a window or the ground<br>
   <kbd>Space</kbd> Pause <kbd>Esc</kbd> Menu <kbd>Tab</kbd> Edit <kbd>Shift</kbd> Queue legs <kbd>1–9</kbd> Formations <kbd>0</kbd> Spacing <kbd>K</kbd> Smoke <kbd>O</kbd> Order lines <kbd>?</kbd> Help
 </div>
 
@@ -1071,6 +1071,7 @@ body.fpv #tacMap { display: none !important; }
       Your own dispersion is real: the crosshair blooms when you move, when you're suppressed and on sustained fire, and tightens when you go prone or aim down the sights.</li>
     <li><b>Order lines</b> (selected units): on-ground move paths in Close Combat's colours — <span style="color:#5294ff">blue move</span> / <span style="color:#ffd638">yellow sneak</span> / <span style="color:#b866ff">purple fast</span> — plus fire vectors — <span style="color:#ff3020">red direct</span> / <span style="color:#ff8c30">orange obstructed</span> / <span style="color:#ffd23a">yellow indirect</span></li>
     <li><b>Squads (dual-layer command):</b> select 2+ units and press <kbd>J</kbd> (or ⧉ Squad) to form a <b>squad</b> — each gets a coloured ground ring. Click any member to select the <b>whole squad</b>. A section fights as one: an order to any of its men, even one picked out with <kbd>Alt</kbd>-click, is carried out by the <b>whole section</b> together. In first person (<kbd>V</kbd>) the section follows the man you ride: it moves with him in open order, stops and goes prone when he does, and goes to ground when shells land. The squad leader (an officer if present) steadies the team's aim and recovers their suppression; being pinned spreads to squadmates. Squads move in their own formation (<kbd>1–9</kbd>). <kbd>Shift+J</kbd> splits units back out</li>
+    <li><b>Fire at a house:</b> choose <b>Fire</b> and point at a <b>window</b> (<kbd>Ctrl+Click</kbd> does the same at once): it is framed, and a line runs from each man to it, <b>green</b> if his shots get there, <b>yellow</b> if he can only reach a window beside it, <b>red</b> if he sees none of that front. Rifles and machine guns keep that window and the ones beside it shut; tanks and guns put high explosive into it, then into the others; a wall without a window is shelled till it is down. Men with no line to it go to a window or a corner from which they have one.</li>
     <li><b>Buildings:</b> right-click a <b>house/building</b> with infantry selected and choose <b>Enter building</b> to <b>occupy</b> it: that one house, each man at a window or door of his own, most of them towards the enemy you know of; whoever finds no room goes next door. Men in a house have <b>Upstairs</b>, <b>Downstairs</b> and <b>Leave building</b> on the same menu. Defenders gain hard cover and elevated sightlines from upper-floor windows. Dig them out with HE or flame. To take a house the enemy holds, choose <b>Clear building</b>: the section stacks at the door, throws a grenade into each room the enemy is known in and goes through it room by room, then holds it from its windows ("House cleared"). <b>Enter building</b> on a house the enemy is known to hold clears it the same way. A town the enemy has prepared is held from its houses: machine guns at the upper windows over the approaches, houses that cover each other's doors, men falling back room to room and a reserve that counter-attacks a lost house. Put fire on the windows before you cross the street. <kbd>U</kbd> leaves the building, by the door furthest from the enemy</li>
     <li><b>Cover &amp; foliage:</b> stone/brick/concrete walls, trenches and earthworks give hard cover; woods (pine, oak, scrub) and hedges conceal you and let some bullets whip through the leaves</li>
     <li><b>Transports:</b> right-click a friendly halftrack/truck/APC with infantry selected and choose <b>Board</b> (or press <kbd>Enter</kbd>) to <b>load</b> them for fast, armoured transport (safe from small arms). ▢ <b>Unload</b> to debark. A heavy AT hit that brews the transport wipes most of the squad inside</li>
@@ -1078,7 +1079,7 @@ body.fpv #tacMap { display: none !important; }
     <li><b>Order bar</b> (off by default — <i>More orders ▸ Show the order bar</i> brings it back along the bottom) — the Close Combat orders on the top row, every other order on the second, and the bar only shows what the current selection can actually perform: no Prone for a tank, no engineer charges without an engineer. The posture your men are already in is <b>lit gold</b>, and an order waiting for you to click a point on the map <b>pulses</b>, with the hint line under the bar telling you what it wants. Every button carries its hotkey.</li>
     <li><b>Keys without the menu</b> (the letters inside the menu are Close Combat's; these work any time a section is selected): <kbd>F</kbd> move fast · <kbd>N</kbd> sneak · <kbd>G</kbd> defend · <kbd>R</kbd> take cover · <kbd>P</kbd> prone · <kbd>M</kbd> assault · <kbd>Z</kbd> face/watch · <kbd>Y</kbd> dig in · <kbd>L</kbd> limber gun · <kbd>B</kbd> ambush · <kbd>C</kbd> hide · <kbd>H</kbd> hold · <kbd>X</kbd> stop · <kbd>I</kbd> LOS cone · <kbd>V</kbd> direct control (<kbd>Shift+V</kbd> fog of war)</li>
     <li><b>Assault</b> (<kbd>M</kbd>, then click an objective): the selection <b>bounds forward by fire-and-movement</b> — half the men go prone and suppress while the other half rush the next tranche, then they swap, all the way onto the objective. The classic way to cross open ground alive.</li>
-    <li><b>Engineers</b> (buttons): <b>Mine</b>, <b>Wire</b>, <b>Hedgehog</b>, <b>Demo</b> — select an engineer, click the button, then click a spot.</li>
+    <li><b>Engineers</b> (buttons): <b>Mine</b>, <b>Wire</b>, <b>Hedgehog</b>, <b>Demo</b> — select an engineer, click the button, then click a spot (hold <kbd>Shift</kbd> for several). He goes there and works, his section with him if it is far; a <b>Demo</b> charge clicked on the wall of a house opens the wall.</li>
     <li><kbd>Ctrl+Click</kbd> <b>area fire</b>: pound a ground spot — ranged units keep suppressing it until their ammo runs dry.</li>
     <li><b>The section is the unit of manoeuvre</b> — the commander gives orders to <b>squads</b>, not to men, and each one carries out a single task as a squad: <i>hold</i> an objective all-round and dug in, <i>base of fire</i> in cover with a sightline onto the objective, <i>bound</i> forward under its own covering fire, <i>assault</i> the last thirty metres under smoke, <i>counter-attack</i> ground just lost, sit in <i>reserve</i>, or <i>break contact</i> when the odds are bad. The fire element inside a section is the men with its heavy weapons — the MG42 team, the BAR man — so a German section and an American one behave differently without a single special case: theirs is built round the gun and takes it forward with the assault, ours stays put and shoots. Watch the Order of Battle panel: every section tells you what it is doing.</li>
     <li><b>The company plan</b> — the commander does not simply react to contact: he makes a <b>scheme of manoeuvre</b> and holds to it. A support-by-fire position is chosen because it <i>overlooks</i> the objective and sits on the opposite side from the assault; a flank is chosen because the ground there is <i>covered and unwatched</i> and because it is the side they are not facing. Then it runs in phases — <b>form up · win the firefight · work round · assault · consolidate</b> — and it does not go until the firefight is won. Watch the Order of Battle: a section reading <i>Working round (unseen)</i> is sneaking to its assembly area, <i>Formed up, waiting</i> is lying up in it holding its fire, and <i>Fire lifted</i> is the base of fire walking its rounds off the objective as the riflemen go in.</li>
@@ -1184,7 +1185,7 @@ body.fpv #tacMap { display: none !important; }
     <li>Height advantage grants bonus damage; attacking uphill is penalised.</li>
     <li>Mud slows movement to a crawl. Cliffs steeper than ~2 blocks can't be climbed.</li>
     <li>Craters deep enough will flood with water. You can dig moats with the Lower tool.</li>
-    <li>Your units defend themselves when idle but hold position while executing a move order — a retreat is a retreat.</li>
+    <li>Your units defend themselves when idle but hold position while executing a move order — a retreat is a retreat. Under <b>Move</b> a section that meets an enemy goes on by bounds, half of it firing. A unit stays where you sent it, until your next order, until you press <b>Auto</b>, or until it has been quiet there for five minutes.</li>
     <li>Edit mode pauses the fight; switch back to resume exactly where it left off.</li>
   </ul>
   <h3>Credits</h3>
@@ -1622,6 +1623,8 @@ body.fpv #tacMap { display: none !important; }
 <script src="assets/tanks122.js"></script>   <!-- (round 122) tanks and assault guns with the infantry in a town: their place, their bounds, high explosive into the held house. Tanks122; `game.cityTanks122` -->
 <script src="assets/buildings122.js"></script>   <!-- (round 122) houses named, filled and fought for: Buildings122.buildingAt / seat -->
 <script src="assets/houseorders122.js"></script>   <!-- (round 122) the player's orders for a house: enter it, upstairs, downstairs, leave it -->
+<script src="assets/housefire122.js"></script>   <!-- (round 122) the pointer on a house is that house, that storey, that window; and the player's Fire at it -->
+<script src="assets/orders122.js"></script>   <!-- (round 122) the player's orders, carried out: they stay where they are sent, engineers work, a section falls back, goes on past an enemy -->
 <script src="assets/op122.js"></script>   <!-- (round 122) a campaign day by day on an operations map: the rules, any campaign (Op122); `game.op122` -->
 <script src="assets/campaigns/market122.js"></script>   <!-- (round 122) Operation Market Garden, 17-26 September 1944, as data -->
 <script src="assets/opscreens122.js"></script>   <!-- (round 122) its screens: OpScreens122.open -->
@@ -1648,6 +1651,8 @@ body.fpv #tacMap { display: none !important; }
 <script src="assets/maps/veghel122.js"></script>   <!-- (round 122) Veghel, 17-23 September 1944, the canal, the Aa and the road between them: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script src="assets/maps/son122.data.js"></script>
 <script src="assets/maps/son122.js"></script>   <!-- (round 122) Son, 17-20 September 1944, the village street and the bridge over the Wilhelmina canal, which can be blown while the battle goes on: window.CITY_MAPS122 (`ready: false` until judged) -->
+<script src="assets/maps/best122.data.js"></script>
+<script src="assets/maps/best122.js"></script>   <!-- (round 122) Best, 18-19 September 1944, the edge of the Sonse forest, the highway to Boxtel and the bridges over the Wilhelmina canal: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script>
 'use strict';
 /* ============================================================================
@@ -2084,6 +2089,12 @@ function flatShot(d, v) {
  */
 /** A flame gun's stream leaves the nozzle at about this elevation, degrees. */
 const FLAME_ELEV = 20;
+/** (round 122, `floorLos122`) A throw with `room` u between the hand and the ceiling: the lob of the open field where that clears it, else as flat as it has to be, and harder. */
+function roomShot122(d, vMax, room, thetaDeg) {
+  const lob = lobShot(d, vMax, thetaDeg), A = Math.max(0.02, room); if (lob && lob.apex <= A) return lob;
+  let T = Math.sqrt(8 * A / G_WORLD), v = d / T; if (v > vMax) { v = vMax; T = d / v; }
+  return { theta: 0, speed: v, apex: G_WORLD * T * T / 8, time: T };
+}
 function lobShot(d, vMax, thetaDeg) {
   if (!(d > 0.01)) return { speed: Math.max(0.5, vMax || 1), apex: 0, theta: 0, time: 0 };
   let th = (thetaDeg === undefined ? 50 : thetaDeg) * Math.PI / 180;
@@ -17802,7 +17813,7 @@ const MAPS = [
 for (const m of window.CITY_MAPS122 || []) if (m && m.ready !== false) MAPS.push(m);
 // (25 Dec, the user: "don't hide them, it's fine to keep testing, but I'd like them to be accessible in the meantime") THE UNFINISHED ONES ARE PLAYABLE TOO: behind the finished
 // ones, so that no map changes its place, and marked "(in testing)" in the picker. By name of the city, so that a map nobody has yet tried does not get in by itself.
-const TESTING122 = ['cologne', 'arnhem', 'berlin', 'groesbeek', 'nijmegen', 'oosterbeek'];
+const TESTING122 = ['cologne', 'arnhem', 'berlin', 'groesbeek', 'nijmegen', 'oosterbeek', 'son'];
 for (const k of TESTING122) for (const m of window.CITY_MAPS122 || []) if (m && m.ready === false && m.city122 === k) { m.testing122 = true; MAPS.push(m); }
 
 /** (25 Dec) THE LIST OF MAPS, one for the top bar, the pause card and the battle setup: the ones built to scale from wartime maps and photographs stand first, the
@@ -32040,7 +32051,15 @@ class Projectiles {
     // and a man in the street was "firing through" its window)
     const ugx = worldToCell(shooter.pos.x), ugz = worldToCell(shooter.pos.z);
     if (S.has(ugx, ugz) && (S.insideAt(ugx, ugz, shooter.lvl | 0) >= 0.5 || (g.window122 === true && S.overhead122(ugx, ugz, shooter.lvl | 0)))) {
-      const h = S.raySegment(s.x, s.y, s.z, e.x, e.y, e.z);
+      let h = S.raySegment(s.x, s.y, s.z, e.x, e.y, e.z);
+      // (round 122, `floorLos122`) …OUT OF THE WINDOW OF HIS OWN STOREY. Laid steeply on a man in the street, his line met the floor he
+      // stands on, and nine rounds in ten went through the boards; or the wall a storey below him, and he fired out of that window.
+      if (g.floorLos122 === true && h && (h.kind === 'floor' || (h.kind === 'wall' && h.L !== (shooter.lvl | 0))) && hyp(h.x - s.x, h.z - s.z) < TILE * WINDOW_REACH) {
+        const dl = hyp(e.x - s.x, e.z - s.z), ux = (e.x - s.x) / (dl || 1), uz = (e.z - s.z) / (dl || 1), w1 = dl > 0.01 ? S.wallToward122(ugx, ugz, shooter.lvl | 0, s.x, s.z, ux, uz, Math.min(dl, TILE * WINDOW_REACH)) : null;
+        // (no wall of his storey that way: over the edge of a hole in his floor, or up through one in his ceiling)
+        const q = !w1 && h.kind === 'floor' && dl > 0.01 ? S.brink122(ugx, ugz, s.x, s.y, s.z, ux, uz, e.y, dl) : null;
+        if (w1) h = w1; else if (q) { s.x = q.x; s.z = q.z; h = null; }
+      }
       if (h && h.kind === 'wall' && hyp(h.x - s.x, h.z - s.z) < TILE * WINDOW_REACH) {
         const ap = S.aperture(h.gx, h.gz, h.L, h.e, h.x, h.z);
         // (round 119, `urbanDef119`) AREA FIRE FROM A ROOM GOES OUT OF AN OPENING OR NOT AT ALL: laid on a point behind
@@ -32091,7 +32110,13 @@ class Projectiles {
     if (target && target.alive && !target.def.vehicle && g.winAim115 !== false && !target.embarkedIn) {
       const tgx = worldToCell(target.pos.x), tgz = worldToCell(target.pos.z);
       if (S.has(tgx, tgz) && (S.insideAt(tgx, tgz, target.lvl | 0) >= 0.5 || (g.window122 === true && S.overhead122(tgx, tgz, target.lvl | 0)))) {
-        const h = S.raySegment(s.x, s.y, s.z, e.x, e.y, e.z);
+        let h = S.raySegment(s.x, s.y, s.z, e.x, e.y, e.z);
+        // (round 122, `floorLos122`) …of HIS storey: from below, the line to a man upstairs meets the wall a storey under him, or the ceiling there
+        if (g.floorLos122 === true && h && (h.kind === 'floor' || (h.kind === 'wall' && h.L !== (target.lvl | 0))) && hyp(h.x - target.pos.x, h.z - target.pos.z) < TILE * WINDOW_REACH) {
+          const dl = hyp(s.x - target.pos.x, s.z - target.pos.z), ux = (s.x - target.pos.x) / (dl || 1), uz = (s.z - target.pos.z) / (dl || 1), w1 = dl > 0.01 ? S.wallToward122(tgx, tgz, target.lvl | 0, target.pos.x, target.pos.z, ux, uz, Math.min(dl, TILE * WINDOW_REACH)) : null;
+          const q = !w1 && h.kind === 'floor' && dl > 0.01 ? S.brink122(tgx, tgz, target.pos.x, e.y, target.pos.z, ux, uz, s.y, dl) : null;
+          if (w1) h = w1; else if (q) { e.x = q.x; e.z = q.z; return target; }
+        }
         if (h && h.kind === 'wall' && hyp(h.x - target.pos.x, h.z - target.pos.z) < TILE * WINDOW_REACH) {
           const ap = S.aperture(h.gx, h.gz, h.L, h.e, h.x, h.z);
           if (ap && ap.far < TILE * 0.5) {
@@ -32419,8 +32444,11 @@ class Projectiles {
     const e = fl118 ? fl118.e.clone() : new THREE.Vector3(tx + rand(-1, 1) * sc, 0, tz + rand(-1, 1) * sc);
     if (!fl118) e.y = this.game.terrain.heightAt(e.x, e.z);
     // (round 122, `he122`) a grenade thrown into an upstairs room lands on THAT floor: it was laid on the ground two storeys down
-    const fl122 = from && !fl118 && this.game.he122 === true ? window.Buildings122.nadeFloor(this.game, from, e) : null;
-    if (fl122 != null) e.y = fl122;
+    // (round 122, `floorLos122`) A THROW THAT STAYS IN ONE HOUSE goes under its ceiling and comes down on the floor of his own storey. Lobbed as in the open field it rose
+    // through the boards over his head (nothing is met in the first fifth of a flight), or was laid on the ground through his own floor.
+    const rm122 = !fl118 && this.game.floorLos122 === true && this.game.structures ? this.game.structures.throwRoom122(s.x, s.y, s.z, e.x, e.z, !!from) : null;
+    const fl122 = from && !fl118 && this.game.he122 === true ? window.Buildings122.nadeFloor(this.game, from, e) : rm122 ? rm122.fl : null;
+    if (fl122 != null) e.y = fl122; else if (rm122 && rm122.y != null) e.y = rm122.y;
     const d = s.distanceTo(e);
     const mesh = this._grenadeMesh(gDef);
     mesh.position.copy(s);
@@ -32435,7 +32463,7 @@ class Projectiles {
       // now (RTT_NADE), and the seven-second fallback below is for weapons
       // that never were.
       ...(fl118 ? { speed: d / Math.max(0.05, fl118.T), apex: G_WORLD * fl118.T * fl118.T / 8, time: fl118.T, theta: 0 }
-        : (lobShot(d, mps(21), gDef.fuse != null || gDef.impact ? NADE_ANGLE : 42) || { speed: mps(15), apex: d * 0.42 })),
+        : (rm122 && roomShot122(d, mps(21), rm122.top - s.y - 0.06, NADE_ANGLE)) || (lobShot(d, mps(21), gDef.fuse != null || gDef.impact ? NADE_ANGLE : 42) || { speed: mps(15), apex: d * 0.42 })),
       // THE FUSE (round 101): what is left of it when it leaves his hand. A
       // time fuse that outlasts the flight leaves the grenade lying fizzing
       // where it lands (`nadeLie`); one cooked too long bursts in the air; an
@@ -32513,6 +32541,7 @@ class Projectiles {
     const s = this._gunOrigin(shooter, tx, tz);
     const e = new THREE.Vector3(tx + rand(-1, 1), 0, tz + rand(-1, 1));
     e.y = this.game.terrain.heightAt(e.x, e.z) + 0.5;
+    if (opts.exactY != null) { e.x = tx + (e.x - tx) * 0.25; e.z = tz + (e.z - tz) * 0.25; e.y = opts.exactY; }      // (round 122) laid on a window
     const d = s.distanceTo(e);
     const mesh = this._flameMesh();
     mesh.position.copy(s);
@@ -33269,7 +33298,11 @@ class Projectiles {
         // a second or two on a Mk 2 thrown straight, almost nothing on one
         // an old hand held. It stops where it struck: a wall, a man, the ground.
         p.kind = 'nadeLie'; p.left = p.fuse - p.age;
-        pos.y = (p.fl122 != null ? p.fl122 : game.terrain.heightAt(pos.x, pos.z)) + 0.06;
+        // (round 122, `floorLos122`) …on the floor it stopped over: one that struck a wall upstairs was laid on the ground, through the boards
+        // (a ceiling it went up against, too: back to the side it came from; on the slope of a roof where it struck)
+        const fo = game.floorLos122 === true && !!(game.structures && game.structures.any) && (p.fl122 == null || impact !== 'end'), fr = fo && p._struck && p._struck.kind === 'roof' && prevPos.y >= pos.y ? pos.y : 0;
+        const fu = fo ? game.structures.floorUnder122(pos.x, Math.min(pos.y, prevPos.y), pos.z) : null;
+        pos.y = (fo ? fu != null ? Math.max(fu, fr) : game.terrain.heightAt(pos.x, pos.z) : p.fl122 != null ? p.fl122 : game.terrain.heightAt(pos.x, pos.z)) + 0.06;
         p.mesh.position.copy(pos);
         p.mesh.rotation.set(Math.PI / 2, p.mesh.rotation.y, 0);
         // "GRENADE!" — everybody near it who is not already flat hits the dirt
@@ -36324,7 +36357,7 @@ class Unit {
     this._fx = undefined; this._leadV = undefined; this._leadT = undefined; this.cdHullMg = undefined; this._bowScanT = undefined;
     this._bowT = undefined; this._coaxScanT = undefined; this._coaxT = undefined; this._tgtFor = undefined;
     this._tgtSeenT = undefined; this._flankOf = undefined; this._flankAt = undefined; this._pendingCover = undefined;
-    this._reflexWas = undefined; this._ccResume = undefined; this._downNoCover = undefined; this._toldProne122 = undefined; this._dryTries = undefined;
+    this._reflexWas = undefined; this._ccResume = undefined; this._job122 = undefined; this._work122 = undefined; this._fall122 = undefined; this._look122 = undefined; this._mvFree122 = undefined; this._ccStop122 = undefined; this._noFear122 = undefined; this._keepLimb122 = undefined; this._ran122 = undefined; this._wait122 = undefined; this._dig122 = undefined; this._downNoCover = undefined; this._toldProne122 = undefined; this._dryTries = undefined;
     this._repathN = undefined; this._repathD = undefined; this._rally = undefined; this._bound = undefined;
     this._boardT = undefined; this._lastOrderT = undefined; this._pOrd = undefined; this._pOrdOffT = undefined; this._pSplit = undefined; this._winT = undefined; this._winAp = undefined; this._anchorL = undefined; this._winShufT = undefined; this._ccMoveAt = undefined; this.ccAmbushR = undefined;
     this._bowLeft = undefined; this._coverSeekT = undefined; this._fireAt = undefined; this._areaFoeT = undefined;
@@ -37717,7 +37750,11 @@ class Unit {
     // route's — comes through here, so this is the one place the refusal check
     // has to live. See `_refuseReason`.
     const no = this._refuseReason(wx, wz, mode);
-    if (no) { if (!this._byAI()) this._lastOrderT = this.game.time; this._refuse(no); return; }
+    if (no) {
+      if (!this._byAI()) this._lastOrderT = this.game.time;
+      if (this.game.moveOn122 === true && this.team === this.game.playerTeam && !this._byAI() && window.Orders122) window.Orders122.later(this, no, wx, wz, mode);      // (round 122) he keeps the order, and goes when he dares
+      this._refuse(no); return;
+    }
     if ((this.game.stayIn122 === true || this.game.garrison122 === true || this._post122 === true) && this._garT122 !== undefined) { if (this.team === this.game.playerTeam && !this._byAI()) this._garT122 = undefined; else if (this._keepsIn122(wx, wz)) return; }   // (round 122) the player's word takes him out, a rule of the computer's does not
     this._strSpot = null;                // gives up any reserved position in a building
     this._gunSpot = null;                // …and any claim on a gun line
@@ -38223,6 +38260,7 @@ class Unit {
       }
     }
 
+    if (this._job122) window.Orders122.step(this, dt);      // (round 122) an engineer at work
     // Dig-In channel: stay put and dig, then a foxhole appears under you
     if (this.digT > 0) {
       this.digT -= dt; this.path = [];
@@ -38921,7 +38959,7 @@ class Unit {
   /** Which body pose this soldier should be in right now. */
   _stance(moving) {
     if (!this.alive || this.downed) return 'down';
-    if (this.digT > 0) return 'dig';
+    if (this.digT > 0 || this._work122 > this.game.time) return 'dig';
     if (this._throwT > 0) return 'throw';
     // AN AMBUSH IS MEN LYING STILL. Waiting upright in a hedgerow for armour to
     // come down a lane is not an ambush, it is a casualty — the whole point is
@@ -39552,7 +39590,7 @@ class Unit {
       r.spine.rotation.y = lerp(0.4, -0.35, clamp(t * 1.4, 0, 1));
     }
     // Digging: rhythmic shovel strokes
-    if (this.digT > 0) {
+    if (this.digT > 0 || this._work122 > this.game.time) {
       const s = Math.sin(this.game.time * 4.4);
       r.spine.rotation.x = p.sx + s * 0.3;
       r.armL.rotation.x = p.aLx + s * 0.55; r.armR.rotation.x = p.aRx + s * 0.55;
@@ -39564,7 +39602,7 @@ class Unit {
     this._armsVisual();
     // …and the hands go on the weapon (round 100), but not while he digs,
     // and only the steadying hand while the other throws
-    if (r.grips && this.alive && !this.downed && !(this.digT > 0) && !vm) this._handsOnWeapon(r, this._throwT > 0);
+    if (r.grips && this.alive && !this.downed && !(this.digT > 0) && !(this._work122 > this.game.time) && !vm) this._handsOnWeapon(r, this._throwT > 0);
     if (r.staticGun || r.plantedTube) this._crewWeaponCarried(r, moving);
     this.mesh.position.y = this.pos.y - (this.dugin ? this._holeSink() : 0);
   }
@@ -39920,6 +39958,7 @@ class Unit {
     // A Close Combat Move that stopped for a man it can no longer see gives
     // him up after a few seconds and goes on (`_ccResumeMove`).
     if (game.lost122 === true && (this.target || (this.groundAtk && this.groundAtk.lost122))) this._lose122();   // (round 122) a target out of sight is let go
+    if (this._ccResume && this.target && this.state === 'attack' && game.moveOn122 === true && this.team === game.playerTeam && window.Orders122) window.Orders122.onward(this);      // (round 122) by bounds past him
     if (this._ccResume && this.target && this.state === 'attack') {
       if (game.hasLOS(this, this.target)) this._ccSeenT = game.time;
       else if (game.time - (this._ccSeenT || 0) > CC_RESUME_BLIND) { this.target = null; this._afterCombat(); }
@@ -40005,9 +40044,9 @@ class Unit {
     const sqGoal = this.squad && this.squad.moveGoal;
     const ccMove = this.explicit && this.state === 'move' && this.moveMode === 'normal' && !this.def.vehicle
       && ((sqGoal && this.squad._ccMove === sqGoal)
-        || (this._ccMoveAt && this._ccMoveAt.x === this.anchor.x && this._ccMoveAt.z === this.anchor.z));
+        || (this._ccMoveAt && this._ccMoveAt.x === this.anchor.x && this._ccMoveAt.z === this.anchor.z)) && !(this._mvFree122 > game.time);      // (round 122) not in his half's bound
     const canAcquire = !this.target && (!this.groundAtk || this.groundAtk.lost122) && !this.def.heals   // (round 122: a few rounds at where he last saw one do not stop him)
-      && (!(this.explicit && this.state === 'move') || ccMove) && this.posture !== 'hide';
+      && (!(this.explicit && this.state === 'move') || ccMove) && this.posture !== 'hide' && !(this._work122 > game.time);
     if (canAcquire && (this.state === 'idle' || this.state === 'return' || this.state === 'advance' || ccMove)) {
       const wv = this.game.visScale ? this.game.visScale() : 1;   // weather + darkness
       const indirect = this.def.kind === 'mortar' || this.def.kind === 'artillery';
@@ -40133,7 +40172,7 @@ class Unit {
       }
       for (let i = 0; i < nSense; i++) SENSE_U[i] = null;
       if (best) {
-        if (ccMove) { this._ccResume = { x: this.anchor.x, z: this.anchor.z, queue: this.queue.slice() }; this._ccSeenT = game.time; }
+        if (ccMove) { this._ccResume = { x: this.anchor.x, z: this.anchor.z, queue: this.queue.slice() }; this._ccSeenT = game.time; this._ccStop122 = game.time; }
         if (this.groundAtk) this.groundAtk = null;   // (round 122) only `_lose122`'s own fire gets this far
         this.target = best; this.state = 'attack'; this.explicit = false;
         if (this._underAI()) game.alertAllies(this, best);
@@ -41125,6 +41164,7 @@ class Unit {
       for (const u of o.men) if (u._pOrd === o && !u._pOrdOut() && !u._pOrdPart(o)) { o.done = false; break; }
     }
     if (!o.done) return true;
+    if (g.stand122 === true && this.team === g.playerTeam && window.Orders122 && window.Orders122.stand(g, o)) return true;      // (round 122) carried out: they stay there
     for (const u of o.men) if (u._pOrd === o) {
       u._pOrd = null; u._lastOrderT = g.time;
       // (round 119, `squadOrders119`) a section's order that ended for a man still short of his place (`_pOrdEnd119`)
@@ -41207,21 +41247,25 @@ class Unit {
     const g = this.game, sq = this.squad;
     switch (o.k) {
       case 'move':
+        if (this._wait122) return false;                 // (round 122) he goes as soon as he dares
         return (!this.path.length && !(this.queue && this.queue.length) && this.state !== 'move'
-          && !this._assault && !this._ccResume && !this._coverGoal && !this._route
+          && !this._assault && !this._ccResume && !this._coverGoal && !this._route && !this._fall122
           && !(sq && sq._cc && sq.moveGoal) && g.time - o.t > 0.5)
           || (!!o.sec119 && g.squadOrdEnd119 !== false && g.time - o.t > 0.5 && this._pOrdEnd119(o));   // (round 119) a section's move
       case 'attack': {
         const t = o.tgt;
         if (!t || !t.alive || t.downed || t.surrendered) return true;
+        if (this._look122) return false;                 // (round 122) on his way to where he can see him
         if (this.target === t) { this._pOrdOffT = 0; return false; }
         if (!this._pOrdOffT) this._pOrdOffT = g.time;
         return g.time - this._pOrdOffT > 12;   // on something else for a while: contact lost
       }
       case 'fire':
-        return !this.groundAtk && this.state !== 'attack' && g.time - o.t > 1;
+        return !this.groundAtk && !this._fire122 && this.state !== 'attack' && g.time - o.t > 1;      // (round 122) `_fire122`: on his way to a place from which he can
       case 'load':
         return !!this.embarkedIn || (!this.path.length && this.state !== 'move' && !this._boardTarget && g.time - o.t > 2);
+      case 'stand': return !window.Orders122 || window.Orders122.quiet(g, o);      // (round 122) where he was sent, until it is quiet there
+      case 'work': return !this._job122 && !this.path.length;                      // (round 122) an engineer's job
       default: return false;   // standing orders
     }
   }
@@ -41836,6 +41880,7 @@ class Unit {
     const inAction = (this.target && this.target.alive && !this.target.downed)
       || this.groundAtk || (this.suppression || 0) > 0.45;
     if (!this.limbered) {
+      if (this._keepLimb122) this._keepLimb122 = false;
       if (far > GUN_LIMBER_AT && !inAction) {
         this.limbered = true; this.setupT = 2.0; this.target = null; this.groundAtk = null;
       }
@@ -41857,7 +41902,7 @@ class Unit {
     }
     if (!this.path.length) {
       this._limberIdleT = (this._limberIdleT || 0) + dt;
-      if (this._limberIdleT > GUN_STRANDED_T) { this.limbered = false; this.setupT = 3.0; this._limberIdleT = 0; }
+      if (this._limberIdleT > GUN_STRANDED_T && !this._keepLimb122 /* (round 122) hitched up by the player: it stays so */) { this.limbered = false; this.setupT = 3.0; this._limberIdleT = 0; }
     } else this._limberIdleT = 0;
   }
 
@@ -43919,6 +43964,7 @@ class Unit {
     // not, so a 155 mm howitzer being towed down a road answered a ctrl+click
     // with four rounds in thirty seconds. Measured, not theorised.
     if ((this.def.towed || this.def.kind === 'atgun') && (this.limbered || this.setupT > 0)) return;
+    if (ga.h122 && this.game.houseFire122 === true && window.HouseFire122.update(this, ga)) return;      // (round 122) the player's fire at a house: at its openings, one by one
     this.path = [];
     this.targetFace = Math.atan2(ga.x - this.pos.x, ga.z - this.pos.z) - this._gunBase();
     // THE COAX DOES THIS WORK. A tank beating soft ground uses the machine gun
@@ -45696,6 +45742,7 @@ class Unit {
     if (g.alwaysObey) return null;
     if (this.def.vehicle) return null;              // crews are buttoned up; they go
     if (g.deployment) return null;                  // nobody is shooting yet
+    if (this._noFear122) return null;               // (round 122) out of there, or a bound under his section's fire
     if (this.ccState === 'berserk') return null;    // he is beyond persuading
     const obey = this._obedience();
     // A steady man in no danger does what he is told, always. This check only
@@ -50527,7 +50574,7 @@ const COMMAND_DEFS = [
     run: g => g.armRoute(), show: sel => sel.some(u => !u.def.towed && !u.garrison && !u.embarkedIn), arm: g => !!g.pendingRoute },
   { g: 'Movement', id: 'cmdCover',  ic: '⛰', t: 'Cover',   k: 'R', tip: 'Dash to the nearest cover and hold there',
     run: g => g.commandTakeCover(), show: sel => anyFoot(sel) },
-  { g: 'Movement', id: 'cmdRetreat', ic: '←', t: 'Retreat', k: '', tip: 'Fall back away from the nearest enemy',
+  { g: 'Movement', id: 'cmdRetreat', ic: '←', t: 'Retreat', k: '', tip: 'Fall back together: out of the enemy\'s sight, one half covering the other, behind smoke if they have it',
     run: g => g.commandRetreat() },
   { g: 'Movement', id: 'cmdScatter', ic: '✦', t: 'Scatter', k: 'T', tip: 'Break up — get out of the beaten zone',
     run: g => g.commandScatter() },
@@ -50596,13 +50643,13 @@ const COMMAND_DEFS = [
     run: g => g.commandFloor(-1), show: (sel, g) => sel.some(u => u.garrison && u.garrisonSlot && u.garrisonSlot.floor > 0) || !!(g && g.houseOrders122 === true && window.HouseOrders122.can(g, sel, 'down')) },
 
   // ---- Engineering (only when an engineer is in the selection) ----
-  { g: 'Engineers', id: 'cmdMine', ic: '✹', t: 'Mine',  k: '', tip: 'Lay a mine — click the spot',
+  { g: 'Engineers', id: 'cmdMine', ic: '✹', t: 'Mine',  k: '', tip: 'Lay a mine — click the spot (Shift: several). An engineer goes there and digs it in',
     run: g => g.armEngineer('mine'), show: sel => sel.some(u => u.def.engineer), arm: g => g.pendingEngineer === 'mine' },
-  { g: 'Engineers', id: 'cmdWire', ic: '≈', t: 'Wire',  k: '', tip: 'String barbed wire — click the spot',
+  { g: 'Engineers', id: 'cmdWire', ic: '≈', t: 'Wire',  k: '', tip: 'String barbed wire — click the spot (Shift: several). An engineer goes there and puts it up',
     run: g => g.armEngineer('wire'), show: sel => sel.some(u => u.def.engineer), arm: g => g.pendingEngineer === 'wire' },
-  { g: 'Engineers', id: 'cmdHog',  ic: '✕', t: 'Hog',   k: '', tip: 'Place a Czech hedgehog to block armour — click the spot',
+  { g: 'Engineers', id: 'cmdHog',  ic: '✕', t: 'Hog',   k: '', tip: 'Place a Czech hedgehog to block armour — click the spot (Shift: several). An engineer goes there and sets it up',
     run: g => g.armEngineer('hedgehog'), show: sel => sel.some(u => u.def.engineer), arm: g => g.pendingEngineer === 'hedgehog' },
-  { g: 'Engineers', id: 'cmdDemo', ic: '☢', t: 'Demo',  k: '', tip: 'Demolition charge — click the spot',
+  { g: 'Engineers', id: 'cmdDemo', ic: '☢', t: 'Demo',  k: '', tip: 'Demolition charge — click the spot, or the wall of a house to blow a way in. The engineer lays it, and everybody near runs',
     run: g => g.armEngineer('satchel'), show: sel => sel.some(u => u.def.engineer), arm: g => g.pendingEngineer === 'satchel' },
 ];
 const COMMAND_GROUPS = ['Movement', 'Posture', 'Fight', 'Organisation', 'Engineers'];
@@ -51926,6 +51973,8 @@ class Input {
     // (round 120) a bridge's deck (its never-drawn ribbon) before the river bed drawn under it
     const B120 = window.Bridges120, hits = B120 && B120.pick.length ? this.raycaster.intersectObjects([this.game.terrain.mesh].concat(B120.pick))
       : this.raycaster.intersectObject(this.game.terrain.mesh);
+    // (round 122, `housePick122`) where the click came from: an order looks whether a house stands before that ground (`HouseFire122.under`)
+    this.game._ptr122 = hits.length ? { x: hits[0].point.x, z: hits[0].point.z, sx: e.clientX, sy: e.clientY } : null;
     return hits.length ? hits[0].point : null;
   }
   /** Everything the cursor is allowed to land on this frame.
@@ -52125,7 +52174,7 @@ class Input {
         const p = this.groundPoint(e);
         if (!p) { this._armMissed('spot'); return; }
         g.engineerAct(g.pendingEngineer, p.x, p.z);
-        g.pendingEngineer = null;
+        if (!(e.shiftKey && g.engJobs122 === true)) g.pendingEngineer = null;      // (round 122) Shift: one more of the same
         return;
       }
       // Fire mission armed: the next left-click is the target grid reference
@@ -52903,6 +52952,7 @@ class Squad {
     const had = this.leader;
     this.leader = live.find(u => u.def.aura) || live.slice().sort((a, b) => b.maxHp - a.maxHp)[0] || null;
     if (!had || this.leader === had || !live.length) return;
+    if (this.game._split122 && had.alive && !had.downed) return;      // (round 122) the player took him out of the section: "LEADER DOWN" was said of a man standing there
     const g = this.game;
     let officer = false;
     const c = this.centroid();
@@ -53454,14 +53504,14 @@ class Game {
    *  what each man was told, so the autopilot leaves him to it until it is
    *  done (`Unit._pOrdLive`). Not in deployment, not from inside the AI. */
   _markPlayerOrder(kind, args) {
-    if (this.mode !== 'play' || this.deployment || this._aiOrders) return;
+    if (this.mode !== 'play' || this.deployment || this._aiOrders || kind === 'none') return;      // (round 122) 'none': nothing came of it, he keeps the order he has
     if (this.plan122 && window.Deploy122) window.Deploy122.released(this, this.selection);   // (round 122, DEPLOY)
     const t = this.time, tgt = kind === 'attack' && args && args[0] && args[0].pos ? args[0] : null;
     const o = { k: kind, t, tgt, men: [] };   // one order, shared by everyone given it
     if ((this.squadOrders119 === true || this.squadUnit119 === true) && this.selection.length >= 2) o.sec119 = true;   // (round 119) a section's order
     for (const u of this.selection) {
       if (!u.alive || u.team !== this.playerTeam) continue;
-      u._pOrd = o; u._pOrdOffT = 0;
+      u._pOrd = o; u._pOrdOffT = 0; if (kind !== 'move' && u._wait122) u._wait122 = null;      // (round 122) it was not a march: `Orders122.later`
       u._lastOrderT = t;
       o.men.push(u);
     }
@@ -53521,7 +53571,7 @@ class Game {
   _cover119(u) {
     if (!u.alive || u.downed || u.posture === 'ambush') return;
     this._coh119Cover(u);
-    if (u.path.length && u._aiLeg) { u._aiLeg = false; u._pendingCover = true; }   // a destination: Defend on arrival
+    if (u.path.length && u._aiLeg) { u._aiLeg = false; u._pendingCover = true; if (this.stand122 === true) u.moveMode = 'fast'; }   // a destination: Defend on arrival; (round 122) and they run: at a walk they were 30 s on the way to a hedge 20 m off
     else if (!u.path.length) u._setPosture('defend');
   }
   /** (round 110) THE PLAYER'S SECTIONS KEEP THEMSELVES TOGETHER TOO. The
@@ -53544,6 +53594,7 @@ class Game {
       const mem = sq.members;
       if (!mem || !mem.length || mem[0].team !== pt) continue;
       if (sq._room122 === true && this.houseOrders122 === true && window.HouseOrders122) window.HouseOrders122.relieve(this, sq);      // (round 122) a window fallen free: the next man takes it
+      if (sq._fire122 === true && window.HouseFire122) window.HouseFire122.keep(this, sq);      // (round 122) on his way to a place from which he sees the house he is to fire at: there he fires
       if (sq.moveGoal || sq.locksOrders || sq.state === 'broken' || sq._gaveUp) continue;
       const live = [];
       for (const u of mem) if (u.alive && !u.downed && !u.embarkedIn && !u.surrendered && !u.def.vehicle && !u.def.towed) live.push(u);
@@ -53553,7 +53604,7 @@ class Game {
         if ((this.squadFpv119 === true || this.squadUnit119 === true) && now - (u._riderSupT || -99) < 1.2) continue;   // (round 119) his section follows him
         if (u._pSplit || u.garrison || u._strSpot != null || u._gunSpot != null || u._assault || u._route || u._enterTarget
             || u.path.length || u.target || u.groundAtk || u.suppression > 0.75 || u.ccState === 'routed' || u.ccState === 'broken'
-            || (u._pOrd && u._pOrd.k !== 'defend' && u._pOrd.k !== 'ambush' && u._pOrd.k !== 'hold' && u._pOrd.k !== 'hide')) continue;
+            || (u._pOrd && u._pOrd.k !== 'defend' && u._pOrd.k !== 'ambush' && u._pOrd.k !== 'hold' && u._pOrd.k !== 'hide' && u._pOrd.k !== 'stand')) continue;
         if (!this._sqLone(u, live)) continue;
         let best = null, bd = Infinity;
         for (const v of live) if (v !== u) { const d = (v.pos.x - u.pos.x) ** 2 + (v.pos.z - u.pos.z) ** 2; if (d < bd) { bd = d; best = v; } }
@@ -53602,14 +53653,18 @@ class Game {
   splitSquad() {
     const sel = this._liveSel();
     let any = false;
+    this._split122 = this.stand122 === true;      // (round 122) nobody has fallen: see `_pickLeader`
     for (const u of sel) if (u.squad) { u.squad.remove(u); any = true; }
+    this._split122 = false;
     if (any) { this.sfx.order(); this.ui.toast('Split from squad'); }
   }
   /** Disband every squad any selected unit belongs to. */
   disbandSquad() {
     const seen = new Set();
     for (const u of this._liveSel()) if (u.squad && !seen.has(u.squad)) { seen.add(u.squad); }
+    this._split122 = this.stand122 === true;
     for (const sq of seen) for (const m of sq.members.slice()) sq.remove(m);
+    this._split122 = false;
     if (seen.size) { this.sfx.order(); this.ui.toast('Squad disbanded'); }
   }
   _removeSquad(sq) { const i = this.squads.indexOf(sq); if (i >= 0) this.squads.splice(i, 1); }
@@ -53630,6 +53685,7 @@ class Game {
     if (!sel.length) return;
     const mode = this.pendingMove || 'normal';
     if (!append && this.houseOrders122 === true && window.HouseOrders122 && window.HouseOrders122.move(this, wx, wz, mode)) { this.pendingMove = null; return; }      // (round 122) a click on a house: into it
+    { const h = window.HouseFire122 ? window.HouseFire122.under(this, wx, wz) : null; if (h && !h.bldg) { wx = h.fx; wz = h.fz; } }      // (round 122) not into it: in front of the wall he pointed at, not behind it
     // Close Combat's dot: Move blue, Sneak yellow, Move Fast purple (p. 13).
     const col = mode === 'fast' ? 0xb866ff : mode === 'sneak' ? 0xffd638 : (append ? 0x7aa8f0 : 0x5294ff);
     this.effects.marker(wx, wz, col);
@@ -53754,7 +53810,7 @@ class Game {
     // Out-of-range guardrail: ranged units engage from where they stand and
     // flag if they can't reach — they will NOT auto-walk into the open. Melee
     // and suicide units must close, so they still advance.
-    let outOfRange = 0;
+    let outOfRange = 0, blind122 = 0;
     const tubes = sel.filter(u => u.def.kind === 'mortar');
     for (const u of sel) {
       // (round 113) a mortar team told to fire: the tube fires
@@ -53766,7 +53822,11 @@ class Game {
       const d = dist2(u.pos, enemy.pos);
       const inRange = d <= rng * 1.02 && (indirect ? u._teamSeesMortarTarget(enemy) : this.hasLOS(u, enemy));
       u.orderAttack(enemy, true);        // engage in place — no auto-pathing
-      if (!inRange) { outOfRange++; this.effects.marker(u.pos.x, u.pos.z, 0xffcc33); }
+      if (!inRange) { if (this.fireSee122 === true && d <= rng * 1.02) blind122++; else outOfRange++; this.effects.marker(u.pos.x, u.pos.z, 0xffcc33); }
+    }
+    if (blind122) {      // (round 122) in range, and something between them: who can goes to where he sees him (assets/orders122.js)
+      const n = window.Orders122 ? window.Orders122.seek(this, enemy) : 0, k = blind122 === 1 ? 'One cannot see him from there' : blind122 + ' cannot see him from there';
+      this.ui.toast(k + (n ? ': ' + (n === blind122 ? 'going' : n + ' going') + ' to where they can' : ''));
     }
     if (outOfRange) this.ui.toast('⚠ ' + outOfRange + ' unit' + (outOfRange > 1 ? 's' : '') + ' OUT OF RANGE — move them up to engage');
   }
@@ -67191,6 +67251,7 @@ class Game {
       u.orderMove(t.pos.x, t.pos.z); sent++;
       if (this.board122) { u._boardT = 0; u._boardOrdT = u._lastOrderT; u._lift122 = false; }   // (round 122) see `_tryBoard122`
     }
+    if (sent && window.Orders122) window.Orders122.halt(this, t);      // (round 122) it waits for them
     if (sent) { this.sfx.order(); this.effects.marker(t.pos.x, t.pos.z, 0x80ffa0); this.ui.toast('Boarding ' + t.def.name); }
     else this.ui.toast(t.def.name + ' is full');
   }
@@ -67586,6 +67647,7 @@ class Game {
     const line = why === 'broken' ? who + " won't take orders — " + they + ' broken'
       : why === 'pinned down' ? who + ' ' + are + ' pinned — no movement'
       : why === 'armour there' ? who + " won't advance on armour in the open"
+      : u._wait122 ? (sq && sq.name || unitName) + ': that ground is swept by fire. On as soon as it slackens'      // (round 122) `Orders122.later`
       : who + ' ' + ref + ' — that ground is swept by fire';
     this.ui.toast(line, 'bad');
   }
@@ -68925,12 +68987,13 @@ class Game {
     let any = false, limb = false;
     for (const u of this._liveSel()) {
       if ((u.def.kind !== 'atgun' && !u.def.towed) || u.setupT > 0) continue;
-      u.limbered = !u.limbered; u.setupT = u.limbered ? 2.0 : 3.0; limb = u.limbered; any = true;
+      u.limbered = !u.limbered; u._keepLimb122 = u.limbered && this.stand122 === true; u.setupT = u.limbered ? 2.0 : 3.0; limb = u.limbered; any = true;
       if (u.limbered) u.target = null; else u.path = [];
     }
     if (any) { this.sfx.order(); this.ui.toast(limb ? 'Limbering — mobile' : 'Unlimbering — deploying'); }
   }
   commandScatter() {
+    if (this.fallBack122 === true && window.Orders122) { if (!window.Orders122.scatter(this)) this._ordKind122 = 'none'; return; }      // (round 122) a distance between them (assets/orders122.js)
     for (const u of this._liveSel()) {
       const a = rand(0, Math.PI * 2), d = rand(4, 7);
       u.orderMove(clamp(u.pos.x + Math.cos(a) * d, -HALF + 1, HALF - 1), clamp(u.pos.z + Math.sin(a) * d, -HALF + 1, HALF - 1));
@@ -68938,6 +69001,7 @@ class Game {
     this.sfx.order();
   }
   commandRetreat() {
+    if (this.fallBack122 === true && window.Orders122) { if (!window.Orders122.back(this)) this._ordKind122 = 'none'; return; }      // (round 122) the section together (assets/orders122.js)
     for (const u of this._liveSel()) {
       let near = null, nd = Infinity;
       for (const e of this.units) {
@@ -69209,6 +69273,7 @@ class Game {
     // The last surface: the loop never samples the target's own cell, so the
     // wall between it and the cell before it would otherwise go untested.
     if (str && (pgx !== bcx || pgz !== bcz) && (SX ? str.sightCross(pgx, pgz, bcx, bcz, by, pyy, ax, ay, az, dx, ddy, dz, oa, ob) : str.sightStep(pgx, pgz, bcx, bcz, by, pyy))) return false;
+    if (this.floorLos122 === true && str && str.floorCross122(ax, ay, az, bx, by, bz)) return false;   // (round 122) nobody sees through a floor
     // Volumetric smoke: any real amount of cloud across the sightline cuts it (§2)
     if (window.RTT && this.smoke && this.smoke.clouds.length) {
       // (round 108) the two ends on scratch vectors: `occlusion` only reads them
@@ -69248,6 +69313,7 @@ class Game {
   sightClear(fx, fy, fz, tx, ty, tz, skip, solid) {
     const dx = tx - fx, dy = ty - fy, dz = tz - fz;
     const d = hyp(dx, dz);
+    if (this.floorLos122 === true && this.structures && this.structures.any && this.structures.floorCross122(fx, fy, fz, tx, ty, tz)) return false;   // (round 122) nobody sees through a floor
     if (d < 0.6) return true;
     const steps = Math.max(2, Math.ceil(d / 1.2));
     // `solid`: only what STOPS a round — ground, walls, buildings — and not
@@ -69431,6 +69497,7 @@ class Game {
     // the selected men change state is that they are being shot at, which is
     // exactly when smoke is called for. Verified silent: zero toasts.
     if (!able.length) { this.ui.toast('No smoke rounds'); return; }
+    { const h = window.HouseFire122 ? window.HouseFire122.under(this, wx, wz) : null; if (h && !h.bldg) { wx = h.fx; wz = h.fz; } }      // (round 122) at the foot of the wall he pointed at
     // …AS FAR AS HE CAN THROW IT. Every smoke round the player called landed
     // exactly where he clicked from any distance: a rifleman's grenade went two
     // hundred metres. Now the men who can reach the point (`_smokeReach`) put
@@ -72513,6 +72580,7 @@ class Game {
   commandAttackGround(wx, wz) {
     const sel = this._liveSel();
     if (!sel.length) return;
+    if (this.houseFire122 === true && window.HouseFire122 && window.HouseFire122.order(this, wx, wz)) return;      // (round 122) at a house: its windows, not the ground (assets/housefire122.js)
     this.effects.marker(wx, wz, 0xffa040);
     this.sfx.order();
     // (round 113) a mortar team told to fire: the tube fires
@@ -73838,7 +73906,7 @@ class Game {
     for (const run of this._routeRuns) {
       run.units = run.units.filter(u => {
         if (!u.alive || u.downed || u.crewBailed || u.embarkedIn || u._route !== run.route) { if (u._route === run.route) u._route = null; return false; }
-        if (u.team === this.playerTeam && (u.hold || (u.explicit && !u._assault))) { u._route = null; return false; }   // the player took over
+        if (u.team === this.playerTeam && (u.hold || (u.explicit && !u._assault)) && !(window.Orders122 && window.Orders122.onRoute(this, run, u))) {      /* (round 122) not who has only taken cover at a waypoint */ u._route = null; return false; }   // the player took over
         return true;
       });
       if (!run.units.length) { this._endRouteRun(run); continue; }
@@ -73917,6 +73985,7 @@ class Game {
       if (arrived >= n * 0.6) {
         run.leg++;
         if (run.leg >= pts.length) {
+          if (mine && window.Orders122 && window.Orders122.arrive(this, run)) { this.ui.toast('⇶ Route objective reached — digging in'); this._endRouteRun(run); continue; }      // (round 122) all of them, not where each happened to be
           for (const u of run.units) {
             u._route = null;
             if (u._assault) continue;
@@ -75639,6 +75708,7 @@ class Game {
     this.ui.toast({ mine: 'Lay mine', wire: 'String wire', hedgehog: 'Place hedgehog', satchel: 'Demolition charge' }[action] + ' — click a spot');
   }
   engineerAct(action, wx, wz) {
+    if (this.engJobs122 === true && window.Orders122) { if (!window.Orders122.work(this, action, wx, wz)) this._ordKind122 = 'none'; return; }      // (round 122) he goes there and works (assets/orders122.js)
     const eng = this.selection.filter(u => u.alive && u.def.engineer)
       .sort((a, b) => dist2(a.pos, { x: wx, z: wz }) - dist2(b.pos, { x: wx, z: wz }))[0];
     // SAY WHY, in `armEngineer`'s words. It refuses with 'Select an engineer'
@@ -78710,6 +78780,7 @@ class Game {
     this._tickReinforce(dt);                     // the battalion feeds the fight it committed to
     this._updateAssaults(dt);                    // bounding-overwatch assault controller
     this._updateMoods(dt);                       // what each section is feeling about this
+    if (window.Orders122) window.Orders122.tick(this);      // (round 122) the player's orders under way
     this._keepPlayerSections();                  // (round 110) the player's sections draw in their stragglers
     if (this.bunker118 === true && window.Bunker118) window.Bunker118.tick(this, dt);   // (round 118) bunkers take their crews
     if (this.bunkerMaps118 === true && window.BunkerMaps118) window.BunkerMaps118.tick(this, dt);   // (round 118) …and a map bunker's crew stays in
@@ -79552,6 +79623,7 @@ Game.prototype.teams121 = true;
 Game.prototype.deploy122 = true;   // ON (main, 24 Dec 21:33 UTC: PASS on six maps on the final files, twice; squads placed in houses hold and fight, 24 -> 58 of 96 alive after 5 min; open ground as before).     // (round 122, DEPLOY) every battle the player starts opens on the deployment phase (assets/deploy122.js); false = the battle starts at once, as before. Arrows run whenever `plan122` holds any
 Game.prototype.openPost122 = false;    // (round 122, DEPLOY) Defend given in the phase to a squad in the OPEN is a patch of ground of ~15 m round each man's place (`Deploy122`, inOpen); false = an order like any given in a battle
 Game.prototype.press122 = true;    // (round 122, DEPLOY) an attack by arrow presses on: only aimed fire or an enemy close by makes a platoon on foot stop and fight (mortar bombs make it double forward), six sections in ten at the end of the arrow are enough to go in, it gets its breath before the rush, and digs in on what it has taken; false = every shot or bomb stops the whole platoon
+Game.prototype.taken122 = false;     // (round 122, HOUSE) a place is taken when its flag is OURS, one without a flag when we have been in it: quiet but not ours, the nearest fit section goes in, covered by the others (`goesIn` in deploy122.js)
 Game.prototype.occupy122 = false;      // (round 122, DEPLOY) a place taken or held by arrow is held from the windows of its houses (`Deploy122`, garrison); false = a line across the arrow's head
 Game.prototype.shelter122 = false;     // (round 122, DEPLOY) a group on an arrow that waits for its start, or has broken off, gets into a house or out of the enemy's sight; a base of fire takes windows that see the target; all of them dig
 Game.prototype.ownBurst122 = false;   // (round 122, main) mortars, rockets and flamethrowers do not strike their own men (`Unit._layClear122`, `_burstOnOwn122`); men with a rocket launcher carry a pistol (`Game.ownBurstArm122`)
@@ -79584,6 +79656,7 @@ Game.prototype._wpOn122 = function (u, d, cut, kind) {
 Game.prototype.worn122 = false;      // LEAVE IT OFF (main, 25 Dec): heard twice and lost, 18 pairs of battles (Arnhem, Stalingrad, Cologne; seeds 101 103 107, 311 313 317): places taken 31 -> 27; in the second hearing 16 -> 10, with 74 % more of the attacker's men lost for each; at Arnhem the attack won 6 of 6 without it and 2 of 6 with it, nobody knows why (.claude/wip122/missions/NOTES.md). (round 122, MISSIONS) in the attack on a town worn sections are put together, a house is given up after a minute without getting on, and none is kept for a section that is gone (assets/missions122.js)
 Game.prototype.postWay122 = false;    // (round 122, MISSIONS) a post the map names does not come in along the street the enemy will come up (assets/missions122.js, `comesUp`)
 Game.prototype.postStay122 = false;   // (round 122, CITY-B, MISSIONS) a post the map tells to `stay` (Cologne, Friesenstrasse) leaves its house only when the enemy is in it or it burns
+Game.prototype.groundLast122 = false;  // (round 122, CITY-B) from above, a city's ground is drawn after its houses, so what they hide is never shaded: Cologne's widest view 5 ms, the same picture (assets/maps/citymap122.js, `CM.groundOrder`)
 Game.prototype.missions122 = true;    // (round 122, MISSIONS) the battle setup offers fifteen kinds of battle beside the standard one, which is the default and sets no mission; false = no row
 Game.prototype.mission122 = null;     // …and the mission this battle is fought under: null = none, today's battle byte for byte. Only the player's path sets one
 Game.prototype.op122 = true;          // (round 122, CAMPAIGN) the Campaign picker offers Operation Market Garden day by day on an operations map (assets/op122.js, oplive122.js); false = the seven operations as they were
@@ -79693,6 +79766,7 @@ Game.prototype.mousehole119 = true;    // (round 119, ENTRY) from a held house i
 Game.prototype.rooms119 = true;    // (round 119, ENTRY) room by room once inside (`_roomByRoom119`/`_roomStep119`, the house by `_houseId119`, two of a side to a room, an enemy's claim no bar) and a cleared house held from its windows. Door test better everywhere (Ortona 8 cells 1/8 -> 4/8; 8 v 4 1/8 -> 5/8), battles within the floor (Ortona identical 6/6): main decides — ON by main 16 Nov: the integration A/B (DEFENCE session 7: Ortona, Arnhem, Saint-Lo, Village and the crowd, 6 seeds x 1800 s).
 Game.prototype.concealKnow119 = true;   // (round 119) ON by main's decision (15 Nov): a side knows a man only by sight (reach x his concealment) or by his fire; holding a target is not knowledge. Rounds on unseen men -90..97%; casualties inside the floor on Village and Sedan, better on Longstop. `game.concealKnow119 = false` is the old omniscient survey
 Game.prototype.arcFight119 = true;   // (round 119) ON by main's decision (15 Nov): a casemate or tail gun in range of armour stops, turns its hull and fights from a position; it never flanks. Rounds per contact-minute up beyond the floor on 3 of 4 maps, flanking 2.2 -> 0; kills, losses and flags inside the floor. `game.arcFight119 = false` is the old behaviour
+Game.prototype.floorLos122 = false;    // (round 122, HOUSE) nobody sees through a floor or a ceiling (`Structures.floorCross122`), a man fires out of the window of his own storey, a round meets every floor it crosses, a grenade lies on the floor it stopped over
 Game.prototype.drillOrder122 = true;    // (round 122, HOUSE) the PLAYER'S own order to clear a house ("Clear building", "Enter building" on a held one, an Assault onto one) goes by the house drill below, till the house is held, given up, or his men are told something else (`Game._ord122`)
 Game.prototype.drill122 = false;    // (round 122, BUILDINGS) a section takes a house by the drill: fire on the windows, half of it across together while the rest cover, in by the door, room by room, held (`Buildings122.assaultHouse`)
 Game.prototype.alarm122 = false;    // (round 122, HOUSE) nobody walks alone to the last contact reported: a man whose section has a task stays with it, a section with none goes as one (`Game._alarm122`); false = every idle man of the computer's, by himself
@@ -79707,6 +79781,16 @@ const HOME_WAY = 40, HOME_REST = 45, HOME_R = 40;
 Game.prototype.backHome122 = false;
 // (round 122, main) `houseOrders122`: THE PLAYER'S ORDERS FOR A HOUSE of the city maps: Enter building means that house, and there is Upstairs, Downstairs, Leave building (assets/houseorders122.js)
 Game.prototype.houseOrders122 = true;
+// (round 122, main) `housePick122`: THE POINTER ON A HOUSE IS THAT HOUSE (its storey, its side), not the ground behind it; for every order. `houseFire122`: the player's Fire at a house goes to the
+// window he points at and those beside it, storey by storey, from everybody who has a line to it (assets/housefire122.js).
+Game.prototype.housePick122 = true;
+Game.prototype.houseFire122 = true;
+// (round 122, main) THE PLAYER'S ORDERS, CARRIED OUT (assets/orders122.js); his side only, the commanders of both sides know nothing of it
+Game.prototype.stand122 = true;      // a unit stays where he sent it, until his next order, the Auto button, or five quiet minutes
+Game.prototype.engJobs122 = true;    // his engineers go there and work; the charge has a fuse to run from, and opens a wall
+Game.prototype.fallBack122 = true;   // Retreat: the section together, out of sight, one half covering the other
+Game.prototype.moveOn122 = true;     // Move past an enemy goes on by bounds
+Game.prototype.fireSee122 = true;    // Fire at a man: who cannot see him goes to where he can
 Game.prototype._goHome122 = function (r, cmd, cc) {
   const D = window.Deploy122, sq = r.sq; let p = D && D.hiddenFor122 ? D.hiddenFor122(this, r, r.live[0].team, HOME_R) : null;
   if (!p) { const dx = cmd.rally.x - r.cx, dz = cmd.rally.z - r.cz, L = hyp(dx, dz); if (L < 6) return false; const k = Math.min(L, CULM_BACK) / L; p = { x: r.cx + dx * k, z: r.cz + dz * k }; }
@@ -79965,6 +80049,7 @@ const PLAYER_ORDER_KIND = {
   commandLoad: 'load', commandLoadSelected: 'load',
   commandStop: 'hold', commandHold: 'hold', commandDefend: 'defend', commandAmbush: 'ambush', commandHide: 'hide',
   commandDigIn: 'dig', commandTakeCover: 'defend', commandProne: 'hold', commandFace: 'hold', commandLimber: 'hold',
+  engineerAct: 'work',
   commandOccupy: 'occupy', commandGarrison: 'occupy', commandClear119: 'occupy', commandFloor: 'occupy',   // (round 122) a storey he is sent to he holds, as a house
 };
 function playerOrdersInstall() {
@@ -79975,6 +80060,7 @@ function playerOrdersInstall() {
     const w = function () {
       const outer = !this._pOrdDepth;
       if (outer && (this.squadOrders119 === true || this.squadUnit119 === true)) this._widen119();   // (round 119) an order to a man is his section's
+      if (outer && name !== 'engineerAct' && !this._aiOrders && window.Orders122) window.Orders122.fresh(this, name, arguments);      // (round 122) the work, the falling back he was at are off
       this._pOrdDepth = (this._pOrdDepth || 0) + 1;
       try { return f.apply(this, arguments); }
       finally { this._pOrdDepth--; if (outer) { const k122 = this._ordKind122; this._ordKind122 = null; this._markPlayerOrder(k122 || kindOf(arguments), arguments); } }      // (round 122) a Move into a house is an Enter building

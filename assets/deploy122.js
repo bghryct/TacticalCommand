@@ -882,6 +882,10 @@
     VIEW_R: 16,          // u round a firing position in which a house with the view is taken instead
     WINDOW_S: 8,         // s before a man who could not get to a window is sent again
     HOUSE_R: 7,          // u: a house this near a section's place is what it holds
+    IN_R: 4,             // u: this near the spot is on it
+    LOOK_S: 8,           // s two men of a section are in a house of the place before it has been looked through…
+    LOOK_MAX: 75,        // …and s it is given to get into it
+    COVER_R: 18,         // u: a section this near the place covers the one that goes in, one further off comes up first
     GAP: 26,             // u a following group keeps behind the one ahead
   };
   function commander(g, T) {
@@ -933,8 +937,14 @@
   }
   function event(g, a, run, name) {
     if (run.ev[name] != null) return;
-    run.ev[name] = g.plan122.t;
+    run.ev[name] = g.plan122.t; if (name === 'taken') tally(g, a);
     if (D.onEvent) D.onEvent(g, a, name);
+  }
+  /** EVERY "TAKEN" IS COUNTED: whose the flag was then, and how many of each side stood on the place. For the probes; nothing of the game reads it. */
+  function tally(g, a) {
+    var e = aimOf(g, a), n = [0, 0], i, u, B = window.Buildings122, ins = 0;
+    for (i = 0; i < g.units.length; i++) { u = g.units[i]; if (!u.alive || u.downed || !(u.team > 0) || hy(u.pos.x - e.x, u.pos.z - e.z) > e.r) continue; n[u.team === a.team ? 0 : 1]++; if (u.team === a.team && B && B._hid && g.structures && g.structures.any && !u.def.vehicle && B._hid(g, worldToCell(u.pos.x), worldToCell(u.pos.z))) ins++; }
+    (g.plan122.took || (g.plan122.took = [])).push({ t: Math.round(g.plan122.t), team: a.team, group: a.group.name, kind: a.kind, flag: a.target != null ? a.target : null, owner: e.flag ? e.flag.owner : null, contested: !!(e.flag && e.flag._contested), ours: n[0], inside: ins, theirs: n[1] });
   }
 
   D.tick = function (g, dt) {
@@ -1375,6 +1385,42 @@
     if (run.quietT == null) run.quietT = run.t;
     return run.t - run.quietT >= X.TAKEN_S;
   }
+  /** IS IT OURS (`taken122`)? A place with a flag when the FLAG is ours, however quiet it has become; a place without one when one of ours has been IN it, in the house that stands there or on the
+   *  spot, and nobody is seen on it. Quiet alone counted, with the nearest section fifty metres off: an enemy nobody had seen kept the flag, and the platoon "held the objective" in front of it to
+   *  the end of the battle (Cologne, seed 61: for twenty-three minutes). */
+  function ours(g, a, run, e) {
+    if (e.flag) return e.flag.owner === a.team;
+    if (!run.been) run.been = beenIn(g, a, e);
+    return run.been && quiet(g, a, run, e.x, e.z, e.r + 4);
+  }
+  function beenIn(g, a, e) {
+    var B = window.Buildings122, b = B && B.buildingAt && g.structures && g.structures.any ? B.buildingAt(e.x, e.z, 1) : null, id = b && b.id, i, u;
+    for (i = 0; i < g.units.length; i++) {
+      u = g.units[i]; if (!u.alive || u.downed || u.team !== a.team || (id && u.def.vehicle) || hy(u.pos.x - e.x, u.pos.z - e.z) > (id ? 30 : X.IN_R)) continue;
+      if (!id || B.inHouse(g, u, id)) return true;
+    }
+    return false;
+  }
+  /** QUIET, BUT NOT OURS (`taken122`): one section goes IN, the nearest that is fit, and those that are up cover it from where they are. Where he can still be: the houses of the place, the nearest
+   *  first that nobody of ours has looked through, two men of it inside for LOOK_S; with none of them left, the flag itself. One it cannot get into in LOOK_MAX s is left for later. By the house
+   *  drill the sections do that themselves (`_search`), and one is sent only while none of them is at a house. {q, x, z, r, cover} or null. */
+  function goesIn(g, a, run, man, e) {
+    var B = window.Buildings122, S = run.look, q = null, i, r, d, best = 1e9, up = 0, n = 0, still = quiet(g, a, run, e.x, e.z, e.r + 4);
+    if (ours(g, a, run, e) || (g.drill122 === true && B.atWork(g, man))) { run.look = null; return null; }
+    for (i = 0; i < man.length; i++) { r = man[i]; d = hy(r.cx - e.x, r.cz - e.z); if (d < 13) up++; if (!able(r)) continue; if (S && S.uid === r.sq.uid) { q = r; best = -1; } else if (d < best) { best = d; q = r; } }
+    if (!q || (!S && (!up || !still))) return null;
+    if (S && S.uid !== q.sq.uid) { S.uid = q.sq.uid; S.inT = null; }
+    if (S) {
+      for (i = 0; i < q.live.length; i++) { var u = q.live[i]; if (S.id ? B.inHouse(g, u, S.id) : hy(u.pos.x - e.x, u.pos.z - e.z) < X.IN_R) n++; }
+      if (S.inT == null && n > 1) S.inT = run.t;
+      if (S.id && (S.inT != null ? run.t - S.inT > X.LOOK_S : run.t - S.t > X.LOOK_MAX)) { B.lookedIn(g, a.team, S.id); S = run.look = null; }
+      else if (!S.id && run.t - S.t > X.LOOK_MAX) S = run.look = null;
+      if (!S && !still) return null;
+    }
+    if (!S) { var h = B && B.nextHouse ? B.nextHouse(g, a.team, e.x, e.z, e.r, q.cx, q.cz) : null; S = run.look = { uid: q.sq.uid, id: h ? h.id : 0, x: h ? h.cx : e.x, z: h ? h.cz : e.z, r: h ? Math.max(4, Math.max(h.w, h.d) * TILE / 2) : X.IN_R, t: run.t, inT: null }; g._looks122 = (g._looks122 || 0) + 1; }
+    return { q: q, x: S.x, z: S.z, r: S.r, cover: still };
+  }
+  function able(r) { return !planted(r) && r.live.length > 2 && r.supp < 0.5 && !r.pinned && r.sq.state !== 'broken' && r.live.some(function (u) { return !u.def.vehicle; }); }
   /** How far down the enemy known on a place is: mean suppression, or null with nobody known there. */
   function downOn(g, a, x, z, r) {
     var s = 0, n = 0;
@@ -1411,6 +1457,10 @@
   var KIND = {
     advance: function (g, a, run, recs) {
       var e = endOf(a);
+      if (run.state === 'done' && g.taken122 === true && run.ev.taken == null) {
+        var at = aimOf(g, a), one = null; if (ours(g, a, run, at)) event(g, a, run, 'taken'); else if (at.flag) one = goesIn(g, a, run, recs.filter(function (q) { return !isBase(q); }), at);
+        if (one) g._squadTask(one.q, 'assault', one.x, one.z, { r: one.r }); settle(g, a, run, one ? recs.filter(function (q) { return q !== one.q; }) : recs, 'the objective'); return;
+      }
       if (run.state === 'done') { settle(g, a, run, recs, 'the objective'); if (run.ev.taken == null && quiet(g, a, run, e.x, e.z, 14)) event(g, a, run, 'taken'); return; }
       if (march(g, a, run, recs, {})) { event(g, a, run, 'arrived'); run.state = 'done'; }
     },
@@ -1452,14 +1502,17 @@
         if (up) { if (foeNear(g, a, bx, bz, 18, 20)) shoot(g, a, r, { x: bx, z: bz }); else stay(g, r, 'fire lifted'); }
         else if (foeNear(g, a, e.x, e.z, e.r + 10, 20)) shoot(g, a, r, e); else beat(g, a, r, e.x, e.z);
       }
+      var into = g.taken122 === true ? goesIn(g, a, run, man, e) : null;
       man.forEach(function (q) {
+        if (into && q === into.q) { g._squadTask(q, 'assault', into.x, into.z, { r: into.r }); return; }
+        if (into && into.cover && hy(q.cx - e.x, q.cz - e.z) < X.COVER_R && !(g.drill122 === true && q.sq._dr122 && !q.sq._dr122.over)) { stay(g, q, 'to cover them'); return; }
         if (q.supp > 0.7 && q.contact) shoot(g, a, q, e);
         else if (q.live.every(function (u) { return u.def.vehicle; })) { if (hy(q.cx - e.x, q.cz - e.z) < 8) stay(g, q, 'the objective'); else send(g, a, run, q, Math.min(tot, q.s + X.STRIDE_C), { kind: 'bound' }); }   // no men on foot to rush it: the tanks drive onto it
         else g._squadTask(q, 'assault', e.x, e.z, { r: e.r });
       });
       // (`drill122`) …and nobody is at the door of a house of it: quiet is not taken
       var atIt = g.drill122 === true && window.Buildings122.atWork(g, man);
-      if (near && quiet(g, a, run, e.x, e.z, e.r + 4) && (!atIt || (e.flag && e.flag.owner === a.team))) { event(g, a, run, 'taken'); run.state = 'done'; return; }
+      if (g.taken122 === true ? ours(g, a, run, e) : near && quiet(g, a, run, e.x, e.z, e.r + 4) && (!atIt || (e.flag && e.flag.owner === a.team))) { event(g, a, run, 'taken'); run.state = 'done'; return; }
       if (run.t - run.inT > 200 && !near && !atIt) { run.state = 'fire'; run.fireT = run.t; run.softT = null; run.scT = null; }     // it has not got in: fire again, and then again in
     },
     /** To the firing position, and the target's heads kept down: on what is seen there, and on the place itself while the

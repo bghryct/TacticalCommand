@@ -133,10 +133,10 @@
     if (p.e < 0) { u._room122 = p.key; if (u.squad) u.squad._room122 = true; } else u._room122 = null;
     if (g._entryPlan) g._entryPlan(u, p.key, p.px, p.pz, p.L, mode);
   };
-  /** The men of `men` each to an opening of house `b`, on foot. `o`: lvl (only on that storey), face (only openings that look that way), mode.
+  /** The men of `men` each to an opening of house `b`, on foot. `o`: lvl (only on that storey), face (only openings that look that way), may (only openings it says yes to), mode.
    *  Returns { went, wont }: those who are on their way, those who will not go. */
   H.send = function (g, men, b, o) {
-    o = o || {}; var r = { went: [], wont: [] }, asked = typeof o.face === 'number', a = { house: b, look: H.look(g, men, b), lvl: o.lvl, only: o.lvl != null };
+    o = o || {}; var r = { went: [], wont: [] }, asked = typeof o.face === 'number', a = { house: b, look: H.look(g, men, b), lvl: o.lvl, only: o.lvl != null, may: o.may };
     if (asked) a.face = o.face;
     a.give = function (u, p) {
       if (r.wont.indexOf(u) >= 0 || (asked && !(p.dot > H.LOOKS))) return null;
@@ -217,7 +217,8 @@
   };
   /** Move, Move Fast, Sneak with the click on a house, men only: into it. False: a move like any other. */
   H.move = function (g, wx, wz, mode) {
-    var S = g.structures, x = worldToCell(wx), z = worldToCell(wz);
+    var S = g.structures, x = worldToCell(wx), z = worldToCell(wz), F = window.HouseFire122, h = F ? F.under(g, wx, wz) : null;
+    if (h) { if (h.bldg) return false; x = h.gx; z = h.gz; }                          // the house under the pointer, not the ground behind it
     if (!S || !S.any || g.deployment || !window.Buildings122 || !inGrid(x, z) || !B()._hid(g, x, z)) return false;
     var live = g._liveSel(), men = H.men(g); if (!men.length || men.length < live.length) return false;      // a tank or a gun with them: to the place itself, as before
     if (mode !== 'sneak' && g.playerClear119 !== false && g._houseHeld119 && g._houseHeld119(g._houseNear119(x, z), g.playerTeam)) g.commandClear119(x, z, true);

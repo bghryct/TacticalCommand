@@ -548,7 +548,7 @@
       if (r.cells) for (k in o) o[k] = o[k] / G * W - H;
       else if (Math.max(r.x0, r.z0, r.x1, r.z1) <= 1 && Math.min(r.x0, r.z0, r.x1, r.z1) >= 0) for (k in o) o[k] = o[k] * W - H;
       var x0 = Math.min(o.x0, o.x1), x1 = Math.max(o.x0, o.x1), z0 = Math.min(o.z0, o.z1), z1 = Math.max(o.z0, o.z1);
-      return { x0: clamp(x0, -H + 4, H - 4), z0: clamp(z0, -H + 4, H - 4), x1: clamp(x1, -H + 4, H - 4), z1: clamp(z1, -H + 4, H - 4), part: r.part || 'main', prep: !!r.prep, stay: !!r.stay, who: r.who || null, face: r.face == null ? null : r.face };
+      return { x0: clamp(x0, -H + 4, H - 4), z0: clamp(z0, -H + 4, H - 4), x1: clamp(x1, -H + 4, H - 4), z1: clamp(z1, -H + 4, H - 4), part: r.part || 'main', prep: !!r.prep, stay: !!r.stay, who: r.who || null, face: r.face == null ? null : r.face, house: r.house ? givenRects([r.house])[0] : null };
     });
   }
 
@@ -711,7 +711,7 @@
     if (M.given) [AT, DT].forEach(function (T) {
       if (!M.given[T]) return;
       var a = 0, w = 0;
-      M.zones[T].forEach(function (r) { var q = [[r.x0, r.z0], [r.x1, r.z0], [r.x0, r.z1], [r.x1, r.z1]].map(function (p) { return sOf(M, { x: p[0], z: p[1] }); }), k = (r.x1 - r.x0) * (r.z1 - r.z0); a += (T === AT ? Math.max.apply(null, q) : Math.min.apply(null, q)) * k; w += k; });
+      M.zones[T].forEach(function (r) { if (r.who && T === AT) return; var q = [[r.x0, r.z0], [r.x1, r.z0], [r.x0, r.z1], [r.x1, r.z1]].map(function (p) { return sOf(M, { x: p[0], z: p[1] }); }), k = (r.x1 - r.x0) * (r.z1 - r.z0); a += (T === AT ? Math.max.apply(null, q) : Math.min.apply(null, q)) * k; w += k; });
       if (w > 0) M.front[T === AT ? 'a' : 'd'] = a / w;
     });
     if (M.given) { if (M.front.d - M.front.a < 38) { var mid9 = (M.front.a + M.front.d) / 2; M.front.a = mid9 - 19; M.front.d = mid9 + 19; } M.front.gap = M.front.d - M.front.a; }
@@ -3140,6 +3140,12 @@
       P.miss++; P.missed.push(sq); P.wish.set(sq, { p: at(m, s, t), o: o });
       return null;
     };
+    /** One section into THIS house, and nobody else after it. */
+    P.into = function (sq, b, o) {
+      if ((houseUsed && houseUsed[b.id]) || !place(game, sq, b.cx, b.cz, { face: o.face, lvl: -1, dig: !!o.prep })) return null;
+      b._m122 = true; if (houseUsed) houseUsed[b.id] = true; P.houses = (P.houses || 0) + 1; used.push({ x: b.cx, z: b.cz, g: 13 }); P.n++;
+      sq._m122 = Object.assign({ str: sqPower(sq) }, { job: o.job }, o.j || null); return b;
+    };
     /** WHOEVER DID NOT FIT goes on the first good ground of any part of the zone, walked over from the largest part to the
      *  smallest; a section still without a place is counted, and the player is told (`autoDeploy`). */
     P.sweep = function () {
@@ -3281,7 +3287,12 @@
       for (var a in G) for (var i = 0; i < G[a].length; i++) if (String(G[a][i].name || '').indexOf(r.who) === 0) {
         var c = { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 }, o = { part: 'outpost', job: 'outpost', house: 12, j: { post: true, stay: !!r.stay } };
         if (r.face != null) o.face = r.face;
-        P.put(G[a].splice(i, 1)[0], sOf(m, c), tOf(m, c), o); nR = G.rifle.length;
+        // …IN THE HOUSE THE MAP SAYS (`house`). Left to itself a post takes the house nearest the middle of its zone, a tall one before a low one, whatever its windows look at: at Cologne one that looks away from the
+        // street the enemy comes by, where of 82 houses along it one looks down it (25 Dec; missions/off/post_street.js)
+        var hr = r.house, hb = hr && window.Buildings122 && window.Buildings122.buildingAt && window.Buildings122.buildingAt((hr.x0 + hr.x1) / 2, (hr.z0 + hr.z1) / 2, 1);
+        if (hb && !hb.prop && P.into(G[a][i], hb, { face: r.face, prep: r.prep, job: 'outpost', j: o.j })) G[a].splice(i, 1);
+        else P.put(G[a].splice(i, 1)[0], sOf(m, c), tOf(m, c), o);
+        nR = G.rifle.length;
         return;
       }
     });
@@ -3466,6 +3477,21 @@
     return m.ech[T];
   }
 
+  /** A START GROUND THE MAP GIVES TO ONE SECTION BY NAME (`who`, the start of its name, and `face`: read as for a post, `depDefend`), for the side that
+   *  attacks: Berlin's assault guns on the quay, over open sights, with the infantry still behind the houses. The section stands in the middle of it, and
+   *  nobody else is dealt there. Returns the rectangles that are everybody's. */
+  function ownGround(game, m, T, G, P, rs) {
+    return rs.filter(function (r) {
+      if (!r.who) return true;
+      for (var a in G) for (var i = 0; i < G[a].length; i++) if (String(G[a][i].name || '').indexOf(r.who) === 0) {
+        var c = { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 }, o = { job: a === 'armour' ? 'armour' : 'base', noDig: true, gap: a === 'armour' ? 14 : 10 };
+        if (r.face != null) o.face = r.face;
+        P.put(G[a].splice(i, 1)[0], sOf(m, c), tOf(m, c), o);
+        return false;
+      }
+      return false;
+    });
+  }
   /** A CITY MAP'S ZONE IS SEVERAL RECTANGLES round its edge (Cologne: four, from the ring road in the west to the northern
    *  suburbs), and a line laid out along the battle's axis falls outside most of them: 3 of 32 American sections were placed.
    *  Each rectangle takes its share of every arm by its size, and is laid out on its own: riflemen, scouts and the weapons
@@ -3520,7 +3546,7 @@
         case 'column': depColumn(game, m, T, G, P); break;
         case 'meet': depMeet(game, m, T, G, P); break;
         default: {
-          var parts = m.given && m.given[T] ? m.zones[T].filter(function (r) { return r.part !== 'pocket'; }) : [];
+          var parts = m.given && m.given[T] ? ownGround(game, m, T, G, P, m.zones[T].filter(function (r) { return r.part !== 'pocket'; })) : [];
           if (parts.length > 1) depRects(game, m, T, G, P, parts); else depAttack(game, m, T, G, P);
         }
       }

@@ -317,7 +317,7 @@
       move: 'Move — click where to go (hold Shift for a route)',
       fast: 'Move Fast — click where to go (hold Shift for a route)',
       sneak: 'Sneak — click where to go (hold Shift for a route)',
-      fire: 'Fire — click the target', smoke: 'Smoke — click where to put it',
+      fire: 'Fire — click a man, a window or the ground', smoke: 'Smoke — click where to put it',
     };
     P.ccOrder = function (id) {
       if (this._ccm) { this._ccm.legs = 0; this._ccm.foe = null; }
@@ -420,6 +420,7 @@
         }
       }
       if (str && (pgx !== bcx || pgz !== bcz) && wall(pgx, pgz, bcx, bcz, by, pyy)) return block(1);
+      if (this.floorLos122 === true && str && str.floorCross122(ax, ay, az, tx, by, tz)) return block(1);   // (round 122) nobody sees through a floor
       // Smoke is one integral over the whole line (`SmokeField.occlusion`),
       // so where it starts is found from the clouds themselves.
       if (window.RTT && this.smoke && this.smoke.clouds.length) {
@@ -619,12 +620,13 @@
         at = null;                        // his orders, not an order AT him
       } else {
         if (!sel.length) return false;
-        var p = input.groundPoint(e);
+        var p = input.groundPoint(e), hp = window.HouseFire122 ? window.HouseFire122.pick(this, e.clientX, e.clientY) : null;
+        if (hp) p = { x: hp.bldg ? hp.x : A.cellCenter(hp.gx), z: hp.bldg ? hp.z : A.cellCenter(hp.gz) };      // (round 122) the house he points at, not the ground behind it
         if (!p) return false;
         var gcx = A.worldToCell(p.x), gcz = A.worldToCell(p.z);
         var foot = sel.some(function (u) { return !u.def.vehicle && !u.def.towed && !u.garrison; });
         if (foot && !this.deployment) {
-          if (this.structures && this.structures.any && this.structures.has(gcx, gcz) && this.structures.insideAt(gcx, gcz, 0) >= 0.35) at = { x: p.x, z: p.z, strc: { gx: gcx, gz: gcz } };
+          if (this.structures && this.structures.any && this.structures.has(gcx, gcz) && (hp && !hp.bldg || this.structures.insideAt(gcx, gcz, 0) >= 0.35)) at = { x: p.x, z: p.z, strc: { gx: gcx, gz: gcz } };
           else { var b = this.obstacles.buildingAt(gcx, gcz); if (b) at = { x: p.x, z: p.z, bldg: b }; }
         }
       }
@@ -1117,9 +1119,12 @@
 
     /** An aimed order is waiting for its click: draw what the click would do. */
     P._ccAimDraw = function (id, sel) {
-      var m = this._ccm, p = this._ccGround(m.mx, m.my);
+      var m = this._ccm, p = this._ccGround(m.mx, m.my), HF = window.HouseFire122, hp = HF ? HF.pick(this, m.mx, m.my) : null;
       if (!p) { m.foe = null; return null; }
+      if (hp && hp.bldg) hp = null;
       var T = this.terrain, i;
+      if (hp && (id !== 'fire' || this.houseFire122 === true)) HF.outline(this, hp, MOVES[id] ? COL[id] : COL.white);      // (round 122) which house he points at
+      if (hp && (MOVES[id] || id === 'smoke')) p = { x: hp.fx, z: hp.fz };
       if (MOVES[id]) {
         // The destination dot, in the colour of the way they will go (p. 13).
         var c = COL[id], px = this._ccPx(p.x, T.heightAt(p.x, p.z), p.z);
@@ -1135,6 +1140,7 @@
       var foe = m.foe = this._ccFoeAt(m.mx, m.my);
       var fs = firers(sel);
       if (!fs.length) return null;
+      if (!foe && hp && this.houseFire122 === true) return HF.aimDraw(this, hp, fs, COL, BAND_CSS);      // (round 122) at a house: a line from each man to the window, green if his round gets there
       var tx = foe ? foe.pos.x : p.x, tz = foe ? foe.pos.z : p.z;
       // The arithmetic is cheap per man but it is a march per man: recompute
       // when the aim moves or every tenth of a second, not every frame.

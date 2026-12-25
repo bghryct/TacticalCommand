@@ -130,6 +130,19 @@
     if (o.k === 'move') return (o.out ? 'Fall back to ' : 'March to ') + named(N);
     return o.k === 'rest' ? 'Rest' : 'Hold';
   }
+  /** A bridge that is not what it was, in a few words for the map (`s`) and in a sentence for the list (`t`). null: it stands. */
+  function bridgeWords(st, X, id) {
+    var b = st.bridges[id], B = X.B[id], A = Op(), what = (B.bailey || {}).what || 'a new bridge', q = A.bridging(st, id), t = 'Nothing on wheels gets across. ';
+    if (!b || b.st === 'up') return null;
+    if (b.st === 'bailey') return { k: 'bailey', s: cap(what.replace(/^an? /, '')), t: '', fresh: b.day === st.day };
+    if (!q) return { k: 'down', s: 'Bridge down', t: t };
+    var mine = q.side === st.player, own = mine ? 'our' : 'their', day = q.ready == null ? '' : 'the ' + A.date(X.D, q.ready).th, nights = num(q.nights) + (b.work ? ' more' : '') + (q.nights === 1 ? ' night' : ' nights');
+    if (day) return { k: 'work', s: cap(what.replace(/^an? /, '')) + ': ready on ' + day, t: cap(own) + ' engineers ' + (b.work ? 'are at work on ' : 'start tonight on ') + what + (q.fire ? ', under fire' : '') + '. It is ready on ' + day + (mine ? (q.fire ? ' if we keep the near bank.' : ' if we hold both banks.') : ' if we do not stop them.') };
+    if (q.why === 'road') t += 'Once ' + own + ' road reaches ' + named(X.N[q.near]) + (q.fire && q.both ? ' and the far bank is ' + (mine ? 'ours' : 'theirs') : '') + ', ' + own + ' engineers lay ' + what + ' in ' + nights + (q.fire && !q.both ? ', under fire.' : '.');
+    else if (q.why === 'bank') t += cap(own) + ' engineers cannot build while ' + (mine ? 'the enemy holds' : 'we hold') + ' the far bank.';
+    else t += 'The engineers who could build ' + what + ' have not come up yet.';
+    return { k: 'down', s: 'Bridge down', t: t };
+  }
   var TIRED = ['fresh', 'tired', 'worn', 'spent'], AMMO = ['no ammunition', 'short of ammunition', 'ammunition enough', 'full ammunition'];
   var SUP = { road: 'supplied by road', air: 'supplied from the air', cut: 'cut off' };
   var KIT = {      // one, or several with an s, unless it is written out
@@ -175,7 +188,8 @@
       var q = Op().front(st, f.id), up = q.chain.slice().reverse(), o = '';
       up.forEach(function (r, i) {
         var below = up[i + 1], l = below ? linkOf(X, r.node, below.node) : null;
-        o += rung(st, X, r, ui, false) + (l ? '<li class="lk' + (l.bridge ? ' br' : '') + (r.supplied && below.supplied ? ' open' : '') + '" aria-hidden="true">' + (l.bridge ? span(st, l.bridge) : '') + '</li>' : '');
+        var w = l && l.bridge ? bridgeWords(st, X, l.bridge) : null;
+        o += rung(st, X, r, ui, false) + (l ? '<li class="lk' + (l.bridge ? ' br' : '') + (r.supplied && below.supplied ? ' open' : '') + '" aria-hidden="true"' + (l.bridge ? ' title="' + esc(cap(X.B[l.bridge].name) + ': ' + (!w ? 'standing' : w.k === 'down' ? 'down' : w.k === 'work' ? 'down. ' + w.s : w.s)) + '"' : '') + '>' + (l.bridge ? span(st, l.bridge) : '') + '</li>' : '');
       });
       q.flank.forEach(function (r) { o += rung(st, X, r, ui, true); });
       return '<section class="fr' + (ui.tab === f.id ? ' on' : '') + '"><button type="button" class="fr-h" data-do="tab" data-v="' + f.id + '"><b>' + esc(f.name) + '</b><span>' + esc((f.who || {})[me] || '') + '</span></button><ol>' + o + '</ol></section>';
@@ -204,20 +218,20 @@
       + '<li>Ground stays taken, and losses stay lost. Whoever has fought is tired the next day and shorter of ammunition, more so with the road behind him closed.</li></ul>';
     // the bridges
     var br = Object.keys(X.B).map(function (id) {
-      var B = X.B[id], b = st.bridges[id], h = A.holder(st, B.guard), s = b.st === 'blown' ? (b.work ? 'down, the engineers are at it' : 'down') : b.st === 'bailey' ? (B.bailey && B.bailey.what || 'rebuilt') : 'standing';
+      var B = X.B[id], b = st.bridges[id], h = A.holder(st, B.guard), w = bridgeWords(st, X, id), s = b.st === 'blown' ? 'down' : b.st === 'bailey' ? (B.bailey && B.bailey.what || 'rebuilt') : 'standing';
       var c = A.charge(st, id, me), two = B.many ? 'them' : 'it';
       return '<li>' + span(st, id) + '<b>' + esc(cap(B.name)) + '</b><span>' + esc(s) + '</span><em class="' + (h === me ? 'own' : h ? 'foe' : '') + '">' + (h === me ? 'ours' : h ? 'theirs' : 'nobody’s') + '</em>' +
-        (c == null ? '' : c === 'ban' ? '<p class="chg dim">' + esc(B.ban[me]) + '</p>' : '<div class="chg"><button type="button" role="checkbox" class="ck" aria-checked="' + c + '" aria-label="' + esc('Blow ' + B.name + ' if we lose ' + two) + '" data-do="charge" data-v="' + id + '" data-on="' + (c ? 0 : 1) + '"></button>The charges are laid: ' + (c ? 'blow ' + two + ' if we lose ' + two : 'leave ' + two + ' standing, whatever happens') + '</div>') + '</li>';
+        (c == null ? '' : c === 'ban' ? '<p class="chg dim">' + esc(B.ban[me]) + '</p>' : '<div class="chg"><button type="button" role="checkbox" class="ck" aria-checked="' + c + '" aria-label="' + esc('Blow ' + B.name + ' if we lose ' + two) + '" data-do="charge" data-v="' + id + '" data-on="' + (c ? 0 : 1) + '"></button>The charges are laid: ' + (c ? 'blow ' + two + ' if we lose ' + two : 'leave ' + two + ' standing, whatever happens') + '</div>') + (w && w.t ? '<p class="chg dim">' + esc(w.t) + '</p>' : '') + '</li>';
     }).join('');
     if (br) o += '<h3>The bridges</h3><ul class="brs">' + br + '</ul>';
     var news = st.news.filter(function (n) { return n.day >= st.day - 1 && (n.side === me || !n.group || A.known(st, n.group)); });
-    // (red: bad for us; blue: good for us; grey: somebody moved)
+    // (red: bad for us; blue: good for us, our own reinforcements too; grey: somebody moved. A long day drops the moves, never the rest)
     var LOSS = { gone: 1, back: 1, late: 1 }, GAIN = { field: 1, bridge: 1, take: 1, held: 1, blown: 1, foot: 1 }, MOVE = { come: 1, on: 1, march: 1, work: 1 };
-    var weight = function (n) { var bad = n.side === me ? LOSS[n.kind] : GAIN[n.kind]; return bad ? (n.kind === 'field' ? 0 : n.kind === 'bridge' || n.kind === 'blown' ? 1 : n.kind === 'gone' ? 2 : n.kind === 'late' ? 4 : 3) : MOVE[n.kind] ? 9 : 5; };
-    news = news.filter(function (n, i) { return !n.group || !news.some(function (m, j) { return j > i && m.group === n.group && m.kind === n.kind; }); }).map(function (n, i) { return { n: n, i: i, w: weight(n) }; }).sort(function (a, b) { return a.w - b.w || a.i - b.i; }).slice(0, 14).map(function (q) { return { text: q.n.text, c: q.w < 5 ? 'foe' : q.w > 5 ? '' : 'own' }; });
+    var weight = function (n) { var bad = n.side === me ? LOSS[n.kind] : GAIN[n.kind]; return bad ? (n.kind === 'field' ? 0 : n.kind === 'bridge' || n.kind === 'blown' ? 1 : n.kind === 'gone' ? 2 : n.kind === 'late' ? 4 : 3) : MOVE[n.kind] && !(n.kind === 'come' && n.side === me) ? 9 : 5; };
+    news = news.filter(function (n, i) { return !n.group || !news.some(function (m, j) { return j > i && m.group === n.group && m.kind === n.kind; }); }).map(function (n, i) { return { n: n, i: i, w: weight(n) }; }).sort(function (a, b) { return a.w - b.w || a.i - b.i; }).filter(function (q, i) { return i < 14 || q.w < 9; }).map(function (q) { return { text: q.n.text, c: q.w < 5 ? 'foe' : q.w > 5 ? '' : 'own' }; });
     o += '<h3>' + (st.day ? 'Since yesterday' : 'This morning') + '</h3>' + (news.length ? '<ul class="nws">' + news.map(function (n) { return '<li class="' + n.c + '">' + esc(n.text) + '</li>'; }).join('') + '</ul>' : '<p class="dim">' + esc(D.blurb || '') + '</p>');
-    var due = D.groups.filter(function (G) { return G.side === me && st.groups[G.id].st === 'wait'; }).sort(function (a, b) { return a.day - b.day; });
-    if (due.length) o += '<h3>Still to come</h3><ul class="due">' + due.map(function (G) { var late = G.day < st.day; return '<li>' + arm(G, 'own') + '<b>' + esc(G.short || G.name) + '</b><span>' + (G.by === 'air' ? 'by air to ' : 'to ') + esc(named(X.N[G.at])) + '</span><em>' + (late ? 'waiting for the weather' : esc(A.date(D, G.day).short || 'day ' + (G.day + 1))) + '</em></li>'; }).join('') + '</ul>';
+    var due = D.groups.filter(function (G) { return G.side === me && A.awaited(st, G.id); }).sort(function (a, b) { return a.day - b.day; });
+    if (due.length) o += '<h3>Still to come</h3><ul class="due">' + due.map(function (G) { var late = G.day < st.day; return '<li>' + arm(G, 'own') + '<b>' + esc(G.short || G.name) + '</b><span>' + (G.by === 'air' ? 'by air to ' : 'to ') + esc(named(X.N[G.at])) + '</span><em>' + (late ? G.by === 'air' ? 'waiting for the weather' : 'waiting for the road' : esc(A.date(D, G.day).short || 'day ' + (G.day + 1))) + '</em></li>'; }).join('') + '</ul>';
     return o;
   }
 
@@ -240,10 +254,11 @@
     var same = function (o) { return cur && cur.k === o.k && (cur.to === o.to || o.k === 'hold' || o.k === 'rest'); };
     var rank = { attack: 0, hold: 1, move: 2, rest: 3 };
     opts = opts.slice().sort(function (a, b) { return rank[a.k] - rank[b.k]; });
+    var stop = !G.motor || st.phase !== 'orders' ? '' : X.adj[g.at].map(function (e) { var w = e.l.bridge && bridgeWords(st, X, e.l.bridge); return w && w.k !== 'bailey' ? cap(X.B[e.l.bridge].name) + (X.B[e.l.bridge].many ? ' are' : ' is') + ' down: no vehicles to ' + named(X.N[e.to]) + (w.k === 'work' ? ' before ' + w.s.replace(/^.* on /, '') : '') + '.' : ''; }).filter(Boolean).join(' ');
     return '<article class="og' + (ui.gid === id ? ' sel' : '') + '" data-g="' + id + '"><button type="button" class="og-h" data-do="group" data-v="' + id + '">' + arm(G, 'own') + '<b>' + esc(G.name) + '</b><span>' + (con ? 'fighting at ' : N.source ? 'waiting at ' : 'at ') + esc(named(N)) + '</span></button>' +
-      '<div class="og-s"><span class="hp" title="Strength against establishment"><i style="width:' + h + '%" class="' + (h > 70 ? '' : h > 40 ? 'mid' : 'low') + '"></i></span><span><b>' + men + '</b> men</span>' + (hulls ? '<span><b>' + hulls + '</b> ' + (hulls === 1 ? 'vehicle' : 'vehicles') + '</span>' : '') +
+      '<div class="og-s"><span class="hp" title="Strength against establishment"><i style="width:' + h + '%" class="' + (h > 70 ? '' : h > 40 ? 'mid' : 'low') + '"></i></span>' + (men || !hulls ? '<span><b>' + men + '</b> men</span>' : '') + (hulls ? '<span><b>' + hulls + '</b> ' + (hulls === 1 ? 'vehicle' : 'vehicles') + '</span>' : '') +
       '<span title="' + AMMO[g.ammo] + '">' + pips(g.ammo, 3, g.ammo < 2 ? 'low' : '') + ' ammunition</span><span class="' + (g.tired > 1 ? 'warn' : '') + '">' + TIRED[g.tired] + '</span><span class="' + (g.sup === 'cut' ? 'bad' : '') + '">' + SUP[g.sup] + '</span></div><p class="og-k">' + esc(madeOf(f)) + ' <button type="button" class="lnk" data-do="force" data-v="' + id + '" aria-expanded="' + (ui.force === id) + '">' + (ui.force === id ? 'Close the roll' : 'The roll') + '</button></p>' + (ui.force === id ? '<div class="fg in">' + force(st, X, id, null, ui) + '</div>' : '') +
-      (st.phase === 'orders' ? '<div class="og-o" role="group" aria-label="Orders for ' + esc(G.name) + '">' + opts.map(function (o) { return '<button type="button" class="' + o.k + (same(o) ? ' on' : '') + '" aria-pressed="' + !!same(o) + '" data-do="order" data-g="' + id + '" data-k="' + o.k + '" data-to="' + o.to + '"' + (o.empty ? ' title="Nobody has been seen there"' : o.joins ? ' title="Joins the fight there"' : '') + '>' + esc(orderText(X, o)) + '</button>'; }).join('') + '</div>' : '') + '</article>';
+      (st.phase === 'orders' ? '<div class="og-o" role="group" aria-label="Orders for ' + esc(G.name) + '">' + opts.map(function (o) { return '<button type="button" class="' + o.k + (same(o) ? ' on' : '') + '" aria-pressed="' + !!same(o) + '" data-do="order" data-g="' + id + '" data-k="' + o.k + '" data-to="' + o.to + '"' + (o.empty ? ' title="Nobody has been seen there"' : o.joins ? ' title="Joins the fight there"' : '') + '>' + esc(orderText(X, o)) + '</button>'; }).join('') + '</div>' + (stop ? '<p class="og-w">' + esc(stop) + '</p>' : '') : '') + (G.text && (ui.gid === id || g.since === st.day) ? '<p class="og-t">' + esc(G.text) + '</p>' : '') + '</article>';
   }
 
   /** Who cannot get out of a fight, and what another battle of the same day has just done about it. '' when there is nothing to say. */
@@ -414,7 +429,7 @@
   /** What a battle has left of battlegroup `id`, in words. */
   function shape(st, X, id) {
     var g = st.groups[id], n, h; if (!g || !g.force) return '';
-    if (g.st === 'gone') { n = g.end && g.end.how === 'captured' ? g.end.men : 0; return X.G[id].name + ' is gone' + (n > 1 ? ': the ' + n + ' men who were left are prisoners.' : n ? ': the last man is a prisoner.' : '.'); }
+    if (g.st === 'gone') { n = g.end && g.end.how === 'captured' ? g.end.men : 0; return X.G[id].name + (X.G[id].many ? ' are' : ' is') + ' gone' + (n > 1 ? ': the ' + n + ' men who were left are prisoners.' : n ? ': the last man is a prisoner.' : '.'); }
     n = Op().menIn(g.force); h = Op().health(g.force);
     return X.G[id].name + ': ' + (n ? many(n, 'man', 'men') : 'nobody') + ' fit to fight. ' + (h > 0.75 ? 'Ready for another day.' : h > 0.45 ? 'Worn down: it can hold, but an attack would be hard.' : h > 0.15 ? 'Weak: rest it, or bring it up to strength.' : 'Finished, until replacements come.');
   }
@@ -425,7 +440,7 @@
     var P = W.OpLive122 && W.OpLive122.plan ? W.OpLive122.plan(st, b) : null;
     o += '<h3>How it is decided</h3>' + decided(N, b, me, P);
     var foes = b.sides[A.foe(me)].filter(function (id) { return A.known(st, id); }), hid = b.sides[A.foe(me)].length - foes.length;
-    o += '<h3>In front of us</h3>' + (foes.length ? '<ul class="foes">' + foes.map(function (id) { var g = st.groups[id].force, h = A.health(g), n = Math.round(A.menIn(g) / 20) * 20, v = A.hullsIn(g); return '<li>' + arm(X.G[id], 'foe') + '<b>' + esc(X.G[id].name) + '</b><span>about ' + n + ' men' + (v > 2 ? ', with armour or guns' : '') + '</span><em>' + (h > 0.75 ? 'strong' : h > 0.45 ? 'worn down' : 'weak') + '</em></li>'; }).join('') + '</ul>' : '') + (hid ? '<p class="dim">' + (foes.length ? 'There may be more of them.' : 'Nobody has been seen there yet.') + '</p>' : '');
+    o += '<h3>In front of us</h3>' + (foes.length ? '<ul class="foes">' + foes.map(function (id) { var g = st.groups[id].force, h = A.health(g), n = Math.round(A.menIn(g) / 20) * 20, v = A.hullsIn(g); return '<li>' + arm(X.G[id], 'foe') + '<b>' + esc(X.G[id].name) + '</b><span>' + (n ? 'about ' + n + ' men' + (v > 2 ? ', with armour or guns' : '') : v ? 'armour or guns, few men or none' : 'a handful of men') + '</span><em>' + (h > 0.75 ? 'strong' : h > 0.45 ? 'worn down' : 'weak') + '</em></li>'; }).join('') + '</ul>' : '') + (hid ? '<p class="dim">' + (foes.length ? 'There may be more of them.' : 'Nobody has been seen there yet.') + '</p>' : '');
     o += '<h3>Guns and aircraft on call</h3>' + (keys.length ? '<ul class="sup">' + keys.map(function (k) { return '<li><b>' + esc(gun(k).name) + '</b><span>' + (sup[k] === 1 ? 'once' : sup[k] === 2 ? 'twice' : sup[k] + ' times') + '</span>' + (by[k] ? '<em>' + esc(sentence(by[k])) + '</em>' : '') + '</li>'; }).join('') + '</ul>' : '<p class="dim">None today.</p>');
     o += '<h3>The ground</h3>' + planOf(st, P, b.att === me);
     o += '</div><div class="pg-b">' + b.sides[me].slice(0, A.ACTIVE).map(function (id, i) {
@@ -499,7 +514,7 @@
     return {
       page: pageOf(st, X, ui),
       top: '<div class="op-t"><b>' + esc(D.name) + '</b><span>' + esc(D.sides[st.player].name) + ' · ' + esc(D.sides[st.player].hq || '') + '</span></div>' + calendar(st, X) + '<div class="op-x"><button type="button" data-do="tab" data-v="all" class="' + (ui.tab === 'all' ? 'on' : '') + '">' + (st.phase === 'battles' ? 'The battles' : 'The situation') + '</button><button type="button" data-do="leave">Save and leave</button></div>',
-      left: ladders(st, X, ui), right: p, bar: bar(st, X, ui),
+      left: ladders(st, X, ui), right: (ui.was === st.day && Op().older(st) ? '<p class="was">' + esc(Op().older(st)) + '</p>' : '') + p, bar: bar(st, X, ui),      // (`was`: the day on which a saved campaign was taken up again)
     };
   }
 
@@ -596,6 +611,26 @@
         link(q, b, c);
       });
     });
+    // a bridge that is down, or the new one in its place: a mark on the road just outside its place, over the rings, and what is being done about it
+    var marks = '';
+    X.D.links.forEach(function (l) {
+      var id = l.bridge, w9 = id ? bridgeWords(st, X, id) : null, G = w9 && X.B[id].guard, q = null, o9 = null;
+      if (!w9 || opt.plain === G) return;
+      nodes.forEach(function (n) { if (n.n === G) q = n; else if (n.n === l.a || n.n === l.b) o9 = n; });
+      if (!q) return;
+      var P = M.link[l.i].slice(), i = 0, p = null, d9 = function (a) { return Math.sqrt((a[0] - q.x) * (a[0] - q.x) + (a[1] - q.y) * (a[1] - q.y)); }, R9 = o9 ? Math.min(18, d9([o9.x, o9.y]) / 2) : 18;
+      if (l.b === G) P.reverse();
+      if (o9 && R9 < 18) p = [(q.x + o9.x) / 2, (q.y + o9.y) / 2];      // two places so near to one another that their rings touch: between them
+      else for (; i < P.length; i++) { p = S1(P[i]); if (d9(p) >= R9) { var z = i ? S1(P[i - 1]) : [q.x, q.y], a0 = d9(z), a1 = d9(p), f = a1 > a0 ? Math.max(0, Math.min(1, (R9 - a0) / (a1 - a0))) : 1; p = [z[0] + (p[0] - z[0]) * f, z[1] + (p[1] - z[1]) * f]; break; } }
+      if (!p) return;
+      var x = r1(p[0]), y = r1(p[1]);
+      marks += w9.k === 'bailey' ? '<path class="bx-c" d="M' + x + ' ' + y + 'h.01"/><path class="bx-b" d="M' + x + ' ' + y + 'h.01"/>' : '<path class="bx-c" d="M' + x + ' ' + y + 'h.01"/><path class="bx" d="M' + r1(p[0] - 3.6) + ' ' + r1(p[1] - 3.6) + 'l7.2 7.2m0 -7.2l-7.2 7.2"/>';
+      took.push([p[0] - 6, p[1] - 6, p[0] + 6, p[1] + 6]);
+      if (w9.k === 'bailey' && !w9.fresh && !full) return;
+      var bw = wide(w9.s) * 0.84 + 35, b = find(p[0], p[1], bw, 17, 1, 0.1, 9), cx = Math.max(b[0], Math.min(b[2], p[0])), cy = Math.max(b[1], Math.min(b[3], p[1])), dx = cx - p[0], dy = cy - p[1], L = Math.sqrt(dx * dx + dy * dy);
+      if (L > 11) lines += '<path class="bx-l" d="M' + r1(p[0] + dx / L * 6) + ' ' + r1(p[1] + dy / L * 6) + 'L' + r1(cx) + ' ' + r1(cy) + '"/>';
+      out += '<button type="button" class="bm b-' + w9.k + '" data-do="node" data-v="' + G + '" style="left:' + r1(b[0]) + 'px;top:' + r1(b[1]) + 'px" title="' + esc(cap(X.B[id].name) + (w9.t ? '. ' + w9.t : '')) + '">' + span(st, id) + esc(w9.s) + '</button>';
+    });
     // the towns, where there is still room for their names
     var taken = {}; nodes.forEach(function (q) { taken[q.N.name] = taken[place(q.N)] = 1; });
     (opt.only ? [] : M.towns.slice()).sort(function (a, b) { return a[3] - b[3]; }).forEach(function (t) {
@@ -607,7 +642,7 @@
       took.push(b);
       out += '<span class="tn t' + t[3] + '" style="left:' + r1(b[0]) + 'px;top:' + r1(b[1]) + 'px">' + esc(t[0]) + '</span>';
     });
-    return '<svg class="op-lead" width="' + w + '" height="' + h + '">' + lines + '</svg>' + out;
+    return '<svg class="op-lead" width="' + w + '" height="' + h + '">' + lines + '</svg>' + out + (marks ? '<svg class="op-lead" width="' + w + '" height="' + h + '">' + marks + '</svg>' : '');
   }
 
   // ---------------------------------------------------------------------------
@@ -688,8 +723,8 @@
     var b = ev.target.closest ? ev.target.closest('[data-do]') : null;
     if (!b || !S) return;
     var A = Op(), st = S.st, ui = S.ui, X = A.get(st.op), v = b.getAttribute('data-v'), k = b.getAttribute('data-do');
-    if (k === 'tab') { ui.tab = v; ui.gid = null; ui.node = null; }
-    else if (k === 'node') { ui.node = v; if (X.N[v].front) ui.tab = X.N[v].front; ui.gid = null; }
+    if (k === 'tab') { ui.tab = v; ui.gid = ui.node = ui.page = ui.more = null; }      // (out of a briefing or a report as well: a press that only lit up the row was a dead one)
+    else if (k === 'node') { ui.node = v; if (X.N[v].front) ui.tab = X.N[v].front; ui.gid = ui.page = ui.more = null; }
     else if (k === 'group') { ui.gid = ui.gid === v ? null : v; var at = X.N[st.groups[v].at].front; if (at && ui.tab === 'all') ui.tab = at; }
     else if (k === 'order') { A.order(st, b.getAttribute('data-g'), b.getAttribute('data-k'), b.getAttribute('data-to')); ui.gid = b.getAttribute('data-g'); saved(); }
     else if (k === 'goto') { var o = null; A.options(st, ui.gid).forEach(function (p) { if (!o && p.to === v) o = p; }); if (o) { A.order(st, ui.gid, o.k, o.to); saved(); } }
@@ -763,7 +798,7 @@
       '.span{width:18px;height:12px;fill:none;stroke:var(--text);stroke-width:1.5;flex:none}.span.b-blown{stroke:var(--faint)}.span .x{stroke:var(--bad);stroke-width:1.8}.span.b-bailey{stroke:var(--khaki)}.span.b-bailey path+path{stroke-width:1}',
       // the right-hand panel
       '.op-r{grid-area:right;overflow:auto;padding:14px 18px 22px;background:var(--pan);border-left:1px solid var(--line);user-select:text;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}.pn-h{margin-bottom:12px}.pn-h p{color:var(--dim);margin-top:4px;max-width:64ch;text-wrap:pretty}',
-      '.fact{display:flex;gap:9px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}.fact .sky{margin-top:1px;color:var(--khaki)}.fact b{font-weight:600}.facts{display:flex;gap:18px;flex-wrap:wrap;color:var(--dim);margin-bottom:10px}.facts b{color:var(--text);font-variant-numeric:tabular-nums}',
+      '#ops122 .was{margin:0 0 10px;padding:7px 10px;border:1px solid var(--line2);border-radius:3px;color:var(--warn);max-width:64ch;text-wrap:pretty}#ops122 .og-w{margin:6px 0 0;color:var(--warn);font-size:11.5px;text-wrap:pretty}#ops122 .og-t{margin:7px 0 0;color:var(--dim);font-size:11.5px;text-wrap:pretty}.fact{display:flex;gap:9px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}.fact .sky{margin-top:1px;color:var(--khaki)}.fact b{font-weight:600}.facts{display:flex;gap:18px;flex-wrap:wrap;color:var(--dim);margin-bottom:10px}.facts b{color:var(--text);font-variant-numeric:tabular-nums}',
       '.road{padding:8px 0 10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.road-t{display:flex;justify-content:space-between;gap:12px;margin-bottom:6px}.road-t b{font-weight:600}.road-t span{color:var(--dim);font-variant-numeric:tabular-nums}.bar{height:5px;background:var(--raise2);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%}.bar.own i{background:var(--own)}.bar.foe i{background:var(--foe)}',
       '.brs li{flex-wrap:wrap}#ops122 .chg{flex-basis:100%;margin:0 0 4px 26px;display:flex;align-items:center;gap:8px;color:var(--dim)}.brs li,.due li,.foes li{display:flex;align-items:center;gap:8px;padding:4px 0;min-width:0}.brs li+li,.due li+li,.foes li+li{border-top:1px solid #1d221d}.brs b,.due b,.foes b{font-weight:500}.brs span,.due span,.foes span{color:var(--dim)}#ops122 .brs em,#ops122 .due em,#ops122 .foes em{margin-left:auto;font-style:normal;color:var(--dim);white-space:nowrap}#ops122 .brs em.own{color:var(--own)}#ops122 .brs em.foe{color:var(--foe)}',
       '.nws li{padding:3px 0 3px 11px;position:relative;color:var(--text);text-wrap:pretty}.nws li:before{content:"";position:absolute;left:0;top:9px;width:5px;height:5px;border-radius:50%;background:var(--nob)}.nws li.own:before{background:var(--own)}.nws li.foe:before{background:var(--foe)}',
@@ -810,6 +845,8 @@
       '.tn{font-size:10px;line-height:12px;color:#54442a;white-space:nowrap;pointer-events:none;text-shadow:0 0 2px var(--paper),0 0 3px var(--paper)}.tn.t1{font-size:12px;font-weight:600}',
       '.op-m .arm.own{stroke:var(--pown)}.op-m .arm.foe{stroke:var(--pfoe)}.op-m .arm .a-b{fill:var(--ochip)}.op-m .arm.foe .a-b{fill:var(--fchip)}#ops122 .st{height:15px}.st .arm{position:absolute;top:0;width:20px;height:15px}',
       '.ct{background:#efe6cb;border-radius:2px;box-shadow:0 1px 3px rgba(40,25,5,.45);border-left:3px solid var(--pown);padding:1px 0}.ct.foe{border-left-color:var(--pfoe)}#ops122 .ct button{display:flex;align-items:center;gap:5px;height:16px;width:100%;padding:0 5px;font-size:10.5px;color:#221a0b;white-space:nowrap}.ct .arm{width:15px;height:12px}#ops122 .ct.own button:hover{background:#dccfa5}#ops122 .ct .sel{background:var(--pown);color:#fff}',
+      '#ops122 .bm{display:flex;align-items:center;gap:5px;height:17px;padding:0 6px 0 5px;background:#efe6cb;border-radius:2px;border-left:3px solid #8a2417;box-shadow:0 1px 3px rgba(40,25,5,.45);font-size:10.5px;font-weight:600;color:#221a0b;white-space:nowrap}#ops122 .bm:hover{background:#dccfa5}#ops122 .bm.b-work{border-left-color:#8a6a1c}#ops122 .bm.b-bailey{border-left-color:#5b5a3a}.bm .span{width:15px;height:10px;stroke:#3a3226}.bm .span.b-blown{stroke:#3a3226}.bm .span .x{stroke:#a02c1d}.bm .span.b-bailey{stroke:#3a3226}',
+      '.op-lead .bx-c{stroke:#efe6cb;stroke-width:15px;stroke-linecap:round}.op-lead .bx{stroke:#a02c1d;stroke-width:2.6;stroke-linecap:round}.op-lead .bx-b{stroke:#3a3226;stroke-width:8px;stroke-linecap:butt}.op-lead .bx-l{stroke:#3a3226}',
       '.op-in{position:absolute;left:10px;top:10px;display:none;overflow:hidden;background:var(--paper);border:1.5px solid #3f331b;box-shadow:0 2px 8px rgba(40,25,5,.4)}.op-in.on{display:block}.op-in>b{position:absolute;left:0;top:0;padding:1px 7px 2px;font-size:11px;font-weight:600;background:#3f331b;color:#efe6cb}.op-in>.k-s{position:absolute;right:6px;bottom:4px;font-size:9.5px;color:#33290f;text-shadow:0 0 3px var(--paper)}.op-in .m-neat,.op-in .m-neat2{display:none}',
       '.in-box{stroke:#3f331b;stroke-width:calc(1.2px*var(--u))}.in-ray{stroke:#3f331b;stroke-width:calc(.8px*var(--u));opacity:.6}',
       '.op-key{grid-area:key;display:flex;align-items:center;gap:12px;padding:0 10px;background:#c5b78f;color:#33290f;font-size:10px;border-top:1px solid #7a6a40;min-width:0;overflow:hidden}.k-n{display:flex;align-items:center;gap:3px;font-weight:700}.k-n svg{width:9px;height:14px;fill:#33290f}.k-s{display:flex;align-items:center;gap:5px;white-space:nowrap}.k-s i{display:block;height:5px;border:1px solid #33290f;border-top:0}.k-c{margin-left:auto;font-size:9px;line-height:1.15;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',

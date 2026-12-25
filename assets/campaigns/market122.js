@@ -50,6 +50,9 @@
       force: { id: 'us_para_44', name: 'Company B, 501st Parachute Infantry', att: { us_81: 1, us_57: 1, us_eng: 1 } }, text: 'Four bridges at Veghel, and nobody but them for ten miles either way.' }),
     A('r327', '327th Glider Infantry', { short: '327th GIR', parent: '101st Airborne Division', arm: 'airborne', at: 'son', alt: ['veghel', 'eindhoven'], day: 1, by: 'air', lift: 1, stock: 'us_airborne', nation: 'us', vet: 1,
       force: { id: 'us_rifle_44', name: 'Company G, 327th Glider Infantry', n: 2, att: { us_57: 2, us_hmg: 1 } }, text: 'By glider on the second day, with the anti-tank guns.' }),
+    // The attack at Best on the 19th had a squadron of British tanks in it (MacDonald, The Siegfried Line Campaign, ch. VII). No source seen names the regiment, their number or their type there: so no name, a troop, and Shermans (FIELDS.md)
+    A('britarm', 'British tanks', { short: 'British tanks', parent: 'with the 101st Airborne Division', arm: 'armour', at: 'son', day: 2, till: 4, needs: { open: 'son' }, front: 'corridor', many: true, motor: true,
+      force: { id: 'uk_sherman_44', name: 'British tanks', n: 1 }, text: 'A squadron of them came up on the 19th. How many were at Best is not in our sources.' }),
     // the 82nd Airborne
     A('r504', '504th Parachute Infantry', { short: '504th PIR', parent: '82nd Airborne Division', arm: 'airborne', at: 'grave', by: 'air', stock: 'us_airborne', nation: 'us',
       force: { id: 'us_para_44', name: 'Company H, 504th Parachute Infantry', att: { us_81: 1, us_eng: 1, us_hmg: 1 } }, text: 'Dropped on both ends of the bridge at Grave.' }),
@@ -120,7 +123,7 @@
       about: 'A village on the Wilhelmina canal, with a swing bridge of thirty metres. The landing zone is in the fields to the north-west.',
       brief: { 1: { att: 'The bridge is a mile and a half from the drop zone. Go through the village fast. If they see you coming, they will blow it.', again: 'They are back at the canal, and everything north of it lives off this one bridge. Take it back before they can bring it down.', def: 'There are tanks in the fields across the canal and the bridge behind you is the only one there is. Keep them off it.' },
         2: { att: 'The whole of their supply crosses one Bailey bridge. Get a Panther within sight of it.', def: 'Hold them in the village until the charges are ready. Then the bridge goes.' } } },
-    best: { name: 'Best', title: 'The woods at Best', at: [5.394, 51.509], front: 'corridor', side: 2, worth: { 1: 4, 2: 5 }, cover: 0.65, tank: 0.6, town: 0.2, dig: 1, fight: { 1: 'assault', 2: 'assault' }, maps: ['Best 1944 — to scale'], back: { 1: ['son'], 2: ['west'] },
+    best: { name: 'Best', title: 'The woods at Best', at: [5.394, 51.509], front: 'corridor', side: 2, worth: { 1: 4, 2: 5 }, cover: 0.65, tank: 0.6, town: 0.2, dig: 1, fight: { 1: 'assault', 2: 'assault' }, hours: { 1: 8, 2: 14 }, maps: ['Best 1944 — to scale'], back: { 1: ['son'], 2: ['west'] },
       about: 'Young pinewoods in straight blocks, a second bridge over the canal, and the main road from Boxtel. A company was sent. It became a battle of two days.',
       brief: { 1: { att: 'The other canal bridge is here, and the enemy is thicker in these woods than anybody said. Clear them and the flank of the road is safe.', def: 'Hold the wood line. If they come through here they are at Son by evening.' },
         2: { att: 'Out of the woods and on to Son. Their road is five kilometres away.', def: 'Hold the woods and the bridge. More of the division is getting off the trains at Boxtel.' } } },
@@ -184,6 +187,8 @@
   W.OPERATIONS122.push({
     id: 'market122', name: 'Operation Market Garden', subtitle: '17 – 26 September 1944', theatre: 'west', player: 1, testing: true,      // (the picker says so, until its battles have been fought through and weighed)
     start: '1944-09-17', days: 10, saveKey: 'tc_op122_market',
+    // the edition (raise it when a campaign already begun cannot be made what a new one is), and the sentence for whoever goes on with one of an earlier edition
+    made: 2, older: { 1: 'This campaign was begun in an earlier version of the game, which gave the Allies most of Son and Grave on the first morning; it goes on as it stands.' },
     blurb: 'Three airborne divisions on one road, and a corps of tanks that has to drive the length of it before the last of them runs out of ammunition. Three fronts, ten days, either side.',
     sides: {
       1: { name: 'The Allies', people: 'the Allies', label: 'Allied', hq: 'XXX Corps and I Airborne Corps', line: 'Open the road from the bridgehead to Arnhem and be over the Rhine before the bridge there falls.' },
@@ -191,7 +196,7 @@
     },
     fronts: [
       { id: 'corridor', name: 'The corridor', who: { 1: 'XXX Corps and the 101st Airborne', 2: '1. Fallschirm-Armee' }, chain: ['neerpelt', 'valkenswaard', 'eindhoven', 'son', 'veghel'], flank: ['best'],
-        text: 'Forty-five kilometres of road, five bridges, and an enemy on both sides of it. When it is cut, everything north of the cut starves.' },
+        text: 'Forty-five kilometres of road, five bridges, and Germans on both sides of it. When it is cut, everything north of the cut starves.' },
       { id: 'waal', name: 'The Maas and the Waal', who: { 1: 'the 82nd Airborne, then the Guards', 2: 'Korps Feldt and the 10. SS' }, chain: ['grave', 'nijmegen', 'waal', 'elst'], flank: ['groesbeek'],
         text: 'The bridge at Grave, the heights along the frontier, and at Nijmegen the longest bridge of all. After it there is only the Island.' },
       { id: 'arnhem', name: 'Arnhem', who: { 1: 'the 1st Airborne and the Poles', 2: 'II. SS-Panzerkorps' }, chain: ['heaths', 'oosterbeek', 'lombok', 'arnhem'], flank: ['driel'],
@@ -545,7 +550,7 @@
       1: [
         [0, 'irish', 'attack', 'neerpelt'], [0, 'grenadier', 'attack', 'neerpelt'], [0, 'r506', 'attack', 'son'], [0, 'r502', 'attack', 'son'], [0, 'r501', 'hold', 'veghel'], [0, 'r504', 'attack', 'grave'], [0, 'r505', 'hold', 'groesbeek'], [0, 'r508', 'hold', 'groesbeek'], [0, 'para1', 'attack', 'oosterbeek'], [0, 'airl1', 'hold', 'heaths'],
         [1, 'irish', 'attack', 'valkenswaard'], [1, 'northumbrian', 'move', 'neerpelt', 2], [1, 'grenadier', 'attack', 'valkenswaard'], [1, 'r506', 'attack', 'eindhoven'], [1, 'r502', 'attack', 'best'], [1, 'r327', 'hold', 'son'], [1, 'r501', 'hold', 'veghel'], [1, 'r504', 'hold', 'grave'], [1, 'r505', 'hold', 'groesbeek'], [1, 'r508', 'hold', 'groesbeek'], [1, 'para1', 'hold', 'arnhem'], [1, 'airl1', 'hold', 'heaths'], [1, 'para4', 'move', 'oosterbeek'],
-        [2, 'grenadier', 'attack', 'nijmegen'], [2, 'irish', 'move', 'grave', 2], [2, 'r505', 'attack', 'nijmegen', 9, 'grenadier'], [2, 'r504', 'hold', 'grave', 3], [2, 'r508', 'hold', 'groesbeek'], [2, 'r502', 'attack', 'best'], [2, 'r506', 'move', 'son', 2], [2, 'para4', 'attack', 'lombok'], [2, 'para1', 'hold', 'arnhem'], [2, 'airl1', 'move', 'oosterbeek'], [2, 'coldstream', 'move', 'son', 1], [2, 'welsh', 'move', 'eindhoven', 1], [2, 'northumbrian', 'move', 'valkenswaard', 2],
+        [2, 'grenadier', 'attack', 'nijmegen'], [2, 'irish', 'move', 'grave', 2], [2, 'r505', 'attack', 'nijmegen', 9, 'grenadier'], [2, 'r504', 'hold', 'grave', 3], [2, 'r508', 'hold', 'groesbeek'], [2, 'r502', 'attack', 'best'], [2, 'britarm', 'attack', 'best', 9, 'r502'], [2, 'r506', 'move', 'son', 2], [2, 'para4', 'attack', 'lombok'], [2, 'para1', 'hold', 'arnhem'], [2, 'airl1', 'move', 'oosterbeek'], [2, 'coldstream', 'move', 'son', 1], [2, 'welsh', 'move', 'eindhoven', 1], [2, 'northumbrian', 'move', 'valkenswaard', 2],
         [3, 'dcli', 'move', 'grave', 2], [3, 'northumbrian', 'move', 'eindhoven', 2], [3, 'grenadier', 'attack', 'nijmegen'], [3, 'r504', 'attack', 'waal', 5], [3, 'r505', 'attack', 'nijmegen', 9, 'grenadier'], [3, 'r508', 'hold', 'groesbeek'], [3, 'irish', 'attack', 'nijmegen', 4, 'grenadier'], [3, 'para1', 'hold', 'arnhem'], [3, 'airl1', 'hold', 'oosterbeek', 6], [3, 'para4', 'hold', 'oosterbeek', 6],
         [4, 'irish', 'attack', 'elst'], [4, 'dcli', 'move', 'nijmegen', 3], [4, 'dorset', 'move', 'grave', 2], [5, 'dorset', 'move', 'nijmegen', 2], [4, 'northumbrian', 'move', 'son', 2], [4, 'grenadier', 'hold', 'nijmegen', 1], [4, 'polish', 'hold', 'driel', 4], [4, 'airl1', 'hold', 'oosterbeek', 6], [4, 'para4', 'hold', 'oosterbeek', 6], [5, 'airl1', 'hold', 'oosterbeek', 6], [5, 'para4', 'hold', 'oosterbeek', 6], [6, 'airl1', 'hold', 'oosterbeek', 6], [6, 'para4', 'hold', 'oosterbeek', 6], [7, 'airl1', 'hold', 'oosterbeek', 6], [7, 'para4', 'hold', 'oosterbeek', 6],
         [5, 'dcli', 'attack', 'elst', 2], [5, 'grenadier', 'move', 'veghel', 1.5], [5, 'coldstream', 'move', 'veghel', 1.5], [6, 'dcli', 'attack', 'elst', 2], [6, 'dorset', 'move', 'driel', 1.5], [7, 'dorset', 'attack', 'oosterbeek', 1],

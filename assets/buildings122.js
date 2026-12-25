@@ -239,7 +239,7 @@
      *  { front, flank, rear } the house has, men: { front, flank, rear }, facing: false when it has no opening that way }.
      *
      *  FOR AN ORDER THAT IS WALKED (assets/houseorders122.js): `o.house` the house itself, `o.look` which way the enemy is without
-     *  asking for that side, `o.only` no storey but `o.lvl`, `o.give(u, p)` sends him there instead of putting him there: true he
+     *  asking for that side, `o.only` no storey but `o.lvl`, `o.may(p)` no opening it says no to, `o.give(u, p)` sends him there instead of putting him there: true he
      *  goes, false no way to it (the next best opening, four in all), null he will not go at all. */
     lastSeat: null,
     ASKED: { front: 40, flank: 20, rear: 0 },
@@ -252,7 +252,7 @@
       if (!men.length) return 0;
       if (b.prop) return this._seatProp(g, men, b, o);
       var face = typeof o.face === 'number' ? o.face : typeof o.look === 'number' ? o.look : this._faceFoe(g, b, men[0].team), fx = Math.sin(face), fz = Math.cos(face);
-      var lvl = o.lvl == null ? -1 : o.lvl | 0, P = this._spots(g, b), used = {}, perCell = {}, mine = new Set(men); if (o.only) P = P.filter(function (q0) { return q0.L === lvl; });
+      var lvl = o.lvl == null ? -1 : o.lvl | 0, P = this._spots(g, b), used = {}, perCell = {}, mine = new Set(men); if (o.only) P = P.filter(function (q0) { return q0.L === lvl; }); if (o.may) P = P.filter(o.may);
       // the openings and rooms others already hold
       for (var i = 0; i < g.units.length; i++) {
         var q = g.units[i]; if (!q.alive || q._strSpot == null || mine.has(q)) continue;
@@ -849,7 +849,7 @@
       var g = u.game, W = ga.w122, k = u.def.kind; if (!W || !(k === 'rifle' || k === 'hmg' || k === 'officer' || k === 'engineer' || k === 'sniper')) return false;
       if (u.cd > 0) return true;
       var m = { pos: new THREE.Vector3(W.x, W.y, W.z), def: { size: 0 }, lvl: W.L, mk122: W.e };
-      if (!this.clearTo(u, m)) { m = this.houseMark(g, u, W.x, W.z, W.L + 1); if (!m) { u.cd = 0.3; return true; } }
+      if (!ga.free122 && !this.clearTo(u, m)) { m = this.houseMark(g, u, W.x, W.z, W.L + 1); if (!m) { u.cd = 0.3; return true; } }
       if (!u._spendRound()) { if (!(u.reloadT > 0 || u._switchT > 0 || u._bayoT > 0 || u.mag > 0)) { u.groundAtk = null; u.state = 'idle'; } return true; }
       u.attackPlayT = u._attackAnimDur();
       g.projectiles.fireBullet(u, m, { dmg: u.def.dmg, spread: k === 'rifle' ? 0.03 : 0.045, mg: k !== 'rifle', heavy: u.def.heavyMg });
@@ -947,22 +947,33 @@
     },
     /** His section is at a house and he has a place in it: he does not walk off to the last noise (`Unit.think`), neither while they wait for the fire nor on the way. */
     placed: function (u) { if (this.bound(u)) return true; var d = this._drOf(u); return !!(this.BR.AT && d && d.b && !d.over && !u._keep122 && (d.phase === 'close' || d.phase === 'fire') && this._his(u, d)); },
-    /** Which houses this side has been through, and when. */
-    _been: function (g, team) { var M = g._been122 || (g._been122 = {}); return M[team] || (M[team] = {}); },
+    /** Which houses this side has been through, and when. (A new battle knows nothing of the last one's.) */
+    _been: function (g, team) { var M = g._been122; if (!M || M.S !== g.structures || g.time < M.at) M = g._been122 = { S: g.structures, at: 0 }; M.at = g.time; return M[team] || (M[team] = {}); },
+    /** THE NEXT HOUSE OF A PLACE TO LOOK THROUGH (`taken122`, and the drill's own search): the nearest to (x, z) that has a room inside the circle (cx, cz, r) and that nobody of ours has been in for
+     *  SEARCH s, or null. Two of ours standing in one count as having been in it. */
+    nextHouse: function (g, team, cx, cz, r, x, z, skip) {
+      var S = g.structures; if (!S || !S.any) return null;
+      var W = this._been(g, team), now = g.time, keep = this.DR.SEARCH || 180, R = Math.ceil(r / TILE), gx = worldToCell(cx), gz = worldToCell(cz), n = {}, i, u, id, bx = null, bz = 0, bd = Infinity;
+      for (i = 0; i < g.units.length; i++) { u = g.units[i]; if (u.team !== team || !u.alive || u.downed || u.def.vehicle || hyp(u.pos.x - cx, u.pos.z - cz) > r + 12) continue; id = this._hid(g, worldToCell(u.pos.x), worldToCell(u.pos.z)); if (id && (n[id] = (n[id] || 0) + 1) > 1) W[id] = now; }
+      for (var dz = -R; dz <= R; dz++) for (var dx = -R; dx <= R; dx++) {
+        var c = gx + dx, e = gz + dz; if (!inGrid(c, e) || !S.has(c, e) || hyp(cellCenter(c) - cx, cellCenter(e) - cz) > r) continue;
+        id = this._hid(g, c, e); if (!id || id === skip || (W[id] != null && now - W[id] < keep && now >= W[id])) continue;
+        var s = hyp(cellCenter(c) - x, cellCenter(e) - z); if (s < bd && this._roofed(g, c, e) && S.standable(c, e, 0)) { bd = s; bx = c; bz = e; }
+      }
+      return bx == null ? null : this._house(g, bx, bz);
+    },
+    /** House `id` has been looked through by this side. */
+    lookedIn: function (g, team, id) { if (id) this._been(g, team)[id] = g.time; },
     /** HE IS STILL IN THE CIRCLE. A flag goes to the side that stands in its circle alone. At Cologne (seed 61) two sections held the house at it for two minutes with nobody in sight, the flag
      *  stayed the enemy's, and the platoon had "taken" the place. Contested, and nobody known: the nearest house of the circle that nobody of ours has been in for SEARCH s, or null. */
     _search: function (g, team, t, b, now) {
       var V = g.victoryPoints || [], S = g.structures, v = null, i, D = this.DR; if (!D.SEARCH || !S || !S.any) return null;
       for (i = 0; i < V.length; i++) if (hyp(V[i].x - t.x, V[i].z - t.z) < 3) { v = V[i]; break; }
-      if (!v || v.owner === team || !v._contested) return null;
-      var W = this._been(g, team), gx = worldToCell(v.x), gz = worldToCell(v.z), R = Math.ceil(v.r / TILE), bx = null, bz = 0, bd = Infinity;
-      for (var dz = -R; dz <= R; dz++) for (var dx = -R; dx <= R; dx++) {
-        var c = gx + dx, e = gz + dz; if (!inGrid(c, e) || !S.has(c, e) || hyp(cellCenter(c) - v.x, cellCenter(e) - v.z) > v.r) continue;
-        var id = this._hid(g, c, e), s; if (!id || id === b.id || (W[id] != null && now - W[id] < D.SEARCH && now >= W[id])) continue;
-        s = hyp(cellCenter(c) - b.cx, cellCenter(e) - b.cz); if (s < bd && this._roofed(g, c, e) && S.standable(c, e, 0)) { bd = s; bx = c; bz = e; }
-      }
-      return bx == null ? null : this._house(g, bx, bz);
+      if (!v || v.owner === team || (!v._contested && !(g.taken122 === true && !this._onFlag(g, team, v)))) return null;
+      return this.nextHouse(g, team, v.x, v.z, v.r, b.cx, b.cz, b.id);
     },
+    /** Is a man of ours inside the circle of this flag? */
+    _onFlag: function (g, team, v) { return g.units.some(function (u) { return u.alive && !u.downed && u.team === team && hyp(u.pos.x - v.x, u.pos.z - v.z) <= v.r; }); },
     /** ONE OF THESE SECTIONS IS AT A HOUSE AND NOT IN POSSESSION OF IT YET (`KIND.assault` of deploy122.js). An arrow was over when nobody had been seen on the place for a few seconds
      *  and a section stood near it: at Cologne (seed 61) with the storm party three metres short of a house nobody had been in, and the platoon held the ground before it for the
      *  other twenty-three minutes. And after 200 s it went back to the fire, whoever was at the door. WORK s from the beginning of the drill at most. */

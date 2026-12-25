@@ -1812,11 +1812,16 @@
     var dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
     var len = Math.hypot(dx, dz);
     var steps = Math.max(1, Math.ceil(len / (T * 0.34)));
-    var pgx = G.worldToCell(x0), pgz = G.worldToCell(z0), py = y0;
+    var pgx = G.worldToCell(x0), pgz = G.worldToCell(z0), py = y0, FL = !!this.game && this.game.floorLos122 === true;
     for (var s = 1; s <= steps; s++) {
       var t = s / steps;
       var x = x0 + dx * t, y = y0 + dy * t, z = z0 + dz * t;
-      var gx = G.worldToCell(x), gz = G.worldToCell(z);
+      var gx = G.worldToCell(x), gz = G.worldToCell(z), yin = py;
+      if (FL && (gx !== pgx || gz !== pgz)) {      // (round 122) …the floor of the cell it leaves first, up to where it leaves it (`_rayFloor122`)
+        var ta = gx !== pgx ? this._crossT(pgx, pgz, gx > pgx ? 1 : 3, x0, z0, dx, dz) : Infinity, tb = gz !== pgz ? this._crossT(pgx, pgz, gz > pgz ? 2 : 0, x0, z0, dx, dz) : Infinity, t0 = Math.min(ta, tb), t9 = ta < Infinity && tb < Infinity ? Math.max(ta, tb) : t0;
+        var fh = this._rayFloor122(pgx, pgz, py, y0 + dy * t0, x0, y0, z0, dx, dy, dz); if (fh) return fh;
+        yin = y0 + dy * t9;
+      }
       if (gx !== pgx || gz !== pgz) {
         if (this.has(pgx, pgz) || this.has(gx, gz)) {
           // (round 115) AT THE CROSSING, NOT AT THE SAMPLE. The sample after a
@@ -1851,7 +1856,8 @@
       // Floors and roofs: the round crossing a storey boundary inside a cell.
       if (this.has(gx, gz) && (y !== py)) {
         var Lp = this.levelOf(gx, gz, py), Ln = this.levelOf(gx, gz, y);
-        if (Lp !== Ln) {
+        if (FL) { var f1 = this._rayFloor122(gx, gz, yin, y, x0, y0, z0, dx, dy, dz); if (f1) return f1; }      // (round 122) …and of the one it is in
+        else if (Lp !== Ln) {
           var hi = Math.max(Lp, Ln);
           if (this.floorMat(gx, gz, hi)) {
             return { kind: 'floor', gx: gx, gz: gz, L: hi, mat: this.floorMat(gx, gz, hi), x: x, y: this.floorY(gx, gz, hi), z: z };
@@ -1964,7 +1970,7 @@
       }
     }
     if (h1) {
-      if (prevY !== undefined && prevY !== y) {
+      if (prevY !== undefined && prevY !== y && !(this.game && this.game.floorLos122 === true)) {   // (round 122) floorLos122: `floorCross122`, by whoever asks for the line
         var La = this.levelOf(gx1, gz1, prevY), Lb = this.levelOf(gx1, gz1, y);
         if (La !== Lb && this.floorMat(gx1, gz1, Math.max(La, Lb))) return true;
       }
@@ -1984,8 +1990,112 @@
     }
     return false;
   };
+  /**
+   * (round 122, `game.floorLos122`) NOBODY SEES THROUGH A FLOOR. The line was cut into steps of 1.2 u and a floor asked about
+   * only when a step ENDED in another cell of a house: the last step, into the cell the target stands in, asked nothing when
+   * it began in that cell, nor did a step out of a house into the street. And a man's own wall was asked for at the height
+   * the line crossed it: for a man looking down that is the storey BELOW him, so he saw through his own floor and out of the
+   * window under it. (Cologne, seed 67: one rifleman three storeys up shot 8 of the 17 men who fell round the house he was
+   * in, some on the first floor of it, some at its door on the far side.)
+   *   Here the line is followed from cell to cell, and every floor, ceiling and roof between its height on coming into a
+   * cell and on leaving it is asked. One thing is let through: a man at an opening of HIS OWN storey, or where his floor
+   * ends, leans out (`_leans122`), and what lies below him is then what he sees over the sill: not steeper than LEAN122,
+   * 60 degrees, so the foot of his own wall is dead ground. The same line both ways: whom he sees sees him.
+   */
+  var LEAN122 = 1.73;
+  /** The storey a man whose eye (or chest) is at `y` stands on in this column. */
+  Structures.prototype._storey122 = function (gx, gz, y) { var l = Math.floor((y - this.base(gx, gz)) / FLOOR_H); return l < 0 ? 0 : l > LEVELS - 1 ? LEVELS - 1 : l; };
+  /** Is somebody at that height IN the house here, not in the street beside its wall? */
+  Structures.prototype._inHouse122 = function (gx, gz, y) {
+    if (!this.has(gx, gz)) return false; if (this.bid && this.bid[gz * G.GRID + gx]) return true;      // (at the head of the stairs there is no floor under him)
+    var L = this._storey122(gx, gz, y); return L > 0 ? !!this.floorMat(gx, gz, L) : this.overhead122(gx, gz, 0);
+  };
+  /** Can he lean out over edge `e` of his cell far enough to see a point `yo` high, `h` u beyond it? */
+  Structures.prototype._leans122 = function (gx, gz, e, y, yo, h) {
+    if (Math.abs(yo - y) > LEAN122 * h) return false;
+    var L = this._storey122(gx, gz, y), d = EDGE_D[e], nx = gx + d[0], nz = gz + d[1];
+    return !this._sightEdge(gx, gz, L, e, y) && !this.floorMat(nx, nz, yo < y ? L : L + 1);
+  };
+  /** The wall at edge `e` of the cell a man stands in, or null when that is not in a house: does it stop his line, which crosses it at `yc`? */
+  Structures.prototype._ownWall122 = function (gx, gz, e, y, yo, yc, h) {
+    if (!this._inHouse122(gx, gz, y)) return null;
+    var L = this._storey122(gx, gz, y), b = this.wallBase(gx, gz, e) + L * FLOOR_H;
+    return yc > b && yc < b + FLOOR_H ? this._sightEdge(gx, gz, L, e, yc) : !this._leans122(gx, gz, e, y, yo, h);
+  };
+  /** A floor or a ceiling (the roof over the top storey too) in this column between two heights. */
+  Structures.prototype._floorIn122 = function (gx, gz, y0, y1) {
+    var b = this.base(gx, gz), lo = (Math.min(y0, y1) - b) / FLOOR_H, hi = (Math.max(y0, y1) - b) / FLOOR_H;
+    for (var k = Math.max(1, Math.floor(lo) + 1); k < hi && k <= LEVELS; k++) if (this.floorMat(gx, gz, k) || this.roofMat(gx, gz, k - 1)) return true;
+    return false;
+  };
+  /** Does the straight line from an eye to a mark go through a floor? */
+  Structures.prototype.floorCross122 = function (ax, ay, az, bx, by, bz) {
+    if (!this.any || !this.wallM || ay === by) return false;
+    var dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.sqrt(dx * dx + dz * dz), sx = dx > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
+    var gx = G.worldToCell(ax), gz = G.worldToCell(az), ex = G.worldToCell(bx), ez = G.worldToCell(bz), n = Math.abs(ex - gx) + Math.abs(ez - gz), t = 0, ein = -1;
+    for (var i = 0; i <= n; i++) {
+      var tx = gx !== ex ? this._crossT(gx, gz, sx > 0 ? 1 : 3, ax, az, dx, dz) : 2, tz = gz !== ez ? this._crossT(gx, gz, sz > 0 ? 2 : 0, ax, az, dx, dz) : 2, t1 = Math.min(1, tx, tz), out = i === n ? -1 : tx <= tz ? (sx > 0 ? 1 : 3) : (sz > 0 ? 2 : 0);
+      if (this.has(gx, gz) && this._floorIn122(gx, gz, ay + dy * t, ay + dy * t1)
+        && !(i === 0 && out >= 0 && this._leans122(gx, gz, out, ay, by, (1 - t1) * len)) && !(i === n && ein >= 0 && this._leans122(gx, gz, ein, by, ay, t * len))) return true;
+      if (out < 0) break;
+      if (tx <= tz) gx += sx; else gz += sz;
+      ein = (out + 2) & 3; t = t1;
+    }
+    return false;
+  };
+  /** What something that stopped at (x, y, z) lies on: the highest floor at or under it, or the roof over the top storey; null, the ground. */
+  Structures.prototype.floorUnder122 = function (x, y, z) {
+    var gx = G.worldToCell(x), gz = G.worldToCell(z); if (!this.has(gx, gz)) return null;
+    for (var k = Math.min(LEVELS, Math.floor((y + 0.05 * S - this.base(gx, gz)) / FLOOR_H)); k > 0; k--) if ((k < LEVELS && this.floorMat(gx, gz, k)) || this.roofMat(gx, gz, k - 1)) return this.floorY(gx, gz, k);
+    return null;
+  };
+  /**
+   * A THROW THAT STAYS IN ONE HOUSE, from the hand at (sx, sy, sz) to the point (ex, ez): { y: the height of his storey, null on the ground, fl: the
+   * same where there is a floor to lie on, null over the stairs or a hole (it drops through there), top: the ceiling }, or null when it leaves the house.
+   * `hand`: thrown round the jamb of a door or a window, so only the room it goes into counts.
+   */
+  Structures.prototype.throwRoom122 = function (sx, sy, sz, ex, ez, hand) {
+    if (!this.any || !this.bid) return null;
+    var ax = G.worldToCell(sx), az = G.worldToCell(sz), bx = G.worldToCell(ex), bz = G.worldToCell(ez), N = G.GRID; if (!this.has(bx, bz)) return null;
+    var id = this.bid[bz * N + bx]; if (!id || (!hand && (!this.has(ax, az) || this.bid[az * N + ax] !== id))) return null;
+    var L = this._storey122(bx, bz, sy); var y = L > 0 ? this.floorY(bx, bz, L) : null; return { y: y, fl: L > 0 && this.floorMat(bx, bz, L) ? y : null, top: this.base(bx, bz) + (L + 1) * FLOOR_H };
+  };
+  /** The first wall on a man's OWN storey `L` along his bearing (ux, uz) from (px, pz), as `raySegment` names a wall, or null within `reach`. */
+  Structures.prototype.wallToward122 = function (gx, gz, L, px, pz, ux, uz, reach) {
+    for (var i = 0; i < 4; i++) {
+      var tx = ux ? (G.cellCenter(gx) + (ux > 0 ? T : -T) * 0.5 - px) / ux : Infinity, tz = uz ? (G.cellCenter(gz) + (uz > 0 ? T : -T) * 0.5 - pz) / uz : Infinity, t = Math.min(tx, tz), e = tx <= tz ? (ux > 0 ? 1 : 3) : (uz > 0 ? 2 : 0);
+      if (t > reach) return null;
+      if (this.wallMat(gx, gz, L, e)) return { kind: 'wall', gx: gx, gz: gz, L: L, e: e, mat: this.wallMat(gx, gz, L, e), wk: this.wallKind(gx, gz, L, e), x: px + ux * t, y: this.floorY(gx, gz, L), z: pz + uz * t };
+      gx += EDGE_D[e][0]; gz += EDGE_D[e][1]; if (!this.has(gx, gz)) return null;
+    }
+    return null;
+  };
+  /** Where a man in this cell stands to look over the edge of his floor along the bearing (ux, uz): just past it, or null when a floor or a wall is there or `yo`, `far` u off, lies too steeply under him. */
+  Structures.prototype.brink122 = function (gx, gz, px, y, pz, ux, uz, yo, far) {
+    var tx = ux ? (G.cellCenter(gx) + (ux > 0 ? T : -T) * 0.5 - px) / ux : Infinity, tz = uz ? (G.cellCenter(gz) + (uz > 0 ? T : -T) * 0.5 - pz) / uz : Infinity, t = Math.min(tx, tz);
+    if (!(t < far) || !this._leans122(gx, gz, tx <= tz ? (ux > 0 ? 1 : 3) : (uz > 0 ? 2 : 0), y, yo, far - t)) return null;
+    return { x: px + ux * (t + 0.02), z: pz + uz * (t + 0.02) };
+  };
+  /** The first floor a round meets in this column between two heights of its way, as `raySegment` names it. */
+  Structures.prototype._rayFloor122 = function (gx, gz, ya, yb, x0, y0, z0, dx, dy, dz) {
+    if (ya === yb || !this.has(gx, gz)) return null;
+    var b = this.base(gx, gz), fa = (ya - b) / FLOOR_H, fb = (yb - b) / FLOOR_H, dn = fb < fa, k = dn ? Math.ceil(fa) - 1 : Math.floor(fa) + 1;
+    for (; dn ? k > fb : k < fb; k += dn ? -1 : 1) {
+      if (k < 1 || k >= LEVELS) { if (dn ? k < 1 : k >= LEVELS) break; continue; }
+      var m = this.floorMat(gx, gz, k); if (!m) continue;
+      var y = b + k * FLOOR_H, t = (y - y0) / dy; return { kind: 'floor', gx: gx, gz: gz, L: k, mat: m, x: x0 + dx * t, y: y, z: z0 + dz * t };
+    }
+    return null;
+  };
   Structures.prototype._sightCross1 = function (gx, gz, e, t, ax, ay, az, dx, dy, dz, oa, ob) {
     var yc = ay + dy * t;
+    if (this.game && this.game.floorLos122 === true) {       // (round 122) the wall he looks out through is the one on his own storey
+      var D = EDGE_D[e], n0 = gz * G.GRID + gx, nx = gx + D[0], nz = gz + D[1], n1 = nz * G.GRID + nx, ln = Math.sqrt(dx * dx + dz * dz), ra = null, rb = null;
+      if (n0 === oa) ra = this._ownWall122(gx, gz, e, ay, ay + dy, yc, (1 - t) * ln); else if (n1 === oa) ra = this._ownWall122(nx, nz, (e + 2) & 3, ay, ay + dy, yc, (1 - t) * ln);
+      if (n0 === ob) rb = this._ownWall122(gx, gz, e, ay + dy, ay, yc, t * ln); else if (n1 === ob) rb = this._ownWall122(nx, nz, (e + 2) & 3, ay + dy, ay, yc, t * ln);
+      if (ra !== null || rb !== null) return ra === true || rb === true;
+      var ly = this._levelAt(this.wallBase(gx, gz, e), yc); if (ly > 0) return this._wallStops(gx, gz, ly, e, ax + dx * t, yc, az + dz * t);      // from the street into an upper storey: where the line meets it
+    }
     var L = this._levelAt(this.wallBase(gx, gz, e), yc);
     if (!this.inb(gx, gz, L) || !this.wallM) return false;
     if (!this.wallM[this.li(gx, gz, L) * 4 + e]) return false;

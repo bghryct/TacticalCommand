@@ -18,7 +18,7 @@
   var N = 256, X0 = -816, Y1 = 744, KEY = 'son';
   function gx_(x) { return (x - X0) / 6; } function gz_(y) { return (Y1 - y) / 6; }
   /** metres of the plan (x right, y up) -> a rectangle in fractions of the field */
-  function r(x0, y0, x1, y1, prep) { var o = { x0: gx_(x0) / N, z0: gz_(y1) / N, x1: gx_(x1) / N, z1: gz_(y0) / N }; if (prep) o.prep = true; return o; }
+  function r(x0, y0, x1, y1, prep, part) { var o = { x0: gx_(x0) / N, z0: gz_(y1) / N, x1: gx_(x1) / N, z1: gz_(y0) / N }; if (prep) o.prep = true; if (part) o.part = part; return o; }
   var STREET = 1, SQUARE = 2, WATER = 4, RAIL = 5, YARD = 7, PUBLIC = 9;
   // what a cell carries besides its kind: COVER in tools/citymap122/son/survey.py
   var GARDEN = 0, PINE = 1, PASTURE = 2, HAY = 3, STUBBLE = 4, TURNIP = 5, PLOUGHED = 6, POTATO = 7, BEET = 8, CLOVER = 9, ORCHARD = 10, SCRUB = 11, LEAF = 12, FARM = 13, CHURCHYARD = 14, DITCH = 15, BANK = 17, HEATH = 19, SAND = 20;
@@ -294,6 +294,11 @@
     L.other.forEach(function (d) { var e = rectOf(d), nz = e.z1 - e.z0 > e.x1 - e.x0; B.register(g, { kind: d.kind, ax: nz ? 'z' : 'x', s0: (nz ? e.z0 : e.x0) + o, s1: (nz ? e.z1 : e.x1) + o, c0: (nz ? e.x0 : e.z0) + o, c1: (nz ? e.x1 : e.z1) + o, lo: (nz ? e.x0 : e.z0) + o, hi: (nz ? e.x1 : e.z1) + o, site: false }); });
     if (L.st !== 'blown') B.register(g, { kind: L.st === 'bailey' ? 'bailey' : 'girder', ax: 'z', s0: q.z0 + o, s1: q.z1 + o, c0: q.x0 + o, c1: (L.st === 'bailey' ? q.x0 : q.x1) + o, lo: q.x0 + o, hi: (L.st === 'bailey' ? q.x0 : q.x1) + o, site: false });
   }
+  /** the bridges off the game's list and nothing else: `Bridges120.clear` belongs to the loading of a map and throws away the painted fields and (lanes122.js) every lane on the ground with them */
+  function wipe(L) {
+    var B = window.Bridges120, W = window.Lanes122, T = L.T, ov = T._drawOv120, off = W && W.off; if (!B || !B.list || !B.list.length) return;
+    if (W) W.off = function () {}; try { B.clear(L.g); } finally { if (W) W.off = off; } T._drawOv120 = ov;
+  }
   /** the ten cells as they are to be walked on */
   function lie(L) {
     var T = L.T, G = L.G, q = L.q, o = L.off, mid = (q.z0 + q.z1) >> 1;
@@ -317,10 +322,9 @@
   }
   /** it goes up: three charges, at both ends and at the pier. What stands on it goes with it */
   function blow(L) {
-    var g = L.g, T = L.T, q = L.q, o = L.off, B = window.Bridges120, x = (cellCenter(q.x0 + o) + cellCenter(q.x1 + o)) / 2, y = L.h * HSCALE + 0.2, k; L.done = true; L.st = 'blown'; g.bridge122 = { son: 'blown' };
+    var g = L.g, T = L.T, q = L.q, o = L.off, x = (cellCenter(q.x0 + o) + cellCenter(q.x1 + o)) / 2, y = L.h * HSCALE + 0.2, k; L.done = true; L.st = 'blown'; g.bridge122 = { son: 'blown' };
     [q.z0, (q.z0 + q.z1) / 2, q.z1].forEach(function (z) { g.explode(x, y, cellCenter(0) + (z + o) * TILE, 7, 380, null, { heavy: true, filler: 40, craterDepth: 0 }); });
-    if (B && B.list && B.list.length) { var ov = T._drawOv120; B.clear(g); T._drawOv120 = ov; }                      // (the painted fields are this map's own, not the bridges')
-    lie(L); register(L);
+    wipe(L); lie(L); register(L);
     for (var z = q.z0 - 1; z <= q.z1 + 1; z++) for (var a = q.x0 - 1; a <= q.x1 + 1; a++) { if (T._touch) T._touch(a + o, z + o, 2); if (T._touchMini) T._touchMini(a + o, z + o); }
     T.heightsDirty = T.colorsDirty = true;
     // a driver whose way led over it stops; men go on, over the wreck
@@ -375,13 +379,15 @@
   window.Son122 = {
     state: function () { return LIVE; }, stands: stands, blow: function () { if (LIVE && LIVE.st === 'up') blow(LIVE); return LIVE && LIVE.st; },
     /** lay the ten cells anew in one of the three states: the tests, the probes and the pictures, never a battle */
-    set: function (st) { var L = LIVE, B = window.Bridges120, ov; if (!L) return null; L.st = st; L.done = true; if (B && B.list && B.list.length) { ov = L.T._drawOv120; B.clear(L.g); L.T._drawOv120 = ov; } lie(L); register(L); if (L.T._touch) for (var z = L.q.z0 - 1; z <= L.q.z1 + 1; z++) for (var x = L.q.x0 - 1; x <= L.q.x1 + 1; x++) L.T._touch(x + L.off, z + L.off, 2); L.T.heightsDirty = L.T.colorsDirty = true; wrecked.draw(); return st; },
+    set: function (st) { var L = LIVE; if (!L) return null; L.st = st; L.done = true; wipe(L); lie(L); register(L); if (L.T._touch) for (var z = L.q.z0 - 1; z <= L.q.z1 + 1; z++) for (var x = L.q.x0 - 1; x <= L.q.x1 + 1; x++) L.T._touch(x + L.off, z + L.off, 2); L.T.heightsDirty = L.T.colorsDirty = true; wrecked.draw(); return st; },
   };
 
   // ---- the battles ------------------------------------------------------------------------------------------------------------------------------
   // Sources: C. B. MacDonald, The Siegfried Line Campaign (U.S. Army), chapters VI and VII; Dutch accounts of the bridge (facts only). What each says and where they differ: .claude/wip122/son/NOTES.md.
   // Sides are sized for play; a figure without a source is marked BALANCE.
   var FLAGS = function (o) { var C = open(); if (!C) return; C.D.objectives.forEach(function (q) { o.flag(q[2] / N, q[3] / N, q[1], { tag: q[0], r: 1.2 }); }); };
+  /** a post by name (`Missions122`, depDefend: the first section whose name begins so, the middle of its zone, the way it looks: 0 south, 3.14 north); it stays where it is. Fifty metres across: the manual throws a zone under forty-eight away */
+  var post = function (who, x, y, face) { return Object.assign(r(x - 26, y - 26, x + 26, y + 26, true, 'outpost'), { who: who, face: face, stay: true }); };
   var P5 = ['uspara', 'uspara', 'uspara', 'uspara', 'uspara'], V6 = ['gervolks', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'gervolks'], G7 = ['gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren'];
   var base = {
     name: 'Son 1944 — to scale', era: 'Market Garden', seed: 17944, relief: 0, fold: 0, grid: N, city122: KEY, fixedSize: true, air122: 0.36, damp122: true, ready: false,
@@ -401,7 +407,10 @@
       type: 'hasty', attacker: 1, clockMin: 50, date: '17 September 1944', key: 'The canal bridge',
       zones: {
         1: [r(-810, 560, -560, 738), r(-540, 640, -300, 738), r(-810, 330, -660, 540)],                                  // off the landing field: the heath, the wood behind it, the lane from the west
-        2: [r(-120, -126, 60, 30, true), r(-130, 60, 30, 320, true), r(10, 330, 180, 480, true), r(-130, -330, 60, -196, true)],
+        // a post at the church, the gun and the main body before the school, headquarters and the rest at the water, somebody on the far bank: the three guns and the far bank by name, or the manual puts everybody
+        // where the attack comes from and nobody is left to blow the bridge (the first battle, seed 7: 66 men north of it, none at it)
+        2: [r(10, 330, 180, 480, true, 'outpost'), r(-130, 60, 30, 320, true), r(-120, -126, 60, 30, true), r(-130, -330, 60, -196, true),
+          post('8.8 cm Flak', -20, 236, 2.57), post('2 cm Flak', -150, -104, 3.14), post('s.M.G.-Trupp', -84, -224, 3.14), post('Pak 2', -20, 236, 2.57), post('Pak 1', -150, -104, 3.14), post('3. Gruppe', -84, -224, 3.14)],
       },
       forces: { 1: { id: 'us_para_44', name: '506th Parachute Infantry', att: { us_hmg: 1, us_81: 1, us_baz: 1, us_eng: 1 } }, 2: { id: 'ger_gren_44', name: 'Flak battery and the bridge guard', str: 0.4, q: 0, att: { ger_88: 1, ger_f20: 1 } } },
     },
@@ -438,7 +447,8 @@
       type: 'assault', attacker: 2, clockMin: 45, date: '19 September 1944', key: 'The canal bridge',
       zones: {
         1: [r(-130, -400, 60, -196, true), r(-60, -560, 110, -430, true), r(190, -470, 330, -330, true), r(-120, -126, 60, 40, true), r(10, 330, 180, 480, true)],
-        2: [r(440, -786, 712, -580), r(540, -540, 714, -318), r(-810, -600, -600, -330)],                                // from Helmond by Nederwetten; and from Best
+        // from Helmond: along the canal's dike, and over the meadows by the field lane; and infantry from Best. The manual sends vehicles where it finds a road, so the third has none (it had: every Panther began in the west)
+        2: [r(500, -330, 714, -152), r(484, -690, 714, -506), r(-810, -330, -690, -200)],
       },
       forces: { 1: { id: 'us_para_44', name: '327th Glider Infantry and men of the 506th', att: { us_57: 1, us_hmg: 1, us_baz: 1, us_81: 1 } }, 2: { id: 'ger_pzgren_gp', name: 'Panzer-Brigade 107', str: 0.6, att: { ger_panth: 1 } } },
     },
@@ -452,10 +462,10 @@
       d(-20, -240, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(20, -214, 1, ['us57mm']); d(-80, -300, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal'])); d(20, -470, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(-10, -520, 1, ['ussmg'].concat(P5, ['usbar', 'us30cal']));
       d(250, -390, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(-60, -100, 1, ['usofficer', 'ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal'])); d(-10, -80, 1, ['usmortar', 'usmortar']); d(100, 440, 1, ['usofficer', 'ussmg'].concat(P5, ['uspara', 'usbar'])); d(-90, 120, 1, ['ussmg'].concat(P5, ['usbar', 'bazooka']));
       // Panzer-Brigade 107: a company of Panthers and a battalion in half-tracks were on their way (MacDonald); four tanks and six carriers are the campaign's own figure
-      d(560, -620, 2, ['panther']); d(520, -660, 2, ['panther']); d(610, -350, 2, ['panther']); d(640, -390, 2, ['panther']); d(600, -660, 2, ['gerhalftrack', 'gerhalftrack', 'gerofficer', 'germp40'].concat(G7, ['mg42'])); d(660, -700, 2, ['gerhalftrack', 'germp40'].concat(G7, ['mg42', 'panzerfaust']));
-      d(580, -430, 2, ['gerhalftrack', 'gersani', 'germp40'].concat(G7, ['mg42'])); d(660, -480, 2, ['gerhalftrack', 'gerhalftrack', 'germp40'].concat(G7, ['mg34']));
+      d(560, -610, 2, ['panther']); d(520, -640, 2, ['panther']); d(610, -180, 2, ['panther']); d(660, -190, 2, ['panther']); d(600, -650, 2, ['gerhalftrack', 'gerhalftrack', 'gerofficer', 'germp40'].concat(G7, ['mg42'])); d(660, -640, 2, ['gerhalftrack', 'germp40'].concat(G7, ['mg42', 'panzerfaust']));
+      d(620, -540, 2, ['gerhalftrack', 'gersani', 'germp40'].concat(G7, ['mg42'])); d(640, -270, 2, ['gerhalftrack', 'gerhalftrack', 'germp40'].concat(G7, ['mg34']));
       // the 59. Division out of Best
-      d(-700, -420, 2, ['gerofficer', 'germp40'].concat(V6, ['mg42'])); d(-740, -500, 2, ['germp40'].concat(V6, ['mg34', 'panzerfaust']));
+      d(-750, -240, 2, ['gerofficer', 'germp40'].concat(V6, ['mg42'])); d(-750, -300, 2, ['germp40'].concat(V6, ['mg34', 'panzerfaust']));
     },
   }));
 })();

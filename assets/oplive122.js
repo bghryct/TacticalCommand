@@ -876,7 +876,7 @@
     A().staff(st, st.player); save(st); screens(st);
     return true;
   }
-  function resume(id) { var st = load(id); if (!st) return false; screens(st, { tab: 'all' }); return true; }
+  function resume(id) { var st = load(id); if (!st) return false; screens(st, { tab: 'all', was: st.day }); return true; }
   /** The Campaign button while one of these is open. */
   function button() {
     var g = game(), q = L.on;
@@ -903,7 +903,7 @@
       if (!st) try { old = !!W.localStorage.getItem(keyOf(id)); } catch (e) { }
       return '<div class="cp-row op9" data-op="' + esc(id) + '"><b>' + esc(D.name + (D.testing ? ' (in testing)' : '')) + '</b><i>' + esc(D.subtitle || '') + '</i><p>' + esc(D.blurb || '') +
         (n[0] < n[1] ? ' ' + n[0] + ' of its ' + n[1] + ' battlefields have a map so far. Battles at the others are fought by the staff, by the rules.' : '') + '</p>' + (old ? '<p>The campaign saved here comes from another version of the game and cannot go on.</p>' : '') +
-        (st ? '<button data-op-do="resume">' + (st.phase === 'over' ? 'See how it ended' : 'Go on, ' + esc(day.short || day.text)) + '</button>' : '') +
+        (st ? '<button data-op-do="resume">' + (st.phase === 'over' ? 'See how it ended' : 'Go on, ' + esc(day.short || day.text)) + '</button>' + (st.phase !== 'over' && A().older(st) ? '<p style="margin:8px 0 0">' + esc(A().older(st)) + '</p>' : '') : '') +
         (st ? '<p style="margin:12px 0 0">' + (st.phase === 'over' ? 'Another one:' : 'Or a new one:') + '</p>' : '') + '<div class="cp-drow op9-o" style="flex-wrap:wrap;gap:8px 0;margin-top:' + (st ? 6 : 0) + 'px">' + [1, 2].map(function (s) { return '<button class="cp-d' + (pend.player === s ? ' sel' : '') + '" data-op-side="' + s + '">' + esc(D.sides[s].name) + '</button>'; }).join('') +
         [['history', 'Weather as it was'], ['uncertain', 'Weather uncertain']].map(function (w) { return '<button class="cp-d' + (pend.weather === w[0] ? ' sel' : '') + '" data-op-wx="' + w[0] + '">' + w[1] + '</button>'; }).join('') +
         '</div><div style="margin-top:8px"><button data-op-do="' + (st && !sure && st.phase !== 'over' ? 'ask' : 'new') + '">' + (sure ? 'Yes, start over: the saved campaign is lost' : st ? 'Start over' : 'Begin') + '</button></div></div>';

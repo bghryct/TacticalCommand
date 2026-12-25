@@ -30,7 +30,8 @@
  *   links    [{a, b, kind: 'road'|'track'|'ferry', km, bridge: id, cap, back: only to fall back by}]
  *   bridges  {id: {name, guard: node, st: 'up'|'blown', wired: {side: chance}, bailey: {side, nights, forced: nights with the enemy on the far bank}}}
  *   groups   [{id, side, name, short, parent, arm, day, at, alt, by: 'road'|'air', lift, motor, static, dash, ammo, stock,
- *             force: a Toe122 choice, text}]
+ *             needs: a condition without which it does not come up, till: the last day it is still sent, front: the front it is lent to (the staff
+ *             keeps it there; the player may do as he likes), many: its name is a plural, force: a Toe122 choice, text: who they are, one sentence}]
  *   weather  [{air: 'full'|'part'|'none', wx, sky, text}]            one for each day
  *   axis     {1: [node...], 2: [...]}                                the way each side's motorised groups go
  *   rp       {front: {1: [per day], 2: [per day]}}
@@ -40,6 +41,8 @@
  *            `with`: only on a day when that battlegroup can do the same)
  *   endings  [{id, if: condition, title, grade: {1, 2}, text: {1, 2}}]   the first whose condition holds
  *   history  {firsts: {node: day}}, medals, text
+ *   made     which edition of the definition this is, raised when a campaign already begun cannot be made what a new one is; older {edition: one sentence
+ *            for whoever goes on with a campaign begun under it}
  *   names    {army: {last: [...] or as: army, and the ranks of who leads a company, platoon, troop, tank, gun, weapon, section: [...]}}
  *             (an army is the side's or the battlegroup's `nation`, or the `ranks` a battlegroup says it has)
  *
@@ -105,6 +108,9 @@
       G[g.id] = g; node(g.at, 'battlegroup ' + g.id); (g.alt || []).concat(g.dash || []).forEach(function (n) { node(n, 'battlegroup ' + g.id); });
       if (!(g.day >= 0 && g.day < D.days)) say('battlegroup ' + g.id + ' comes on day ' + g.day);
       if (g.stock && !(D.stocks || {})[g.stock]) say('battlegroup ' + g.id + ' draws on a stock that is not there: ' + g.stock);
+      if (g.front && !D.fronts.some(function (f) { return f.id === g.front; })) say('battlegroup ' + g.id + ' is lent to a front that is not there: ' + g.front);
+      if (g.till != null && !(g.till >= g.day && g.till < D.days)) say('battlegroup ' + g.id + ' is sent until day ' + g.till + ' and comes on day ' + g.day);
+      if (g.needs) ['hold', 'open', 'road', 'on'].forEach(function (c) { [].concat(g.needs[c] || []).forEach(function (n) { node(n, 'what battlegroup ' + g.id + ' waits for'); }); });
       if (W.Toe122 && !W.Toe122.FORMATIONS[g.force.id]) say('battlegroup ' + g.id + ' is raised as an unknown formation: ' + g.force.id);
     });
     for (k in D.stocks || {}) D.stocks[k].forEach(function (s) { if (!T[s.t]) say('stock ' + k + ' offers a squad that is not in the game: ' + s.t); });
@@ -124,9 +130,10 @@
   // ---------------------------------------------------------------------------
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function nth(n) { return n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'); }
   function date(D, day) {
     var p = String(D.start).split('-'), d = new Date(Date.UTC(+p[0], p[1] - 1, +p[2] + day));
-    return { d: d.getUTCDate(), m: d.getUTCMonth() + 1, y: d.getUTCFullYear(), num: d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(),
+    return { d: d.getUTCDate(), th: nth(d.getUTCDate()), m: d.getUTCMonth() + 1, y: d.getUTCFullYear(), num: d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate(),
       short: d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()].slice(0, 4).replace(/^(Janu|Febr|Marc|Apri|Augu|Octo|Nove|Dece)$/, function (x) { return x.slice(0, 3); }),
       text: DAYS[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + ' ' + d.getUTCFullYear() };
   }
@@ -189,7 +196,7 @@
     var X = W.Toe122, when = { date: date(D, G.day).num, front: D.theatre || 'west' }, f = { seq: 0, platoons: [], squads: {}, fallen: [] };
     if (!X) return f;
     var c = X.clean(G.force, when, false);
-    var parts = X.build(c, when, false), tanks = parts.length > 0 && parts.every(function (p) { return p.arm === 'armour'; });
+    var parts = X.build(c, when, false), tanks = parts.length > 1 && parts.every(function (p) { return p.arm === 'armour'; });   // one troop on its own is led by its own leader
     parts.forEach(function (p) {
       var pl = { name: p.name, arm: p.arm, slots: [] };
       p.squads.forEach(function (q) {
@@ -225,7 +232,7 @@
     o = o || {};
     var seed = o.seed == null ? (Date.now() ^ 0x5bf03635) | 0 : o.seed | 0;
     var st = { v: 1, op: D.id, player: o.player === 2 ? 2 : o.player === 1 ? 1 : D.player || 1, diff: o.diff || 'regular', unlimited: !!o.unlimited, seed: seed, rng: seed,
-      day: 0, phase: 'orders', wx: D.weather.map(function (w, i) { return i; }), nodes: {}, bridges: {}, groups: {}, rp: { 1: {}, 2: {} }, battles: [], news: [], log: [], firsts: {}, over: null, started: o.now || 0 };
+      made: D.made || 1, day: 0, phase: 'orders', wx: D.weather.map(function (w, i) { return i; }), nodes: {}, bridges: {}, groups: {}, rp: { 1: {}, 2: {} }, battles: [], news: [], log: [], firsts: {}, over: null, started: o.now || 0 };
     // "uncertain" weather: each day may have its neighbour's. The first day is the first day.
     if (o.weather === 'uncertain') for (var i = 1; i < st.wx.length; i++) { var j = clamp(i + Math.floor(rnd(st) * 3) - 1, 1, st.wx.length - 1), t = st.wx[i]; st.wx[i] = st.wx[j]; st.wx[j] = t; }
     st.weather = o.weather === 'uncertain' ? 'uncertain' : 'history';
@@ -256,6 +263,9 @@
     st.battles.forEach(function (b) { if (!b.done) b.map = mapFor(st, b); });
     return st;
   }
+
+  /** What whoever goes on with this campaign has to know: it was begun under an earlier edition of the definition, and is not made over. '' when it was not. */
+  function older(st) { var D = of(st).D, e = st.made || 1, t = []; for (; e < (D.made || 1); e++) if ((D.older || {})[e]) t.push(D.older[e]); return t.join(' '); }
 
   // ---------------------------------------------------------------------------
   // READING THE FIELD
@@ -521,6 +531,7 @@
     if (!o.keep) X.order.forEach(function (id) { if (X.G[id].side === s && here(st, id)) st.groups[id].order = null; });
     else todo = todo.filter(function (id) { return !st.groups[id].order; });
     var plan = {}, worth = function (n) { return valueOf(X.N[n], s, st.day); }, axis = (D.axis || {})[s] || [];
+    var ways = function (id) { var F = X.G[id].front, L = options(st, id); return F ? L.filter(function (op) { return op.out || op.to === st.groups[id].at || X.N[op.to].front === F; }) : L; };
     // (an entry may name whom it was ordered with: nobody goes in alone because his partner is stuck on the road)
     ((D.plan || {})[s] || []).forEach(function (p) {
       if (p[0] !== st.day) return;
@@ -546,7 +557,7 @@
       todo.forEach(function (id) {
         if (assigned[id]) return;
         var p = plan[id], heavy = p && (p[4] == null ? 9 : p[4]) >= 3;
-        options(st, id).forEach(function (op) { if (op.k === 'attack' && !op.empty && !(heavy && !(p[2] === 'attack' && p[3] === op.to))) (aim[op.to] || (aim[op.to] = [])).push({ id: id, op: op }); });
+        ways(id).forEach(function (op) { if (op.k === 'attack' && !op.empty && !(heavy && !(p[2] === 'attack' && p[3] === op.to))) (aim[op.to] || (aim[op.to] = [])).push({ id: id, op: op }); });
       });
       Object.keys(aim).forEach(function (m) {
         var E = sorted(st, at(st, m, foe(s)), m, false), was = against(m), g0 = ground(st, m, s), ord = sorted(st, aim[m].map(function (q) { return q.id; }), m, true), c0 = was.length ? chances(ratio(st, m, s, sorted(st, was, m, true), E, {}), g0) : { take: 0, foot: g0 >= FOOT ? 1 : 0, la: 0 }, cost = 0.5;
@@ -567,7 +578,7 @@
       todo.forEach(function (id) {
         if (assigned[id]) return;
         var g = st.groups[id], G = X.G[id], n = g.at, p = plan[id], rest = stay(n, id), leave = worth(n) * (lose(n, rest) - lose(n, rest.concat(id))) * (contested(st, n) ? 1.6 : 0.8), hp = health1(g.force);
-        options(st, id).forEach(function (op) {
+        ways(id).forEach(function (op) {
           var v = 0, m = op.to, c1 = null;
           if (op.k === 'hold') v = leave + (contested(st, n) ? 0.4 : 0.1);
           else if (op.k === 'rest') v = leave * 0.96 + g.tired * 0.45 + (hp < 0.6 ? 0.4 : 0);
@@ -582,7 +593,7 @@
             var there = stay(m, id);
             v = worth(m) * (lose(m, there) - lose(m, there.concat(id))) * (contested(st, m) ? 1.5 : 0.9) - leave - 0.15 - (op.boats ? 3 : 0);
             if (op.out) v = (chances(ratio(st, n, foe(s), sorted(st, at(st, n, foe(s)), n, true), [id]), ground(st, n, foe(s))).take > 0.75 && rest.length === 0 && worth(n) < 4 ? 1.5 : -1.5) - (op.boats ? 1.5 : 0);
-            if (G.motor && axis.length && !op.out) { var i0 = axis.indexOf(n), i1 = axis.indexOf(m); if (i1 > i0 && i1 <= Math.max(head, 0) + 0.5) v += 0.55 * (i1 - i0) - (there.length >= 2 ? 0.8 : 0); else if (i1 >= 0 && i1 < i0) v -= 0.6; }
+            if (G.motor && axis.length && !op.out && !G.front) { var i0 = axis.indexOf(n), i1 = axis.indexOf(m); if (i1 > i0 && i1 <= Math.max(head, 0) + 0.5) v += 0.55 * (i1 - i0) - (there.length >= 2 ? 0.8 : 0); else if (i1 >= 0 && i1 < i0) v -= 0.6; }
             if (X.N[n].source && !X.N[m].source && !G.motor && !threatAt(st, m, s).length) v += 0.35;
           }
           var w = p ? p[4] == null ? 9 : p[4] : 0;
@@ -864,7 +875,7 @@
   function low(s) { return String(s).replace(/^The /, 'the '); }
   function people(D, s) { return D.sides[s].people || D.sides[s].name; }
   /** A battlegroup inside a sentence: the 1st Parachute Brigade, Kampfgruppe Walther. */
-  function un(G) { var n = low(G.name); return /^the /.test(n) ? n : /^\d/.test(n) || /(Group|Brigade|Infantry|Division|Regiment)$/.test(n) ? 'the ' + n : n; }
+  function un(G) { var n = low(G.name); return /^the /.test(n) ? n : /^\d/.test(n) || /(Group|Brigade|Infantry|Division|Regiment)$/.test(n) || G.many ? 'the ' + n : n; }
   /** The decorations of the army that squad q belongs to, lowest first. Where an army has one for its men and another for its officers the definition names
    *  both, ['the men’s', 'the officers’'], and the rank of whoever leads the squad decides (a rank of its company, platoon and troop leaders is an officer's). */
   function medalsOf(D, G, q) {
@@ -896,6 +907,22 @@
     } else { var whole = cap(people(X.D, foe(d))) + ' took ' + B.name + ', undamaged.'; tell(st, 'bridge', foe(d), B.guard, whole, { bridge: k }); out.bridge = 'up'; out.text.push(whole); if (st.firsts['bridge:' + k] == null) st.firsts['bridge:' + k] = st.day; }
   }
   function cap(s) { return String(s).charAt(0).toUpperCase() + String(s).slice(1); }
+  /** A BRIDGE THAT IS DOWN, and what the engineers will make of it as the ground stands now. The night goes by this, and so do the words on the map: the day
+   *  they name is the day it comes. null: it is not down, or nobody can put another in its place.
+   *  { side: whose engineers, near, far: the two banks, fire: the enemy is on the far one, both: they need the two of them, nights: how many more it takes,
+   *    ready: the day it carries the road again, or null and why: 'road' (theirs does not reach the bank), 'engineers' (those who bring it are not up), 'bank' (the
+   *    enemy has the far one) } */
+  function bridging(st, k) {
+    var X = of(st), B = X.B[k], S = st.bridges[k], q = B && B.bailey, L = null;
+    if (q && S && S.st === 'blown') X.D.links.forEach(function (l) { if (l.bridge === k) L = l; });
+    if (!L) return null;
+    var s = q.side, up = supplied(st, s), axis = (X.D.axis || {})[s] || [], reached = function (m) { return up[m] != null && open(st, m, s); }, ours = function (m) { return X.N[m].source === s || (holder(st, m) === s && !contested(st, m)); };
+    var near = reached(L.a) ? L.a : reached(L.b) ? L.b : axis.indexOf(L.b) >= 0 && axis.indexOf(L.b) < axis.indexOf(L.a) ? L.b : L.a, far = near === L.a ? L.b : L.a;
+    // over a canal (`forced`: how many nights) they bridge it under fire when the enemy has the far bank: what is on wheels cannot attack him without it, and a corps would sit there till the end
+    var both = ours(near) && ours(far), need = both ? q.nights : q.forced, why = !reached(near) ? 'road' : q.by && !q.by.some(function (id) { return here(st, id); }) ? 'engineers' : need ? null : 'bank';
+    var n = Math.max(1, (need || q.nights) - (S.work | 0));
+    return { side: s, near: near, far: far, fire: !both, both: !q.forced, nights: n, ready: why ? null : st.day + n, why: why };
+  }
   /** Falling back costs men and guns; with nowhere to go it costs the battlegroup. */
   function retreat(st, gid, n, out) {
     var X = of(st), G = X.G[gid], g = st.groups[gid], w = G.static ? null : way0(st, n, G.side, G) || way0(st, n, G.side, {}), f = g.force, men = menIn(f), guns = hullsIn(f), lost;
@@ -911,7 +938,7 @@
   function dissolve(st, gid, how, out) {
     var X = of(st), g = st.groups[gid], n = g.at;
     g.st = 'gone'; g.end = { how: how, day: st.day, node: n, men: menIn(g.force) }; g.at = null; g.order = null; g.back = [];
-    var by = cap(people(X.D, foe(X.G[gid].side))), t = how === 'captured' ? by + ' cut off ' + un(X.G[gid]) + ' at ' + low(X.N[n].name) + ' and destroyed it.' : how === 'destroyed' && n ? by + ' destroyed ' + un(X.G[gid]) + ' at ' + low(X.N[n].name) + '.' : cap(un(X.G[gid])) + ' is no longer a fighting force.';
+    var by = cap(people(X.D, foe(X.G[gid].side))), t = how === 'captured' ? by + ' cut off ' + un(X.G[gid]) + ' at ' + low(X.N[n].name) + ' and destroyed ' + (X.G[gid].many ? 'them.' : 'it.') : how === 'destroyed' && n ? by + ' destroyed ' + un(X.G[gid]) + ' at ' + low(X.N[n].name) + '.' : cap(un(X.G[gid])) + (X.G[gid].many ? ' are' : ' is') + ' no longer a fighting force.';
     if (!X.G[gid].static || how !== 'captured') tell(st, 'gone', X.G[gid].side, n, t, { group: gid });
     if (out && !X.G[gid].static) out.text.push(t);
   }
@@ -930,7 +957,7 @@
       g.on = false;
       while (steps-- > 0) {
         var i = line.indexOf(g.at), m = i >= 0 ? line[i + 1] : null, l = null;
-        if (!m || contested(st, g.at)) break;
+        if (!m || contested(st, g.at) || (G.front && X.N[m].front !== G.front)) break;
         X.adj[g.at].forEach(function (e) { if (e.to === m) l = e.l; });
         if (!l || crosses(st, l, G) !== true || at(st, m, s).length >= STACK) break;
         var E = at(st, m, foe(s)), from = g.at;
@@ -949,17 +976,11 @@
     for (k in st.nodes) { var a1 = at(st, k, 1).length, a2 = at(st, k, 2).length; if (a1 && !a2 && st.nodes[k].side !== 1) take(st, k, 1, 0); else if (a2 && !a1 && st.nodes[k].side !== 2) take(st, k, 2, 0); else if ((a1 && !a2) || (a2 && !a1)) st.nodes[k].g = a1 ? [OBJ, 0] : [0, OBJ]; }
     // engineers
     for (k in X.B) {
-      var B = X.B[k], S = st.bridges[k];
-      if (S.st !== 'blown' || !B.bailey) continue;
-      var bs = B.bailey.side, L = null; D.links.forEach(function (q) { if (q.bridge === k) L = q; });
-      var up = supplied(st, bs), near = L && [L.a, L.b].some(function (m) { return up[m] != null && open(st, m, bs); }), far = L && [L.a, L.b].every(function (m) { return X.N[m].source === bs || (holder(st, m) === bs && !contested(st, m)); });
-      // over a canal (`forced`: how many nights) they bridge it under fire when the enemy has the far bank: what is on wheels cannot attack him without it, and a corps would sit there till the end
-      var need = far ? B.bailey.nights : B.bailey.forced;
-      if (near && need && !(B.bailey.by && !B.bailey.by.some(function (id) { return here(st, id); }))) {
-        S.work++;
-        if (S.work >= need) { S.st = 'bailey'; S.day = st.day + 1; tell(st, 'bridge', bs, B.guard, 'The engineers have ' + (B.bailey.what || 'a Bailey bridge') + ' over at ' + X.N[B.guard].name + (far ? '. The road is open again.' : ', under fire. The way to the far bank is open.'), { bridge: k }); }
-        else tell(st, 'work', bs, B.guard, 'Work goes on at ' + B.name + ': ' + (need - S.work) + ' more night' + (need - S.work > 1 ? 's' : '') + '.', { bridge: k });
-      }
+      var B = X.B[k], S = st.bridges[k], w = bridging(st, k), what = (B.bailey || {}).what || 'a Bailey bridge';
+      if (!w || w.why) continue;
+      S.work = (S.work | 0) + 1;
+      if (w.nights < 2) { S.st = 'bailey'; S.day = st.day + 1; tell(st, 'bridge', w.side, B.guard, 'The engineers have ' + what + ' over at ' + X.N[B.guard].name + (w.fire ? ', under fire. The way to the far bank is open.' : '. The road is open again.'), { bridge: k }); }
+      else tell(st, 'work', w.side, B.guard, 'The engineers worked all night on ' + what + ' at ' + X.N[B.guard].name + (w.fire ? ', under fire' : '') + '. It is ready on the ' + date(D, w.ready).th + ' if nobody stops them.', { bridge: k });
     }
     // supply, rest, the spade
     var sup = { 1: supplied(st, 1), 2: supplied(st, 2) }, nxt = st.day + 1;
@@ -998,28 +1019,30 @@
   // ---------------------------------------------------------------------------
   // THE MORNING
   // ---------------------------------------------------------------------------
+  /** Is battlegroup id still to come? It waits, and the last day on which it would still be sent (`till`) is not past. */
+  function awaited(st, id) { return st.groups[id].st === 'wait' && !(of(st).G[id].till < st.day); }
   function dawn(st) {
     var X = of(st), D = X.D, w = weather(st), lifts = 0;
     st.phase = 'orders'; st.news = st.news.filter(function (q) { return q.day === st.day - 1 && q.kind !== 'march'; });
     // arrivals: by road on their day; then by air, when it flies, in the order the lifts were planned. (Who is on the ground is there before anybody lands on
     // him: the other way round the 101st had six of Son's seven objectives before a shot was fired, and nobody was left to blow the bridge.)
-    var due = X.order.filter(function (id) { return st.groups[id].st === 'wait' && X.G[id].day <= st.day; });
+    var due = X.order.filter(function (id) { return awaited(st, id) && X.G[id].day <= st.day; });
     due.sort(function (a, b) { return (X.G[a].by === 'air') - (X.G[b].by === 'air') || (X.G[a].lift || 0) - (X.G[b].lift || 0) || X.order.indexOf(a) - X.order.indexOf(b); });
     due.forEach(function (id) {
       var G = X.G[id], g = st.groups[id], s = G.side, to = null;
       if (G.by === 'air' && st.day > 0) {
         if (w.air === 'none' || (w.air === 'part' && lifts >= 1)) { if (s === st.player) tell(st, 'late', s, G.at, cap(un(G)) + ' could not fly today. ' + (w.air === 'none' ? w.text || '' : ''), { group: id }); return; }
       }
-      if (G.needs && !holds(st, G.needs)) return;
+      if (G.needs && !holds(st, G.needs)) { if (s === st.player && G.by !== 'air' && st.day === G.day) tell(st, 'late', s, G.at, cap(un(G)) + (G.many ? ' are' : ' is') + ' waiting for the road to ' + low(X.N[G.at].name) + '.', { group: id }); return; }
       [G.at].concat(G.alt || []).forEach(function (n) { if (!to && (X.N[n].source === s || st.day === 0 || (!X.N[n].source && at(st, n, foe(s)).length === 0 && (holder(st, n) === s || G.by === 'air')))) to = n; });
-      if (!to) { if (s === st.player) tell(st, 'late', s, G.at, cap(un(G)) + (G.by === 'air' ? ' has no drop zone left to come down on.' : ' has no road to come up by.'), { group: id }); return; }
+      if (!to) { if (s === st.player) tell(st, 'late', s, G.at, cap(un(G)) + (G.many ? ' have' : ' has') + (G.by === 'air' ? ' no drop zone left to come down on.' : ' no road to come up by.'), { group: id }); return; }
       if (G.by === 'air') lifts++;
-      g.st = 'here'; g.at = to; g.came = null; g.sup = G.by === 'air' ? 'air' : 'road';
+      g.st = 'here'; g.at = to; g.came = null; g.since = st.day; g.sup = G.by === 'air' ? 'air' : 'road';
       if (st.nodes[to]) {
         if (at(st, to, foe(s)).length) { if (st.nodes[to].side !== s) st.nodes[to].g = s === 1 ? [1, OBJ - 1] : [OBJ - 1, 1]; }
         else if (st.nodes[to].side !== s) take(st, to, s, 0);
       }
-      if (G.quiet) return;
+      if (G.quiet || (!st.day && G.by !== 'air')) return;      // (on the first morning only a landing is news: a garrison has not come up to its own village)
       if (s === st.player || known(st, id)) tell(st, 'come', s, to, cap(un(G)) + (G.by === 'air' ? ' came down at ' : ' came up to ') + low(X.N[to].name) + '.', { group: id });
     });
     [1, 2].forEach(function (s) { var r = supplied(st, s); for (var n in r) if (st.nodes[n] && st.firsts['road:' + n + ':' + s] == null) { st.firsts['road:' + n + ':' + s] = st.day; } });
@@ -1167,11 +1190,11 @@
     field: field, room: room, choose: choose, GUNS: GUNS, postOf: postOf,
     OBJ: OBJ, TAKE: TAKE, FOOT: FOOT, STACK: STACK, ACTIVE: ACTIVE, SHARE: SHARE, maps: null,
     list: list, get: get, validate: validate, date: date, weather: weather, fresh: fresh, revive: revive,
-    foe: foe, here: here, at: at, holder: holder, charge: charge, contested: contested, ground: ground, open: open, supplied: supplied, known: known, threatAt: threatAt, bridgeOf: bridgeOf, front: front,
+    foe: foe, here: here, at: at, holder: holder, charge: charge, bridging: bridging, older: older, contested: contested, ground: ground, open: open, supplied: supplied, known: known, threatAt: threatAt, bridgeOf: bridgeOf, front: front,
     options: options, order: order, staff: staff, issue: issue, battle: battle, resolve: resolve, report: report, night: night, mapFor: mapFor, placeOf: placeOf, way: function (st, n, s) { return way0(st, n, s); },
     ratio: ratio, chances: chances, track: track, support: support, sorted: sorted, kit: kit,
     pack: pack, unpack: unpack, count: count, isHull: isHull, squadsOf: squadsOf, menIn: menIn, hullsIn: hullsIn, estOf: estOf, strength: strength, health: health, worthOf: worthOf,
     purse: purse, costOf: costOf, replace: replace, catalogue: catalogue, buy: buy, moveSquad: moveSquad, dismiss: dismiss, autoRequisition: autoRequisition,
-    holds: holds, valueOf: valueOf, finish: finish, ending: ending, nationOf: nationOf, medalsOf: medalsOf,
+    holds: holds, awaited: awaited, valueOf: valueOf, finish: finish, ending: ending, nationOf: nationOf, medalsOf: medalsOf,
   };
 })();
