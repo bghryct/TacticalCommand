@@ -166,7 +166,22 @@
     var gone = function () { rw.geometry.removeEventListener('dispose', gone); g.dispose(); }; rw.geometry.addEventListener('dispose', gone);
   }
   // drawn with the tracks, once the ground is as it finally is, and taken down with them
-  var tracks = CM.railway; CM.railway = function (S) { tracks.call(CM, S); var V = CM.live; if (!V || V.key !== 'nijmegen') return; var mk = function () { quay(S, V.C, V.off); }; if (window.cosmeticScope) window.cosmeticScope(mk); else mk(); };
+  var tracks = CM.railway; CM.railway = function (S) {
+    var V = CM.live; if (!V || V.key !== 'nijmegen') return tracks.call(CM, S);
+    var D = V.C.D, all = D.tracks; if (built('nijmegen_railbridge')) D.tracks = offBridge(V.C); try { tracks.call(CM, S); } finally { D.tracks = all; }
+    var mk = function () { quay(S, V.C, V.off); sink(V.C, V.off); }; if (window.cosmeticScope) window.cosmeticScope(mk); else mk();
+  };
+  /** the tracks without the pieces on the railway bridge, which lays its own two on the same lines */
+  function offBridge(C) {
+    var out = []; decks(C); (C.D.tracks || []).forEach(function (p) { var run = []; for (var i = 0; i < p.length; i += 2) { var a = Math.floor(p[i]), b = Math.floor(p[i + 1]); if (a >= 0 && b >= 0 && a < N && b < N && IRON[b * N + a]) { if (run.length > 2) out.push(run); run = []; } else run.push(p[i], p[i + 1]); } if (run.length > 2) out.push(run); }); return out;
+  }
+  /** THE GROUND BEHIND THE WALLS is one point a cell: where that point lies close to a wall its slope came out in front of it. Those
+   *  cells (`D.quaylow`, build.py) are drawn under the water, where the slabs hide them; the simulation keeps their height. */
+  function sink(C, off) {
+    var B = window.Bridges120, L = window.Landmarks122, g = window.game, q = C.D.quaylow, low = C.D.water - 0.2; if (!q || !L || !g || !B || !B._applyDrawn || !B.list || !B.list.length) return;
+    var at = function (i) { return (((i / N) | 0) + off) * GRID + i % N + off; }, first = at(q[0]); if ((L.low || []).some(function (e) { return e[0] === first; })) return;
+    L.low = (L.low || []).concat(q.map(function (i) { return [at(i), low, 1]; })); if (B._drawn) B._applyDrawn(g);
+  }
 
 
   // ---- trees in leaf, fieldworks, what yesterday's attack left --------------------------------------------------------------
@@ -174,6 +189,9 @@
     var K = C.kind, S = c.STR, M = window.Structures, x, z, i, u, T = c.T, G = c.G;
     var put = function (a, b, t, over) { if (a < 1 || b < 1 || a > N - 2 || b > N - 2 || onDeck(a, b) || IRON[b * N + a] || K[b * N + a] === WATER) return; a += off; b += off; if (S && S.mask[b * G + a]) return; for (var e = 0; S && e < 4; e++) { var k = S.wallKind(a, b, 0, e); if (S.wallMat(a, b, 0, e) && (k === M.K_DOOR || k === M.K_ARCH)) return; } if (over && c.clear) c.clear(a, b); c.put(a, b, t); };
     var leaf = function (a, b) { return hsh(a, b, 21) < 0.30 ? 'tree' : 'oak'; };
+    // open ground round the chapel, two cells, and one round the Belvedere: under the crowns nobody saw either
+    var plain = put, OPEN = [[177, 202, 182, 207], [205, 226, 207, 228]], GREEN = { tree: 1, oak: 1, pine: 1, bush: 1, hedge: 1 };
+    put = function (a, b, t, f) { if (GREEN[t]) for (var o = 0; o < 2; o++) { var q = OPEN[o]; if (a >= q[0] && a <= q[2] && b >= q[1] && b <= q[3]) return; } plain(a, b, t, f); };
     C.areas.forEach(function (a) {
       if (!a.trees && a.surf !== 'orchard') return;
       for (var q = 0; q < N * N; q++) if (a.m[q]) {
@@ -244,10 +262,9 @@
     });
     C.D.landmarks = C.D.landmarks.concat(more);
   }
-  function lay(c) {
-    var C = CM.open('nijmegen'); if (!C) { console.warn('Nijmegen: no data (assets/maps/nijmegen122.data.js, built by tools/citymap122/nijmegen)'); return; }
-    C.main = C.main0 || (C.main0 = C.main); decks(C); standIn(C);
-    var was = { ground: CM.ground, house: CM.house, dress: CM.dress, line: CM.line, _roof: CM._roof, viaduct: CM.viaduct, access: CM.access }; HOUSE = CM.house; CM.ground = ground; CM.house = house; CM.dress = dress;
+  /** the city engine lays `key` with this file's houses, roofs and doors, and with the caller's ground and planting */
+  function lend(c, key, my) {
+    var was = { ground: CM.ground, house: CM.house, dress: CM.dress, line: CM.line, _roof: CM._roof, viaduct: CM.viaduct, access: CM.access }; HOUSE = CM.house; CM.ground = my.ground; CM.house = house; CM.dress = my.dress;
     CM.line = function () { return 0; };                                           // no ruined fronts between the houses, no slates off the roofs
     CM._roof = function (S, cells, on, f, style, gone, rr) { return style === 'flat' || gone > 0.1 ? was._roof(S, cells, on, f, style, gone, rr) : roof(S, cells, on, f); };
     CM.viaduct = function () {};                                                     // the railway runs on a bank of earth; its decks over the streets are drawn with the quay
@@ -259,10 +276,17 @@
       S.wallMat = function (x, z, L, e) { return S.underFlight(x, z, L, E4[e][0], E4[e][1]) ? 0 : mat.call(S, x, z, L, e); };
       try { return was.access.call(CM, S, T, start); } finally { delete S.canCross; delete S.wallMat; }
     };
-    try { CM.lay(c, 'nijmegen'); } finally { for (var k in was) CM[k] = was[k]; }
+    try { CM.lay(c, key); } finally { for (var k in was) CM[k] = was[k]; }
+  }
+  function lay(c) {
+    var C = CM.open('nijmegen'); if (!C) { console.warn('Nijmegen: no data (assets/maps/nijmegen122.data.js, built by tools/citymap122/nijmegen)'); return; }
+    C.main = C.main0 || (C.main0 = C.main); decks(C); standIn(C);
+    lend(c, 'nijmegen', { ground: ground, dress: dress });
     c.T._dryEdge122 = window.game && window.game.mapDef;                              // nobody walks off a deck or the quay (`Unit._dryStep122`)
     if (window.document) C.main = straight(C);
   }
+
+  window.DutchTown122 = { lend: lend, hsh: hsh, clump: clump, unrle: unrle, plot: plot };            // for the river's map (waal122.js)
 
   // ---- the battle -------------------------------------------------------------------------------------------------------------
   // Sources: C. B. MacDonald, The Siegfried Line Campaign (US Army, 1963), ch. VIII; en.wikipedia "Battle of Nijmegen"; the air
@@ -284,7 +308,7 @@
       type: 'assault', attacker: 1, clockMin: 50, date: '20 September 1944',
       zones: {
         1: [r(-560, -955, -90, -768), r(-90, -955, 110, -830), r(-560, -770, -345, -560), r(-560, -430, -350, -250), r(-900, -955, -600, -810)],
-        2: [r(-300, -425, -80, -215, true), r(-230, -640, 95, -425, true), r(-92, -426, 24, -296, true), r(-150, -700, 170, -585, true), r(-48, -780, 100, -640, true), r(-62, 250, 62, 480, true), r(-430, 370, -60, 560), r(-1130, 60, -1010, 320, true), r(-1140, -390, -1005, -20, true)],
+        2: [r(-300, -425, -80, -215, true), r(-230, -640, 95, -425, true), r(-92, -426, 24, -296), r(-150, -700, 170, -585, true), r(-48, -780, 100, -640, true), r(-62, 250, 62, 480, true), r(-430, 370, -60, 560), r(-1130, 60, -1010, 320, true), r(-1140, -390, -1005, -20, true)],
       },
       forces: {
         1: { id: 'uk_rifle_44', name: 'Grenadier Guards, with the 505th Parachute Infantry', att: { uk_sherman: 2, uk_mmg: 1, uk_3in: 1, uk_piat: 1, uk_re: 1, uk_6pdr: 1, uk_snip: 1 } },

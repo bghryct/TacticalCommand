@@ -1568,7 +1568,7 @@
     var was = r.sq._m122Goal, fresh = !was || hyp(was.x - x, was.z - z) > 4;
     if (fresh) r.sq._m122Goal = { x: x, z: z };
     if (fresh && !(o && o.home)) J(r).house = undefined;            // it is leaving the house it was given
-    var t = task(C, r, 'withdraw', x, z, Object.assign({ go122: 'march', mode: 'fast', smoked: true, then: null, form: null, label: null, push: false, via: false }, o || {}));
+    var t = task(C, r, 'withdraw', x, z, Object.assign({ go122: 'march', mode: 'fast', smoked: true, then: null, form: null, label: null, push: false, via: false, way: null }, o || {}));
     if (t && fresh) t.there = false;
     return t;
   }
@@ -1832,6 +1832,7 @@
   /** Men on their feet and going, with the leg protected from everything that would stop it (`going`). */
   function march(game, rec, t0) {
     var sq = rec.sq, t = t0;
+    if (t0.way) return walkWay(game, rec, t0);
     if (t0.via && hyp(t0.x - rec.cx, t0.z - rec.cz) > 20) {
       var v = sq._m122V;
       if (!v || hyp(v.gx - t0.x, v.gz - t0.z) > 4 || hyp(v.x - rec.cx, v.z - rec.cz) < 9 || game.time - v.t > 45) { v = coveredLeg(game, rec, t0); v.gx = t0.x; v.gz = t0.z; v.t = game.time; sq._m122V = v; }
@@ -1869,6 +1870,33 @@
     sq.task = t.label || (mode === 'sneak' ? 'Moving up unseen' : mode === 'normal' ? 'On the march' : 'Falling back');
     return there >= Math.max(1, Math.ceil(men.length * 0.7));
   }
+  /** A WAY THAT WAS LOOKED FOR (`wayHome`), walked as it was found: every man down to the door it leaves by, then point by point. His own search
+   *  would take the shortest route, and from a house on the enemy's street that is the street. */
+  function walkWay(game, rec, t) {
+    var W = t.way, P = W.pts, now = game.time, men = rec.live, end = P[P.length - 1], there = 0;
+    men.forEach(function (u) {
+      if (u.embarkedIn || u.immobilized || u.garrison || u.ccState === 'routed') { there++; return; }
+      if (hyp(u.pos.x - end.x, u.pos.z - end.z) < 4.5) { there++; if (u._m122Go) arrive(game, u, t); return; }
+      if (u.path.length && now < (u._m122Go || 0)) return;
+      if (now - (u._m122P == null ? -99 : u._m122P) < 1.3) return;
+      if (u._cc && u._cc().rank >= 3 && u._cc().rank < 6) return;        // face down: he goes when it lifts
+      u._m122P = now;
+      if (isGun(u) && !u.limbered) { u.limbered = true; u.setupT = 2; u.target = null; u.groundAtk = null; return; }
+      if (isGun(u) && u.setupT > 0) return;
+      loosen(u);
+      // the point of it nearest to him; a man still in the house goes to its door, whatever lies nearer through the wall
+      var k = 0, bd = 1e9; P.forEach(function (p, n) { var d = hyp(p.x - u.pos.x, p.z - u.pos.z); if (d < bd) { bd = d; k = n; } });
+      if ((u.lvl | 0) > 0 || (W.house && houseAt(game, u.pos.x, u.pos.z) === W.house)) k = 0;
+      u._setPathTo(P[k].x, P[k].z, 0);
+      if (!u.path.length && hyp(P[k].x - u.pos.x, P[k].z - u.pos.z) > 1.6) return;
+      u.path = u.path.concat(P.slice(k + 1).map(function (p) { return { x: p.x, z: p.z, lvl: 0 }; })); u.pathIdx = 0;
+      if (!u.path.length) return;
+      u._m122Go = now + 8 + W.len * (A.TILE || 1.5) / 0.3; u._m122At = null; u._commitMove(u._m122Go - now);
+      u.state = 'advance'; u.explicit = false; u._aiLeg = false; u._bound = null; u.moveMode = u.fatState === 'Winded' ? 'normal' : t.mode || 'fast';
+    });
+    rec.sq.task = t.label || 'Falling back';
+    return there >= Math.max(1, Math.ceil(men.length * 0.7));
+  }
   function loosen(u) {
     u.hold = false; u._strSpot = null; u._gunSpot = null; u.groundAtk = null; if (!u.def.vehicle) u.target = null;
     if (u.posture !== 'normal') { if (u._setPosture) u._setPosture('normal'); else u.posture = 'normal'; }
@@ -1885,6 +1913,108 @@
     else if (t.then === 'ambush') u.posture = 'ambush';
     else { u.posture = 'defend'; if (t.then === 'dig' && !u.def.vehicle && !u.def.towed && !u.dugin && !(u.digT > 0) && u.orderDigIn) u.orderDigIn(); }
   }
+  // ---------------------------------------------------------------------------
+  // THE WAY HOME OF A POST (main, 25 Dec; CITY-B's three battles at Cologne: eleven of fifteen fell, every one of them in the street, thirty-nine to
+  // sixty-four seconds after they had been called in, and nobody in the house). An outpost goes back unseen, or by day it does not go: FM 7-10 and
+  // HDv 300 both have the way back reconnoitred before the post is manned. So it asks for one: over the ground a man on foot can walk, by the doors
+  // and breaches there are, never through a place that an enemy known in the last minute and a half can see from where he was last seen. The eyes
+  // are the game's own (`sightClear`: walls, crops, mist and smoke), as far as they carry in this light. A room is out of sight. Where there is no such way,
+  // the wall of the next house is asked for one: men at Ortona and Stalingrad went from house to house through it (`Game._mouseHole119`, twenty seconds).
+  // HID: so many cells unseen, sixty metres, or no way. LOOK: lines of sight a tick. FOES: eyes. AGAIN: seconds until it is asked again.
+  // ---------------------------------------------------------------------------
+  var WAY = { HID: 10, MAX: 60, CELLS: 2500, LOOK: 240, FOES: 8, NEAR: 4, HOLE: 14, AGAIN: 20, SMOKE: 6 };
+  function houseAt(g, x, z) { var S = g.structures; return S && S.any && g._houseId119 && S.has(wc(x), wc(z)) ? g._houseId119(wc(x), wc(z)) || 0 : 0; }
+  /** A man on foot can stand there: ground he can walk, nothing in it that stops him, and in a building a floor. */
+  function footing(g, x, z) {
+    var G = A.grid(), S = g.structures, O = g.obstacles, T0 = g.terrain; if (x < 1 || z < 1 || x >= G - 1 || z >= G - 1) return false;
+    if (T0.typePassable) { if (!T0.typePassable(x, z)) return false; if (O && O.blocked && O.blocked(x, z) && !(O.footThrough && O.footThrough(x, z))) return false; } else if (!passable(g, x, z)) return false;
+    return !S || !S.any || !S.has(x, z) || S.standable(x, z, 0);
+  }
+  /** Put the question: who looks, from where the men go, and where home is. */
+  function askWay(C, r, noHole) {
+    var g = C.g, m = C.m, S = g.structures, B = window.Buildings122, T0 = g.terrain, G = A.grid(), vis = g.visScale ? g.visScale() : 1, by = {}, ids = {}, s0 = sOf(m, { x: r.cx, z: r.cz }), F = m.front,
+      Q = { foes: [], hot: null, k: [], v: [], l: new Map(), p: new Map(), done: new Set(), seen: new Map(), hole: new Map(), eyes: {}, best: -1, bs: -1e9, n: 0, s0: s0, goal: s0 + clamp(F.d + 2 - s0, 15, 45), way: null };
+    C.K90.map(function (e) { return { e: e, d: hyp(e.x - r.cx, e.z - r.cz) }; }).sort(function (a, b) { return a.d - b.d || (a.e.u.id || 0) - (b.e.u.id || 0); }).forEach(function (q) {
+      var e = q.e, u = e.u, k = (wc(e.z) >> 1) * 4096 + (wc(e.x) >> 1); if (by[k] || Q.foes.length >= WAY.FOES) return; by[k] = 1;
+      var here = hyp(u.pos.x - e.x, u.pos.z - e.z) < 1.5 && u.pos.y != null;                              // upstairs, if that is where he was seen
+      Q.foes.push({ x: e.x, z: e.z, y: (here ? u.pos.y : T0.heightAt(e.x, e.z)) + ((e.veh && u.def.eyeH) || 0.4), r: (u._reach ? u._reach() : 75) * vis });
+    });
+    if (S && S.fires) S.fires.forEach(function (f) { if (!f.L) for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) Q.seen.set((f.gz + j) * G + f.gx + i, 1); });
+    var put = function (x, z, l, hole) { var k = z * G + x; if (Q.l.has(k) && Q.l.get(k) <= l) return; Q.l.set(k, l); Q.p.set(k, -1); if (hole) Q.hole.set(k, hole); else Q.hole.delete(k); push(Q, l + ahead(Q, m, x, z), k); };
+    r.live.forEach(function (u) {
+      if (u.def.vehicle) return; var b = houseAt(g, u.pos.x, u.pos.z) && B && B.buildingAt ? B.buildingAt(u.pos.x, u.pos.z, 0) : null;
+      if (!b || b.prop || !b.cells) { if (footing(g, wc(u.pos.x), wc(u.pos.z))) put(wc(u.pos.x), wc(u.pos.z), 0); return; }
+      if (ids[b.id]) return; ids[b.id] = 1; Q.house = b.id;
+      b.cells.forEach(function (c) { if (footing(g, c.x, c.z)) put(c.x, c.z, 0); });
+    });
+    // …and through a wall it shares with the next house: a pick and twenty seconds, if nobody is known in there
+    if (Q.house && !noHole && g.mousehole119 === true && g._mouseHole119 && S.wallKind && window.Structures) (B.buildingAt(r.cx, r.cz, 3) || { cells: [] }).cells.forEach(function (c) {
+      [[0, -1], [1, 0], [0, 1], [-1, 0]].forEach(function (d, e) {
+        var x = c.x + d[0], z = c.z + d[1], h = houseAt(g, cc(x), cc(z)); if (!h || h === Q.house || !footing(g, x, z) || !S.wallMat(c.x, c.z, 0, e) || S.wallKind(c.x, c.z, 0, e) !== window.Structures.K_SOLID || near(C.K90, cc(x), cc(z), 7) > 0) return;
+        put(x, z, WAY.HOLE, { a: Q.house, b: h, x: c.x, z: c.z });
+      });
+    });
+    return Q;
+  }
+  function ahead(Q, m, x, z) { return Math.max(0, (Q.goal - sOf(m, { x: cc(x), z: cc(z) })) / (A.TILE || 1.5)); }
+  function push(Q, k, v) { var K = Q.k, V = Q.v, a = K.length; K.push(k); V.push(v); while (a) { var b = (a - 1) >> 1; if (K[b] <= k) break; K[a] = K[b]; V[a] = V[b]; a = b; } K[a] = k; V[a] = v; }
+  function pop(Q) { var K = Q.k, V = Q.v, v = V[0], k = K.pop(), w = V.pop(), n = K.length, a = 0; if (n) { for (;;) { var b = a * 2 + 1; if (b >= n) break; if (b + 1 < n && K[b + 1] < K[b]) b++; if (K[b] >= k) break; K[a] = K[b]; V[a] = V[b]; a = b; } K[a] = k; V[a] = w; } return v; }
+  /** A bit of the search. True when it is over: `Q.way`, or none. The cell nearest home first, and none that is looked at. */
+  function seekWay(C, Q, lines) {
+    var g = C.g, m = C.m, S = g.structures, T0 = g.terrain, G = A.grid(), end = -1;
+    while (Q.k.length && end < 0) {
+      if (lines <= 0) return false;
+      var c = pop(Q); if (Q.done.has(c)) continue; var x = c % G, z = Math.floor(c / G), l = Q.l.get(c), px = cc(x), pz = cc(z), start = Q.p.get(c) === -1;
+      if (Q.seen.get(c)) continue;
+      if (!start && !houseAt(g, px, pz)) {
+        var y = T0.heightAt(px, pz) + 0.35, who = -1;
+        for (var i = 0; i < Q.foes.length && who < 0; i++) { var e = Q.foes[i], d = hyp(e.x - px, e.z - pz); if (d < WAY.NEAR) who = i; else if (d <= e.r) { lines--; if (g.sightClear(e.x, e.y, e.z, px, y, pz)) who = i; } }
+        if (who >= 0) { Q.seen.set(c, 1); if (l <= 5) Q.eyes[who] = (Q.eyes[who] || 0) + 1; continue; }
+      }
+      Q.done.add(c); Q.n++; var s = sOf(m, { x: px, z: pz });
+      if (s >= Q.goal && !start) { end = c; break; }
+      if (l >= WAY.HID && s >= Q.s0 - 6 && s > Q.bs) { Q.bs = s; Q.best = c; }
+      if (l >= WAY.MAX || Q.n >= WAY.CELLS) continue;
+      for (var dz = -1; dz <= 1; dz++) for (var dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue; var a = x + dx, b = z + dz, k = b * G + a; if (Q.done.has(k) || Q.seen.get(k) || !footing(g, a, b)) continue;
+        if (S && S.any && !S.canCross(x, z, 0, dx, dz)) continue; if (dx && dz && (!footing(g, a, z) || !footing(g, x, b))) continue;
+        var n = l + (dx && dz ? 1.414 : 1); if (Q.l.has(k) && Q.l.get(k) <= n) continue; Q.l.set(k, n); Q.p.set(k, c); push(Q, n + ahead(Q, m, a, b), k);
+      }
+    }
+    if (end < 0) end = Q.best; if (end < 0) return true;
+    var L = [], q = end; while (q >= 0) { L.push(q); q = Q.p.get(q); } L.reverse();
+    var pts = [], lx = 0, lz = 0; L.forEach(function (v, n) { var vx = v % G, vz = Math.floor(v / G), ux = n ? vx - L[n - 1] % G : 0, uz = n ? vz - Math.floor(L[n - 1] / G) : 0; if (pts.length > 1 && ux === lx && uz === lz) pts.pop(); pts.push({ x: cc(vx), z: cc(vz) }); lx = ux; lz = uz; });      // (the turns only)
+    Q.way = { pts: pts, len: Q.l.get(end), cells: L.length, home: end !== Q.best, house: houseAt(g, pts[0].x, pts[0].z), hole: Q.hole.get(L[0]) || null };
+    return true;
+  }
+  /** THE POST'S QUESTION, asked while it wants to come in: the way, or null, and then it stays and fights and asks again. `atOnce`: he is in the house. */
+  function wayHome(C, r, j, atOnce) {
+    var g = C.g, now = g.time, W;
+    if (j.way && now - j.way.t < 8) return j.way; j.way = null;
+    if (!j.ask) { if (!atOnce && j.askT != null && now - j.askT < j.askIn) return null; j.ask = askWay(C, r, j.noHole); C.m.asks = (C.m.asks || 0) + 1; }
+    if (!seekWay(C, j.ask, atOnce ? 2500 : WAY.LOOK)) return null;
+    var Q = j.ask; W = Q.way; j.ask = null; j.askT = now; j.askIn = W ? 0 : WAY.AGAIN;       // (a way found and not taken, for want of a lull, is looked at again when it is eight seconds old)
+    if (W && W.hole) {
+      // the hole first: one man at the wall, the others at their windows; asked again as soon as it is through
+      var u = r.live.filter(function (q) { return !q.downed && houseAt(g, q.pos.x, q.pos.z) === W.hole.a; }).sort(function (a, b) { return hyp(a.pos.x - cc(W.hole.x), a.pos.z - cc(W.hole.z)) - hyp(b.pos.x - cc(W.hole.x), b.pos.z - cc(W.hole.z)); })[0];
+      if (u && !atOnce && g._mouseHole119(u, W.hole.a, W.hole.b, -1)) { j.askIn = 2; if (!j.holeT) { j.holeT = now; note(C.m, g, 'post hole', { a: W.hole.a, b: W.hole.b }); } if (now - j.holeT > 90) j.noHole = true; }
+      else if (!atOnce) { j.noHole = true; j.askIn = 0; }                     // (no such wall, or nobody to make it: asked again at once, by the doors alone)
+      return null;
+    }
+    if (W) { W.t = now; return (j.way = W); }
+    if (!j.stays) { j.stays = 1; note(C.m, g, 'post stays', { looked: Q.n, eyes: Q.foes.length }); say(g, C.T, '⌂ No way back for the outpost that the enemy does not see: it fights from its house.'); }
+    // smoke makes one: between the door and whoever looks at it
+    var at0 = null; for (var i in Q.eyes) if (at0 == null || Q.eyes[i] > Q.eyes[at0]) at0 = i;
+    if (!atOnce && at0 != null && (j.smk | 0) < 2 && smoke(C, r, Q.foes[at0].x, Q.foes[at0].z)) { j.smk = (j.smk | 0) + 1; j.askIn = WAY.SMOKE; }
+    return null;
+  }
+  /** The post cannot stay: he is in its house, or it burns, or it is down. In the open: he is on top of it. */
+  function postLost(C, r, j) {
+    var g = C.g, h = j.house, S = g.structures; if (!h) return near(C.K, r.cx, r.cz, 5) > 0; if (h.gone) return true;
+    if (S && S.fires && S.fires.some(function (f) { return Math.abs(cc(f.gx) - h.x) <= h.rad + 1 && Math.abs(cc(f.gz) - h.z) <= h.rad + 1; })) return true;
+    return C.K.some(function (e) { return !e.veh && Math.abs(e.x - h.x) <= h.rad + 1 && Math.abs(e.z - h.z) <= h.rad + 1 && houseAt(g, e.x, e.z) === h.id; });
+  }
+
   /** `Game._squadRun` hands over a section whose task is this module's (`go122`). */
   function run(game, rec, t) {
     if (t.go122 === 'lurk') {
@@ -2179,12 +2309,19 @@
         if (j.post && !j.back) {
           var hot = r.live.some(function (u) { return (u._attackedT != null && now - u._attackedT < 5) || (u._incomingT || 0) > now; });
           if (!why) j.wantT = null; else if (j.wantT == null) j.wantT = now;
-          if (why && hot && now - j.wantT < 75 && !near(K, r.cx, r.cz, 8)) why = false;
+          // AND ONLY BY A WAY THAT NOBODY LOOKS DOWN (`wayHome`; main, 13:32): with none it stays, fights from its house and asks again, until he is
+          // in the house or it burns
+          if (why) { var cannot = postLost(C, r, j), wayBack = wayHome(C, r, j, cannot); if (!cannot && (!wayBack || (hot && now - j.wantT < 75))) why = false; } else { j.way = j.ask = null; }
           r.live.forEach(function (u) { u._garT122 = now; u._post122 = !why; });       // …and until then nothing sends them out of their house (`Unit._keepsIn122`)
         }
         if (!j.back && why) {
-          j.back = true; j.goT = now; note(m, g, 'outpost in', { s: +s.toFixed(0), str: r.str }); say(g, C.T, '↩ The outposts are coming in.');
-          var ne = nearest(K, r.cx, r.cz); if (ne) smoke(C, r, ne.e.x, ne.e.z);
+          j.back = true; j.goT = now; note(m, g, 'outpost in', Object.assign({ s: +s.toFixed(0), str: r.str }, j.post ? { way: j.way ? +(j.way.len * (A.TILE || 1.5)).toFixed(0) : 0, home: j.way ? j.way.home : undefined } : null)); say(g, C.T, '↩ The outposts are coming in.');
+          var ne = nearest(K, r.cx, r.cz); if (ne && !j.way) smoke(C, r, ne.e.x, ne.e.z);       // (unseen, it does not show itself by a screen)
+        }
+        if (j.back && j.way) {
+          var we = j.way.pts[j.way.pts.length - 1], tw = go(C, r, we.x, we.z, { way: j.way, then: 'go', label: 'The outposts are coming in' });
+          if ((tw && tw.there) || now - j.goT > 20 + j.way.len * (A.TILE || 1.5) / 0.3) { j.way = null; j.goT = now; }
+          return;
         }
         if (j.back) {
           var bk = ground(g, m, Math.max(F.d + 6, ks + 12), t, -1, 14), tk = go(C, r, bk.x, bk.z, { then: 'dig', label: 'The outposts are coming in' });

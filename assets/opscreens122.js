@@ -197,6 +197,11 @@
     o += '<div class="fact">' + sky(w) + '<p><b>' + esc(w.sky) + '.</b> ' + esc(w.text) + '</p></div>';
     var pc = R.all ? R.km / R.all : 0;
     o += '<div class="road"><div class="road-t"><b>' + (R.side === me ? 'Our road is open' : 'Their road is open') + (last ? (last.source ? ' no further than ' : ' to ') + esc(named(last)) : ' nowhere') + '</b><span>' + R.km + ' of ' + R.all + ' km</span></div><div class="bar ' + (R.side === me ? 'own' : 'foe') + '"><i style="width:' + r1(pc * 100) + '%"></i></div></div>';
+    // the first morning: what the map shows and how a day goes, for whoever has never seen it
+    if (!st.day && st.phase === 'orders') o += '<h3>How it works</h3><ul class="nws how"><li>A ring on the map is a battlefield. Its ' + num(A.OBJ) + ' parts are its objectives, each in the colour of whoever holds it.</li>'
+      + '<li>A flag is a battlegroup. The staff has given each of ours an order for today, and the arrows show it. Click a flag to change it.</li>'
+      + '<li>Then issue the orders. Fight the battles you want to fight yourself, and leave the rest to the staff.</li>'
+      + '<li>Ground stays taken, and losses stay lost. Whoever has fought is tired the next day and shorter of ammunition, more so with the road behind him closed.</li></ul>';
     // the bridges
     var br = Object.keys(X.B).map(function (id) {
       var B = X.B[id], b = st.bridges[id], h = A.holder(st, B.guard), s = b.st === 'blown' ? (b.work ? 'down, the engineers are at it' : 'down') : b.st === 'bailey' ? (B.bailey && B.bailey.what || 'rebuilt') : 'standing';
@@ -359,14 +364,14 @@
     return (GROUNDS[key] = o);
   }
   /** The ground of this battle, who holds what on it, and where each side starts. `p` is `OpLive122.plan(st, b)`. */
-  function planOf(st, p) {
+  function planOf(st, p, at) {
     if (!p) return '<p class="dim">Nobody has drawn a plan of this ground.</p>';
     var me = st.player, n = p.n, o = '', cls = function (s) { return s === me ? 'own' : s ? 'foe' : 'nob'; }, pc = function (v) { return (v / n * 100).toFixed(2) + '%'; }, len = [100, 200, 250, 500].filter(function (m) { return m / 6 / n < 0.22; }).pop() || 100;
     var zone = function (rs) { return outline(n, function (i) { var x = i % n + 0.5, z = ((i / n) | 0) + 0.5; return rs.some(function (r) { return x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1; }); }); };
     o += '<figure class="gp"><div class="gp-s"><svg viewBox="0 0 ' + n + ' ' + n + '" aria-hidden="true"><defs>' + ['own', 'foe'].map(function (c, i) { return '<pattern id="gp-' + c + '" width="' + n / 60 + '" height="' + n / 60 + '" patternUnits="userSpaceOnUse" patternTransform="rotate(' + (i ? -45 : 45) + ')"><rect class="h-' + c + '" width="' + n / 190 + '" height="' + n / 60 + '"/></pattern>'; }).join('') + '</defs>' + ground(p.city)
       + (p.Z ? [1, 2].map(function (s) { return p.Z[s] && p.Z[s].length ? '<path class="gz ' + cls(s) + '" d="' + zone(p.Z[s]) + '"/>' : ''; }).join('') : '') + '</svg>';
     o += p.F.map(function (f) { return '<i class="ob ' + cls(f.own) + '" style="left:' + pc(f.x) + ';top:' + pc(f.z) + '" title="' + esc(f.name) + '">' + esc(f.tag) + '</i>'; }).join('') + '<span class="gp-m"><i style="width:' + (len / 6 / n * 100).toFixed(2) + '%"></i>' + len + ' metres</span></div>';
-    o += '<figcaption>' + (p.Z ? '<span class="own">where we start</span><span class="foe">where they start</span>' : '<span>The start lines are drawn on the ground when we get there.</span>') + '</figcaption><ul class="obs">' + p.F.map(function (f) { return '<li><i class="ob ' + cls(f.own) + '">' + esc(f.tag) + '</i>' + esc(cap(f.name)) + '</li>'; }).join('') + '</ul></figure>';
+    o += '<figcaption>' + (p.Z ? '<span class="own">where we start</span><span class="foe">where they start</span>' : '<span>The start lines are drawn on the ground when we get there.</span>') + '</figcaption><ul class="obs">' + p.F.map(function (f) { return '<li><i class="ob ' + cls(f.own) + '">' + esc(f.tag) + '</i>' + esc(cap(f.name)) + (f.key && p.rule && p.rule.kind !== 'column' && !p.rule.any ? '<em>' + (at ? 'must be taken' : 'must be held') + '</em>' : '') + '</li>'; }).join('') + '</ul></figure>';
     return o;
   }
   /** How a battlegroup goes into it: what the days before have left it. The words follow what `OpLive122.asTheyAre` does on the field. */
@@ -375,17 +380,42 @@
     return '<p class="fg-c">' + (a > 2 ? 'Full ammunition' : '<span class="' + (a < 2 ? 'warn' : '') + '">' + ['Hardly any ammunition: three rounds in ten', 'Short of ammunition: six rounds in ten', 'Ammunition for the day: nine rounds in ten'][a] + '</span>') +
       '. ' + (t < 1 ? 'Rested' : '<span class="' + (t > 1 ? 'warn' : '') + '">' + ['', 'Tired', 'Worn: they will break sooner', 'Spent: they will not stand much'][t] + '</span>') + '.</p>';
   }
+  var NUM = ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+  function num(n) { return NUM[n] || String(n); }
+  /** HOW IT IS DECIDED, for somebody who has never fought one: the rule the field itself goes by (`rule` of `OpLive122.plan`), which objective it hangs on,
+   *  what a part of it is worth, and when either side has had enough (`DAY` in oplive122.js: a third of an attack, four in ten of a defence). */
+  function decided(N, b, me, P) {
+    var R = P && P.rule, at = b.att === me, here = esc(named(N)), k = R && R.key, key = k ? '<b>' + esc(k.tag) + '</b>, ' + esc(k.name) : '', o = '',
+      time = { 90: 'a minute and a half', 120: 'two minutes', 150: 'two and a half minutes', 180: 'three minutes' }[R && R.hold] || 'some minutes', foot = at ? 'If it comes to less, a foothold counts: with two or three objectives in our hands at the end, the fight goes on from there tomorrow. With fewer we are back where we started.'
+        : 'If they still hold two or three objectives at the end, the fight goes on from there tomorrow. With fewer they are thrown back.';
+    if (!b.att) o = 'Both of us want ' + here + ', and nobody has it yet. Whoever holds most of the objectives has it tonight.';
+    else if (!R) o = (at ? 'Take most of the objectives and ' + here + ' is ours. ' : 'Hold most of the objectives and ' + here + ' stays ours. ') + foot;
+    else if (R.kind === 'column') o = at ? 'We drive through in one column, and at least half of it has to come out at the far end. When less than half can go on, it has failed.' : 'They come along the road in one column. Let it drive in between us, then stop it: when less than half of it can go on, it has failed and ' + here + ' stays ours.';
+    else if (R.kind === 'keep') o = 'Everything hangs on ' + (key || 'one objective, the one the orders on the field name') + '. ' + (at ? 'Take it, hold it for ' + time + ', and ' + here + ' is ours. ' : 'If they take it and hold it for ' + time + ', ' + here + ' is lost. ') + foot;
+    else {
+      var rest = num(R.need - (key ? 1 : 0)), of = ' of the ' + num(R.of) + ' objectives ' + (at ? 'they hold' : 'we hold');
+      var what = key ? key + (R.need > 1 ? ', and ' + rest + ' more' + of : '') : rest + of + (R.any ? '' : ', the one the orders on the field name among them');
+      o = at ? 'Take ' + what + '. Hold ' + (R.need > 1 ? 'them' : 'it') + ' for ' + time + ' and ' + here + ' is ours. ' + foot : 'They have to take ' + what + ', and hold ' + (R.need > 1 ? 'them' : 'it') + ' for ' + time + '. If they cannot, ' + here + ' stays ours. ' + foot;
+    }
+    return '<p>By ground, not by kills. ' + o + '</p><p>' + (at || !b.att ? 'They pull out when four in ten of them are down, we are in among them and a road is open to them. You may break off whenever you like: the men walk back, under fire.'
+      : 'They break off when a third of them are down and they get no further, and walk back under our fire. ' + (b.cut ? 'We cannot leave: the road behind us is closed.' : 'You may pull out whenever you like.')) + '</p>';
+  }
+  /** What a battle has left of battlegroup `id`, in words. */
+  function shape(st, X, id) {
+    var g = st.groups[id], n, h; if (!g || !g.force) return '';
+    n = Op().menIn(g.force); h = Op().health(g.force);
+    return X.G[id].name + ': ' + (n ? many(n, 'man', 'men') : 'nobody') + ' fit to fight. ' + (h > 0.75 ? 'Ready for another day.' : h > 0.45 ? 'Worn down: it can hold, but an attack would be hard.' : h > 0.15 ? 'Weak: rest it, or bring it up to strength.' : 'Finished, until replacements come.');
+  }
   /** Before the battle: what is asked, who is there, what helps us, and who goes. */
   function battlePage(st, X, b, ui) {
     var A = Op(), me = st.player, N = X.N[b.node], at = b.att === me, w = A.weather(st), t = ((N.brief || {})[me] || {})[at ? 'att' : 'def'] || N.about || '', F = A.field(st, b, me), T = W.FIRE_SUPPORT_TABLE || {}, by = (b.fire && b.fire[me].by) || {}, gun = function (k) { return A.GUNS[k] || T[k] || { name: k }; }, sup = b.support[me] || {}, keys = Object.keys(sup).filter(function (k) { return sup[k] > 0; });
     var o = '<div class="pg-a"><header class="pn-h"><h2>' + esc(A.placeOf(st, b).title) + '</h2><p>' + esc(when(st, b)) + '. ' + esc(w.sky) + '.</p></header><p class="task">' + esc(t) + '</p>' + roadLine(b, me);
-    o += '<h3>How it is decided</h3><p>' + (at ? 'By ground. Take most of the objectives and ' + esc(named(N)) + ' is ours. Keep a foothold and the fight goes on tomorrow from where we stand. Take nothing and we are back on the start line.'
-      : b.att ? 'By ground. Hold most of the objectives and the attack has failed. What they keep is where tomorrow’s fight begins.' : 'By ground. Both of us want it, and nobody has it yet. Whoever holds most of the objectives has ' + esc(named(N)) + ' tonight.') + '</p><p>' + (b.att === me ? 'They pull out when half of them are down and we are inside, if they can. You may break off the attack whenever you like.'
-      : b.cut ? 'They break off when nearly half of them are down and they get no further. We cannot: the road behind us is closed.' : 'They break off when nearly half of them are down and they get no further. You may pull out whenever you like.') + '</p>';
+    var P = W.OpLive122 && W.OpLive122.plan ? W.OpLive122.plan(st, b) : null;
+    o += '<h3>How it is decided</h3>' + decided(N, b, me, P);
     var foes = b.sides[A.foe(me)].filter(function (id) { return A.known(st, id); }), hid = b.sides[A.foe(me)].length - foes.length;
     o += '<h3>In front of us</h3>' + (foes.length ? '<ul class="foes">' + foes.map(function (id) { var g = st.groups[id].force, h = A.health(g), n = Math.round(A.menIn(g) / 20) * 20, v = A.hullsIn(g); return '<li>' + arm(X.G[id], 'foe') + '<b>' + esc(X.G[id].name) + '</b><span>about ' + n + ' men' + (v > 2 ? ', with armour or guns' : '') + '</span><em>' + (h > 0.75 ? 'strong' : h > 0.45 ? 'worn down' : 'weak') + '</em></li>'; }).join('') + '</ul>' : '') + (hid ? '<p class="dim">' + (foes.length ? 'There may be more of them.' : 'Nobody has been seen there yet.') + '</p>' : '');
     o += '<h3>Guns and aircraft on call</h3>' + (keys.length ? '<ul class="sup">' + keys.map(function (k) { return '<li><b>' + esc(gun(k).name) + '</b><span>' + (sup[k] === 1 ? 'once' : sup[k] === 2 ? 'twice' : sup[k] + ' times') + '</span>' + (by[k] ? '<em>' + esc(sentence(by[k])) + '</em>' : '') + '</li>'; }).join('') + '</ul>' : '<p class="dim">None today.</p>');
-    o += '<h3>The ground</h3>' + planOf(st, W.OpLive122 && W.OpLive122.plan ? W.OpLive122.plan(st, b) : null);
+    o += '<h3>The ground</h3>' + planOf(st, P, b.att === me);
     o += '</div><div class="pg-b">' + b.sides[me].slice(0, A.ACTIVE).map(function (id, i) {
       return '<article class="fg"><header>' + arm(X.G[id], 'own') + '<b>' + esc(X.G[id].name) + '</b><span>' + (i === 0 ? 'leads' : 'in support') + '</span></header>' + condition(st.groups[id]) + force(st, X, id, F[id] || {}, ui) + '</article>';
     }).join('') + '</div>';
@@ -395,12 +425,15 @@
   function debriefPage(st, X, b) {
     var A = Op(), me = st.player, foe = A.foe(me), r = b.done, N = X.N[b.node], mine = r.falls ? (r.att === me) : r.won === me, c = r.stays ? '' : mine ? 'good' : 'bad';
     var o = '<div class="pg-a"><header class="pn-h"><h2 class="' + c + '">' + esc(r.head) + '</h2><p>' + esc(A.placeOf(st, b).title) + ', ' + esc(when(st, b)) + (r.mins ? '. ' + many(r.mins, 'minute') + ' of fighting' : '') + (r.by === 'live' ? '.' : '. Decided by the staff.') + '</p></header>' + (r.why ? '<p class="task" style="margin-bottom:10px">' + esc(r.why) + '</p>' : '');
-    o += '<div class="gnd"><span class="own" style="flex:' + r.g[me - 1] + '">' + (r.g[me - 1] ? 'ours, ' + r.g[me - 1] : '') + '</span><span class="foe" style="flex:' + r.g[foe - 1] + '">' + (r.g[foe - 1] ? 'theirs, ' + r.g[foe - 1] : '') + '</span></div>';
-    o += '<table class="los"><thead><tr><th>Lost</th><th>We</th><th>They</th></tr></thead><tbody><tr><td>Men</td><td>' + r.losses[me] + '</td><td>' + r.losses[foe] + '</td></tr><tr><td>Vehicles and guns</td><td>' + r.hulls[me] + '</td><td>' + r.hulls[foe] + '</td></tr></tbody></table>';
-    var next = r.text.slice(1); if (next.length) o += '<h3>What it changes</h3><ul class="nws">' + next.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
+    var all = r.g[0] + r.g[1], held = function (s, w) { var n = r.g[s - 1]; return '<span class="' + (s === me ? 'own' : 'foe') + '" style="flex:' + n + '">' + (n ? (n === all ? 'all ' : '') + num(n) + ' ' + w : '') + '</span>'; };
+    o += '<h3>Who holds the objectives</h3><div class="gnd">' + held(me, 'ours') + held(foe, 'theirs') + '</div>';
+    o += '<table class="los"><thead><tr><th>Lost</th><th>We</th><th>They</th></tr></thead><tbody><tr><td>Men</td><td>' + r.losses[me] + (r.had && r.had[me] ? ' of ' + r.had[me] : '') + '</td><td>' + r.losses[foe] + '</td></tr><tr><td>Vehicles and guns</td><td>' + r.hulls[me] + '</td><td>' + r.hulls[foe] + '</td></tr></tbody></table>';
+    var next = r.text.slice(1); if (!r.falls && !r.stays && r.att) next.push(r.att === me ? 'We are back where we started.' : 'They are back where they started.');
+    b.sides[me].slice(0, A.ACTIVE).forEach(function (id) { var t = shape(st, X, id); if (t) next.push(t); });
+    if (next.length) o += '<h3>Where it leaves us</h3><ul class="nws">' + next.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
     var md = r.medals.filter(function (m) { return m.side === me; }); if (md.length) o += '<h3>Decorations</h3><ul class="sup">' + md.map(function (m) { return '<li><b>' + esc(m.lead || m.name) + '</b><span>' + esc(m.medal) + '</span></li>'; }).join('') + '</ul>';
-    var rows = r.rows.filter(function (q) { return q.side === me && q.left != null; }).sort(function (a, c2) { return b.sides[me].indexOf(a.group) - b.sides[me].indexOf(c2.group) || c2.lost - a.lost || c2.kills - a.kills; }), up = {}; r.rows.forEach(function (q) { if (q.up != null) up[q.uid + q.group] = q.up; });
-    o += '</div><div class="pg-b"><h3>Our squads</h3>' + (rows.length ? '<table class="los sqs"><thead><tr><th>Squad</th><th>Lost</th><th>Left</th><th>Hits</th></tr></thead><tbody>' + rows.map(function (q, i) { return (b.sides[me].length > 1 && (!i || rows[i - 1].group !== q.group) ? '<tr class="bg"><td colspan="4">' + esc(X.G[q.group].name) + '</td></tr>' : '') + '<tr class="' + (q.left ? '' : 'gone') + '"><td><b>' + esc(q.name) + '</b> <span>' + esc(q.lead || '') + (up[q.uid + q.group] != null ? ', now ' + GRADE[up[q.uid + q.group]].toLowerCase() : '') + '</span></td><td>' + q.lost + '</td><td>' + (q.left || 'none') + '</td><td>' + q.kills + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="dim">No losses.</p>') + '</div>';
+    var rows = r.rows.filter(function (q) { return q.side === me && q.left != null; }).sort(function (a, c2) { return b.sides[me].indexOf(a.group) - b.sides[me].indexOf(c2.group); }), up = {}, head = ''; r.rows.forEach(function (q) { if (q.up != null) up[q.uid + q.group] = q.up; });
+    o += '</div><div class="pg-b"><h3>Our squads</h3>' + (rows.length ? '<table class="los sqs"><thead><tr><th>Squad</th><th>Lost</th><th>Left</th><th>Kills</th></tr></thead><tbody>' + rows.map(function (q) { var h = [b.sides[me].length > 1 ? X.G[q.group].name : '', q.pl || ''].filter(Boolean).join(', '), n = h !== head; head = h; return (n && h ? '<tr class="bg"><td colspan="4">' + esc(h) + '</td></tr>' : '') + '<tr class="' + (q.left ? '' : 'gone') + '"><td><b>' + esc(q.name) + '</b> <span>' + esc(q.lead || '') + (up[q.uid + q.group] != null ? ', now ' + GRADE[up[q.uid + q.group]].toLowerCase() : '') + '</span></td><td>' + q.lost + '</td><td>' + (q.left || 'none') + '</td><td>' + q.kills + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="dim">No losses.</p>') + '</div>';
     return o;
   }
   function overPage(st, X) {
@@ -411,7 +444,7 @@
     o += '<table class="los"><thead><tr><th>In ' + many(st.log.length, 'battle') + '</th><th>We</th><th>They</th></tr></thead><tbody><tr><td>Battles won</td><td>' + won + '</td><td>' + st.log.filter(function (l) { return l.won === foe; }).length + '</td></tr><tr><td>Men lost</td><td>' + q.lost[me] + '</td><td>' + q.lost[foe] + '</td></tr><tr><td>Vehicles and guns lost</td><td>' + q.hulls[me] + '</td><td>' + q.hulls[foe] + '</td></tr></tbody></table></div>';
     var best = []; X.order.forEach(function (id) { if (X.G[id].side === me) A.squadsOf(st.groups[id].force).forEach(function (s) { if (s.men && (s.kills || s.medals.length)) best.push({ s: s, g: X.G[id] }); }); });
     best.sort(function (a, b) { return b.s.medals.length * 6 + b.s.kills - a.s.medals.length * 6 - a.s.kills; });
-    o += '<div class="pg-b"><h3>Those who will be remembered</h3>' + (best.length ? '<table class="los sqs"><thead><tr><th>Squad</th><th>Battles</th><th>Hits</th></tr></thead><tbody>' + best.slice(0, 12).map(function (x) { return '<tr><td><b>' + esc(x.s.lead || x.s.name) + '</b> <span>' + esc(x.s.name) + ', ' + esc(x.g.short || x.g.name) + (x.s.medals.length ? ', ' + esc(x.s.medals.join(', ')) : '') + '</span></td><td>' + x.s.battles + '</td><td>' + x.s.kills + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="dim">Nobody is left to ask.</p>') + '</div>';
+    o += '<div class="pg-b"><h3>Those who will be remembered</h3>' + (best.length ? '<table class="los sqs"><thead><tr><th>Squad</th><th>Battles</th><th>Kills</th></tr></thead><tbody>' + best.slice(0, 12).map(function (x) { return '<tr><td><b>' + esc(x.s.lead || x.s.name) + '</b> <span>' + esc(x.s.name) + ', ' + esc(x.g.short || x.g.name) + (x.s.medals.length ? ', ' + esc(x.s.medals.join(', ')) : '') + '</span></td><td>' + x.s.battles + '</td><td>' + x.s.kills + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="dim">Nobody is left to ask.</p>') + '</div>';
     return o;
   }
   function pageOf(st, X, ui) {
@@ -430,7 +463,7 @@
     }
     if (pb && pb.done) return '<p></p><button type="button" class="pri" data-do="back">Back to the map</button>';
     var A = Op(), n = X.order.filter(function (id) { return A.here(st, id) && X.G[id].side === st.player; }).length, left = st.battles.filter(function (b) { return !b.done; }).length;
-    if (st.phase === 'orders') return '<p>The staff has given orders to all ' + n + ' battlegroups. Change what you like.</p><button type="button" data-do="staff">Back to the staff’s plan</button><button type="button" class="pri" data-do="issue">Issue the orders</button>';
+    if (st.phase === 'orders') return '<p>The staff has given orders to all ' + n + ' battlegroups. Click one, on the map or in the list, to change its orders.</p><button type="button" data-do="staff">Back to the staff’s plan</button><button type="button" class="pri" data-do="issue">Issue the orders</button>';
     if (st.phase === 'battles') return left ? '<p>' + many(left, 'battle') + ' to be fought.</p><button type="button" class="pri" data-do="resolveall">Leave them all to the staff</button>' : '<p>The fighting dies down.</p><button type="button" class="pri" data-do="night">On to the night</button>';
     return '<p>The operation is over.</p><button type="button" class="pri" data-do="leave">Close</button>';
   }

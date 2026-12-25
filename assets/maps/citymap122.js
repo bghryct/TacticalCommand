@@ -322,7 +322,9 @@
         var k = q[h++]; L = (k / N2) | 0; var c = k - L * N2; x = c % G; z = (c / G) | 0;
         for (e = 0; e < 4; e++) { a = x + ED[e][0]; b = z + ED[e][1]; if (a < 0 || b < 0 || a >= G || b >= G) continue; n = b * G + a; if (seen[n + L * N2]) continue;
           if (L ? !S.standable(a, b, L) : !pass[T.type[n]] || Math.abs(T.h[n] - T.h[c]) > climb) continue; if (S.canCross(x, z, L, ED[e][0], ED[e][1])) push(n + L * N2); }
-        if (S.mask[c]) { var p = S.portalUp(x, z, L); if (p && p.L < LV) push(p.L * N2 + p.z * G + p.x); p = S.portalDown(x, z, L); if (p && p.L >= 0) push(p.L * N2 + p.z * G + p.x); }
+        if (S.mask[c]) { var p = S.portalUp(x, z, L); if (p && p.L < LV) push(p.L * N2 + p.z * G + p.x); p = S.portalDown(x, z, L);
+          // (not down a ladder, `ladder122`: a ground-floor room that can only be entered from above still gets its street door)
+          if (p && p.L >= 0 && (p.x !== x || p.z !== z)) push(p.L * N2 + p.z * G + p.x); }
       }
     }
     start.forEach(function (s) { push(s); }); run();

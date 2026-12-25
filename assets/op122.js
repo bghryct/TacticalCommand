@@ -773,7 +773,7 @@
 
   /** WHAT A BATTLE DID: the losses, the ground, the front. */
   function settle(st, b, r) {
-    var X = of(st), a = b.att || b.first, d = foe(a), n = b.node, Q = st.nodes[n], ga = r.g[a - 1], out = { by: r.by, won: r.won, g: r.g.slice(), how: r.how || '', why: r.why || '', mins: r.mins || 0, node: n, att: a, losses: { 1: 0, 2: 0 }, hulls: { 1: 0, 2: 0 }, rows: [], medals: [], text: [] };
+    var X = of(st), a = b.att || b.first, d = foe(a), n = b.node, Q = st.nodes[n], ga = r.g[a - 1], out = { by: r.by, won: r.won, g: r.g.slice(), how: r.how || '', why: r.why || '', mins: r.mins || 0, node: n, att: a, losses: { 1: 0, 2: 0 }, hulls: { 1: 0, 2: 0 }, rows: [], medals: [], text: [], had: { 1: 0, 2: 0 } };
     // a live attack that the mission calls taken has taken it, whatever flag still flies in a corner
     var falls = r.won === a && (ga >= TAKE || r.by === 'live'), stays = !falls && ga >= FOOT;
     if (r.by === 'live' && r.won === d && b.was === false && ga < 3) stays = false;
@@ -781,12 +781,14 @@
     out.falls = falls; out.stays = stays;
     [1, 2].forEach(function (s) {
       b.sides[s].slice(0, ACTIVE).forEach(function (gid, gi) {
-        var g = st.groups[gid], f = g.force, L = r.lost[gid] || {}, K = r.kills[gid] || {}, S = r.left && r.left[gid];
+        var g = st.groups[gid], f = g.force, L = r.lost[gid] || {}, K = r.kills[gid] || {}, S = r.left && r.left[gid], PL = {};
+        f.platoons.forEach(function (l) { l.slots.forEach(function (u) { if (u) PL[u] = l.name; }); });
         squadsOf(f).forEach(function (q) {
           var men = unpack(q.men), n0 = men.length, now, x, hull = isHull(q.t);
           if (S) { now = S[q.uid] ? S[q.uid].slice() : men; }
           else { x = Math.min(n0, L[q.uid] | 0); now = men.slice(); while (x-- > 0) now.splice(now.length > 1 ? 1 + Math.floor(rnd(st) * (now.length - 1)) : 0, 1); }
           var gone = n0 - now.length;
+          if (!hull && (!S || S[q.uid])) out.had[s] += n0;                       // the men who went in
           q.battles++; q.kills += K[q.uid] | 0;
           if (gone > 0) {
             out[hull ? 'hulls' : 'losses'][s] += gone; q.lost += gone;
@@ -797,7 +799,7 @@
           }
           q.men = pack(now);
           if (now.length && q.battles >= 2 && q.vet < 2 && gone < n0 * 0.5 && rnd(st) < (r.won === s ? 0.4 : 0.2)) { q.vet++; out.rows.push({ side: s, group: gid, uid: q.uid, name: q.name, lead: q.lead, up: q.vet }); }
-          if (gone || (K[q.uid] | 0) > 0) out.rows.push({ side: s, group: gid, uid: q.uid, name: q.name, lead: q.lead, t: q.t, lost: gone, left: now.length, kills: K[q.uid] | 0, hull: hull });
+          if (gone || (K[q.uid] | 0) > 0) out.rows.push({ side: s, group: gid, uid: q.uid, name: q.name, lead: q.lead, pl: PL[q.uid] || '', t: q.t, lost: gone, left: now.length, kills: K[q.uid] | 0, hull: hull });
           var deed = (K[q.uid] | 0) + (r.won === s && now.length && gone >= n0 * 0.5 && !hull ? 4 : 0), set = medalsOf(X.D, X.G[gid], q.t);
           if (now.length && set.length && deed >= 7) { var lvl = Math.min(set.length - 1, (deed >= 14 ? 1 : 0) + (q.medals.length ? 1 : 0)); if (q.medals.indexOf(set[lvl]) < 0) { q.medals.push(set[lvl]); out.medals.push({ side: s, group: gid, lead: q.lead, name: q.name, medal: set[lvl] }); } }
         });

@@ -161,6 +161,17 @@
   /** THE GROUND BEFORE ANYBODY IS ON IT, for the briefing's plan: { n: cells across, city, name, F: [{tag, name, x, z, own}], Z: { 1: [rect],
    *  2: [rect] } or null }, in cells of the map. The start zones are known here only for the battle the map was made for (`hist122`); in any other
    *  the mission works them out on the ground, and the plan leaves them off and says so. Null without a map. */
+  /** What the mission will ask for (`winRules` in missions122.js, which the tests hold this to): the share of the defence's objectives an attack has
+   *  to take, and the seconds it has to hold them. */
+  var RULE = { assault: [0.6, 180], urban: [0.6, 180], hasty: [0.5, 150], counter: [0.5, 120], crossing: [0.45, 180], laststand: [0, 90] };
+  /** The rule of a battle of this type on objectives `F`, of which `d` defends his own: { kind, need, of, hold, key } or null when there is none to tell. */
+  function ruleOf(type, F, d) {
+    var R = RULE[type], his = F.filter(function (o) { return o.own === d; }), k = his.filter(function (o) { return o.key; });
+    if (type === 'ambush') return { kind: 'column' };
+    if (!R || !his.length) return null;
+    k = type !== 'crossing' && k.length === 1 ? { tag: k[0].tag, name: k[0].name } : null;
+    return type === 'laststand' ? { kind: 'keep', hold: R[1], key: k } : { kind: 'take', need: Math.max(1, Math.min(his.length, Math.ceil(his.length * R[0]))), of: his.length, hold: R[1], key: k, any: type === 'crossing' };
+  }
   function plan(st, b) {
     var i = mapIndex(b.map), M = i && L.G.MAPS[i - 1], n = M && M.grid, H = M && (turned(st, b, M) || M).hist122, a = b.att, d = a === 1 ? 2 : 1, F = [], Z = null, type;
     if (!M || !n || !M.city122) return null;
@@ -176,7 +187,7 @@
       if (type !== 'ambush') F.forEach(function (o) { var dd = far(Z[d], o), da = far(Z[a], o); o.own = type === 'laststand' ? (dd < 4 ? d : a) : dd < 1 || dd < da * 0.8 ? d : 0; });      // as `Missions122` has it
       if (share(b, F, Z, type)) yields(F, Z, 1);
     } else if (a) F.forEach(function (o) { o.own = d; });
-    return { n: n, city: M.city122, name: M.name, F: F, Z: Z };
+    return { n: n, city: M.city122, name: M.name, F: F, Z: Z, rule: a ? ruleOf(H && H.attacker === a ? H.type : b.type, F, d) : null };
   }
   /** AN ATTACK THE MAP WAS NOT MADE FOR. Its own start zones are for its own battle; where the campaign knows better than a guess where the two
    *  sides start (`starts` of the battlefield: { side that attacks: { 1: [[x0, z0, x1, z1]], 2: [...] } }, in fractions of the field), the mission
@@ -725,7 +736,7 @@
     var g = game(), q = L.on, m, r, b, d, p, y;
     if (!q || !q.live) return false;
     m = g.mission122; r = g.battleResult || (g.battleResult = {});
-    if (!r.why) r.why = (m && m.st && m.st.done && m.st.done.text) || msg || '';
+    if (!r.why) r.why = String((m && m.st && m.st.done && m.st.done.text) || msg || '').replace(/^Time\. /, 'The day has run out. ');
     count(g, kind);
     b = A().battle(q.st, q.id); d = b.done || {};
     styles();
@@ -908,5 +919,5 @@
     return true;
   }
 
-  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, quit: quit, again: again, leaveOff: leaveOff, ends: ends, parted: parted, rims: rims, letOut: letOut, pieces: pieces, indoors: indoors, wings: wings, attack: attack, gridN: gridN, cell: function (i) { return L.G.cellCenter(i); }, backward: backward, DAY: DAY, asTheyAre: asTheyAre, LOAD: LOAD, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
+  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, quit: quit, again: again, leaveOff: leaveOff, ends: ends, parted: parted, rims: rims, letOut: letOut, pieces: pieces, ruleOf: ruleOf, indoors: indoors, wings: wings, attack: attack, gridN: gridN, cell: function (i) { return L.G.cellCenter(i); }, backward: backward, DAY: DAY, asTheyAre: asTheyAre, LOAD: LOAD, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
 })();

@@ -1593,6 +1593,11 @@
   /** The reverse: stepping off a landing onto the head of a flight. */
   Structures.prototype.portalDown = function (gx, gz, L) {
     if (!this.any || L <= 0) return null;
+    // (round 122, `game.ladder122`, off unless set) …and DOWN A LADDER. It rises in its OWN cell, and the loop below asks the four
+    // neighbours only: its ladder line can never be true, so whoever had climbed one had no way back. Every ladder of the towns
+    // counted (Nijmegen 1,315, Cologne 1,555, Stalingrad 419, Berlin 359), and one upper place in six on Nijmegen reached and
+    // never left. The own cell comes first; a ladder whose foot or head has lost its floor leads nowhere.
+    if (this.game && this.game.ladder122 === true && this.inb(gx, gz, L - 1) && (this.feat[this.li(gx, gz, L - 1)] & 7) === F_LADDER && this.standable(gx, gz, L) && this.standable(gx, gz, L - 1)) return { x: gx, z: gz, L: L - 1 };
     for (var e = 0; e < 4; e++) {
       var d = EDGE_D[e], nx = gx + d[0], nz = gz + d[1];
       if (!this.inb(nx, nz, L - 1)) continue;

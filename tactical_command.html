@@ -1638,6 +1638,8 @@ body.fpv #tacMap { display: none !important; }
 <script src="assets/maps/stalingrad122.js"></script>   <!-- (round 122) Stalingrad, September-November 1942, the centre from the railway to the Volga: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script src="assets/maps/nijmegen122.data.js"></script>
 <script src="assets/maps/nijmegen122.js"></script>   <!-- (round 122) Nijmegen, 17-20 September 1944, both Waal bridges and the town between them: window.CITY_MAPS122 (`ready: false` until judged) -->
+<script src="assets/maps/waal122.data.js"></script>
+<script src="assets/maps/waal122.js"></script>   <!-- (round 122) The Waal below Nijmegen, 20 September 1944, the crossing by boat to the dike and the railway bridge; after nijmegen122.js, whose houses it uses: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script src="assets/maps/groesbeek122.data.js"></script>
 <script src="assets/maps/groesbeek122.js"></script>   <!-- (round 122) Groesbeek, 18-20 September 1944, the landing ground under the Reichswald: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script>
@@ -10388,6 +10390,8 @@ const RANGE_CORR  = 4;      // observed rounds to come fully on
 const RANGE_OBS122 = 3;     // s from the burst to the corrected round's order (`game.range122`)
 const RANGE_LAY122 = 40;    // s from the first call to a tube's first round, and up to twenty more by the tube (`game.range122`)
 const FM122 = { BOMBS: 10, MAX_S: 240, SEEN_S: 20, R: 8, GROUP: 7, NEAR: 60 };   // (round 122, `fireMission122`) bombs a tube in one mission; its longest, s; how old a sighting may be, s; (u) how far its target may drift between two orders, how wide a group is, and how much nearer the commander's point is worth one man
+/** (round 122, `game.ownBurst122`) `miss` how much of a bomb's widest miss is counted, `burst` how much of its casualty radius; `jet`, `jetCone` a flamethrower's splash and the spread of its stream; `side` the pistol of a man with a rocket launcher. */
+const OWN_BURST122 = { miss: 0.75, burst: 1, jet: 2.4, jetCone: 0.05, side: { bazooka: ['m1911', 21], frbazooka: ['m1911', 21], panzerfaust: ['p38', 16], schreck: ['p38', 16], ukpiat: ['enfield2', 12] } };
 const RANGE_SHIFT = 8.0;    // (u) a shift inside this keeps the registration whole
 const RANGE_FRESH = 45.0;   // (u) …and past this it is different ground, from scratch
 // ---- BLOWN MEN, AND THE HALT THAT PREVENTS THEM --------------------------
@@ -17790,6 +17794,10 @@ const MAPS = [
 // (round 122) CITY MAPS TO SCALE, built from real street plans (tools/citymap122, assets/maps/*122.js). Appended, because
 // MAPS is positional; `ready: false` keeps one out of the picker until it is finished.
 for (const m of window.CITY_MAPS122 || []) if (m && m.ready !== false) MAPS.push(m);
+// (25 Dec, the user: "don't hide them, it's fine to keep testing, but I'd like them to be accessible in the meantime") THE UNFINISHED ONES ARE PLAYABLE TOO: behind the finished
+// ones, so that no map changes its place, and marked "(in testing)" in the picker. By name of the city, so that a map nobody has yet tried does not get in by itself.
+const TESTING122 = ['cologne', 'arnhem', 'berlin', 'groesbeek', 'nijmegen', 'oosterbeek'];
+for (const k of TESTING122) for (const m of window.CITY_MAPS122 || []) if (m && m.ready === false && m.city122 === k) { m.testing122 = true; MAPS.push(m); }
 
 // Which army a unit belongs to. Drives tracer colour (German belts burned
 // yellow-white, Soviet green, Allied orange-red) and anything else that wants
@@ -19615,7 +19623,7 @@ class Terrain {
 
     // Dark backdrop under everything so map edges don't show the void. Kept
     // well inside the skydome so the horizon still reads as sky, not a lid.
-    const bgeo = new THREE.PlaneGeometry(WORLD * 2.2, WORLD * 2.2);
+    const bgeo = new THREE.PlaneGeometry(WORLD * 2.2, WORLD * 2.2, 24, 24);   // (round 122, CITY-B) the haze is worked out at its corners: with four of them it came out ten levels lighter than the sky, a pale band at the top when one zooms out
     bgeo.rotateX(-Math.PI / 2);
     const backdrop = new THREE.Mesh(bgeo, new PaintedMaterial({ color: 0x2c3626, roughness: 1 }));
     backdrop.position.y = MINH * HSCALE - 1;   // below the deepest possible pit
@@ -19662,7 +19670,7 @@ class Terrain {
     }
     if (this.backdrop) {
       this.backdrop.geometry.dispose();
-      const bg = new THREE.PlaneGeometry(WORLD * 2.2, WORLD * 2.2);
+      const bg = new THREE.PlaneGeometry(WORLD * 2.2, WORLD * 2.2, 24, 24);
       bg.rotateX(-Math.PI / 2);
       this.backdrop.geometry = bg;
     }
@@ -28130,8 +28138,10 @@ const OWN122 = { body: 0.07, near: 3 };
  *  and a comrade on another storey is in it only where the round passes at his height (`_laneHeight122`).
  *  THE MEN WHO ARE DOWN: the check never asked about them, and the sweep struck them as if they stood (two metres of him), friend and foe alike. A round
  *  goes over a man on the ground (`CLEAR122.lie` of his size); a man who lies as low himself does not fire through him.
- *  Tanks' machine guns keep their own lane (`_mgLane`), and vehicles in the way their old width. */
-const CLEAR122 = { lie: 0.3 };
+ *  Tanks' machine guns keep their own lane (`_mgLane`), and vehicles in the way their old width.
+ *  Bullets only: a jet of flame and a rocket are wider than any round, and keep the old corridor (six of their own burnt in one battle of the first cure). */
+const LINE_GROUND122 = {};   // (`Unit._line122`) fire on ground: a mark, not a man
+const CLEAR122 = { lie: 0.3, kinds: new Set(['rifle', 'officer', 'engineer', 'hmg', 'apc', 'sniper']) };
 // (round 115) ENTRY UNDER FIRE (`Game._entryPlan`): a known enemy within
 // STACK_R of a doorway (world u) and the men stack beside it; off the doorway's
 // middle by STACK_OFF, the next pair STACK_STEP further along the wall; in one
@@ -31997,7 +32007,7 @@ class Projectiles {
     if (this.game.wall115 === false || !smat.ruin) return smat.pen;
     return p.heavy ? smat.pen * 3 : 0;
   }
-  _windowFire(shooter, target, s, e) {
+  _windowFire(shooter, target, s, e, dry) {   // (round 122) `dry`: only where the round would leave from and go to (`Unit._line122`); nothing is noted on the man or in the game
     const g = this.game, S = g.structures;
     if (!S || !S.any || g.window110 === false || shooter.def.vehicle) return null;
     // his building's walls in his line: out through the first opening — when
@@ -32010,12 +32020,11 @@ class Projectiles {
         const ap = S.aperture(h.gx, h.gz, h.L, h.e, h.x, h.z);
         // (round 119, `urbanDef119`) AREA FIRE FROM A ROOM GOES OUT OF AN OPENING OR NOT AT ALL: laid on a point behind
         // his own solid wall, the round went into the brick (Ortona s67: 78 such rounds in one battle) — he holds it
-        if (g.urbanDef119 === true && target && target.alive === undefined && !(ap && ap.far < TILE * 0.5)) { this._hold119 = true; g._held119 = (g._held119 || 0) + 1; return null; }
+        if (g.urbanDef119 === true && target && target.alive === undefined && !(ap && ap.far < TILE * 0.5)) { if (!dry) { this._hold119 = true; g._held119 = (g._held119 || 0) + 1; } return null; }
         if (ap && ap.far < TILE * 0.5) {
           const side = Math.sign((s.x - ap.x) * ap.nx + (s.z - ap.z) * ap.nz) || -1;
           s.set(ap.x + ap.nx * side * WINDOW_INSET, clamp(s.y, ap.y0 + WINDOW_EDGE, ap.y1 - WINDOW_EDGE), ap.z + ap.nz * side * WINDOW_INSET);
-          shooter._winT = g.time;
-          shooter._winAp = { x: s.x, y: s.y, z: s.z };
+          if (!dry) { shooter._winT = g.time; shooter._winAp = { x: s.x, y: s.y, z: s.z }; }
           // (round 119, `game.winJamb119`) …OUT OF THE FRAME, NOT INTO IT. Started WINDOW_INSET inside the plane,
           // a round at a steep angle to the wall crosses it past the opening's edge and strikes the jamb
           // (walltrace.js, the round's own line: Ortona 14 a battle from the men the map puts in rooms, switch
@@ -32024,8 +32033,7 @@ class Projectiles {
             const j = S.raySegment(s.x, s.y, s.z, e.x, e.y, e.z);
             if (j && j.kind === 'wall' && hyp(j.x - s.x, j.z - s.z) < TILE * 0.5) {
               s.set(ap.x - ap.nx * side * 0.02, s.y, ap.z - ap.nz * side * 0.02);
-              shooter._winAp = { x: s.x, y: s.y, z: s.z };
-              g._jamb119 = (g._jamb119 || 0) + 1;
+              if (!dry) { shooter._winAp = { x: s.x, y: s.y, z: s.z }; g._jamb119 = (g._jamb119 || 0) + 1; }
             }
           }
         } else if (g.winLean119 === true) {
@@ -32035,7 +32043,7 @@ class Projectiles {
           // round into the brick beside the frame — 50 rounds a battle on Arnhem Bridge with `urbanDef119` (95 went
           // out of windows). He leans into the opening on the side his target is (`_leanAp119`), as men at a window do.
           const lp = this._leanAp119(S, shooter, ugx, ugz, s, e);
-          if (lp) { s.set(lp.x, lp.y, lp.z); shooter._winT = g.time; shooter._winAp = { x: lp.x, y: lp.y, z: lp.z }; g._lean119 = (g._lean119 || 0) + 1; }
+          if (lp) { s.set(lp.x, lp.y, lp.z); if (!dry) { shooter._winT = g.time; shooter._winAp = { x: lp.x, y: lp.y, z: lp.z }; g._lean119 = (g._lean119 || 0) + 1; } }
         }
       }
     }
@@ -42026,6 +42034,7 @@ class Unit {
         : this._burstPause(t, d);
     } else if (kind === 'rocket') {
       if (!this.game.hasLOS(this, t)) return;   // AT rocket flies flat
+      if (this.game.ownBurst122 === true && this._burstOnOwn122(t, this.def.aoe || 2)) { this.cd = 0.3; return; }   // (round 122) not at arm's length, nor among his mates
       if (!this._layGun(t)) return;             // shoulder the launcher & aim
       if (!this._spendRound()) return;          // the loader seats the next round
       this.attackPlayT = 0.4; this.recoilT = 0.3;
@@ -43384,6 +43393,7 @@ class Unit {
     // turret and a Crocodile's in its bow (`hullGun`): both squirted the instant
     // the target was in range, whichever way they were pointing.
     if (this.cd <= 0 && def.vehicle && this._hasLaidGun() && !this._bearsOn(t.pos.x, t.pos.z)) return;
+    if (this.cd <= 0 && this.game.ownBurst122 === true && this._burstOnOwn122(t, OWN_BURST122.jet, OWN_BURST122.jetCone)) { this.cd = 0.25; return; }   // (round 122) nor through, nor onto, his own men
     if (this.cd <= 0 && this.game.hasLOS(this, t) && this._spendAmmo()) {   // fuel-limited
       this.game.projectiles.fireFlame(this, t.pos.x, t.pos.z, { dmg: def.dmg, rng: def.rng });
       this.recoilT = 0.06;
@@ -43427,11 +43437,12 @@ class Unit {
     // mortaring your own forward section is the classic way to do it — worse
     // for REPORTED fire, which is laid on where he was half a minute ago and
     // may now have our own people on it.
-    if (this._friendlyNearPoint(aim.x, aim.z, this._dangerClose(), this._leadFor(def.kind))) { this.cd = Math.max(this.cd, 1.2); return; }
+    const ob122 = this.game.ownBurst122 === true && !def.salvo ? this._layClear122(aim.x, aim.z) : undefined;      // (round 122) how far THIS bomb may miss, and where our men are when it lands
+    if (ob122 === null || (ob122 === undefined && this._friendlyNearPoint(aim.x, aim.z, this._dangerClose(), this._leadFor(def.kind)))) { this.cd = Math.max(this.cd, 1.2); return; }
     const observed = aim === t.pos;
     if (!this._spendAmmo()) return;                     // one trigger pull (= one salvo for rockets)
     if (def.salvo) this._fireSalvo(aim.x, aim.z);
-    else this.game.projectiles.fireMortar(this, aim.x, aim.z, { dmg: def.dmg * this.dmgMult(), aoe: def.aoe });
+    else this.game.projectiles.fireMortar(this, ob122 ? ob122.x : aim.x, ob122 ? ob122.z : aim.z, { dmg: def.dmg * this.dmgMult(), aoe: def.aoe });
     const gp = this._gunPos();
     this.game.effects.smoke(gp.x, gp.y, gp.z, 2);       // muzzle smoke from the tube
     this.game.sfx.cannon(this.pos, false, def);
@@ -43894,7 +43905,8 @@ class Unit {
     }
     // (round 122, `window122`) OUR MEN ARE AT THE WALL: the covering party lifts its fire to the windows over their heads
     const hi122 = this.game.window122 === true && !this.def.vehicle ? window.Buildings122.liftFire(this, ga) : null;
-    if (!hi122 && this._friendlyNearPoint(ga.x, ga.z, this._dangerClose())) {
+    const ob122 = this.game.ownBurst122 === true && (kind === 'mortar' || kind === 'artillery') && !this.def.salvo ? this._layClear122(ga.x, ga.z) : undefined;   // (round 122) see `_mortarCombat`
+    if (ob122 === null || (!hi122 && this._friendlyNearPoint(ga.x, ga.z, this._dangerClose()))) {
       this._gaFoulT = (this._gaFoulT || 0) + 0.15;
       if (this._gaFoulT > 1.5) { this.groundAtk = null; this.state = 'idle'; this.explicit = false; this._gaFoulT = 0; }
       this.cd = Math.max(this.cd, 0.2);
@@ -43961,7 +43973,7 @@ class Unit {
       this.game.effects.muzzleFlash(this._gunPos(), 0.9); this.game.sfx.rocket(this.pos); this.recoilT = 0.3;
     } else if (kind === 'mortar' || kind === 'artillery') {
       if (this.def.salvo) this._fireSalvo(ga.x, ga.z);
-      else this.game.projectiles.fireMortar(this, aim.x, aim.z, { dmg: this.def.dmg * this.dmgMult(), aoe: this.def.aoe });
+      else this.game.projectiles.fireMortar(this, ob122 ? aim.x + ob122.x - ga.x : aim.x, ob122 ? aim.z + ob122.z - ga.z : aim.z, { dmg: this.def.dmg * this.dmgMult(), aoe: this.def.aoe });
       const gp = this._gunPos(); this.game.effects.smoke(gp.x, gp.y, gp.z, 2); this.game.sfx.cannon(this.pos, false, this.def);
     } else if (kind === 'hmg' || kind === 'apc' || kind === 'rifle' || kind === 'officer' || kind === 'engineer' || kind === 'sniper') {
       this.game.projectiles.fireBullet(this, hi122 || this.game.areaFireMark(aim.x, aim.z, this),
@@ -47890,8 +47902,8 @@ class Unit {
   /** (round 122, `own122`) Would a round of his at (tx, tz) strike this mate at arm's length? The sweep's own test
    *  (`OWN122`), from the muzzle: a man whose lane is masked swings his aim until it is clear, and a lane measured from the
    *  middle of him was clear where the round, leaving from in front and to one side, still brushed a man standing 1.2 m on. */
-  _strikesMate122(o, tx, tz) {
-    const s = this.game.projectiles._gunOrigin(this, tx, tz), dx = tx - s.x, dz = tz - s.z, L = hyp(dx, dz) || 1;
+  _strikesMate122(o, tx, tz, W) {
+    const s = W || this.game.projectiles._gunOrigin(this, tx, tz), dx = tx - s.x, dz = tz - s.z, L = hyp(dx, dz) || 1;
     const ox = o.pos.x - s.x, oz = o.pos.z - s.z, a = (ox * dx + oz * dz) / L;
     if (a <= 0) return false;
     return Math.abs(ox * dz - oz * dx) / L < OWN122.body + (o.def.size * 0.5 + 0.15 * K_FIG - OWN122.body) * Math.min(1, a / OWN122.near) + 0.01;
@@ -47900,7 +47912,9 @@ class Unit {
     // `from`: where the round actually leaves, when that is not the middle of
     // the shooter — a bow gun's ball mount is a metre forward and to one side,
     // and the man it shot was standing against the glacis beside it.
-    const fx = from ? from.x : this.pos.x, fz = from ? from.z : this.pos.z;
+    const own122 = this.game.clear122 === true && !from && !coneArg && !this.def.vehicle && CLEAR122.kinds.has(this.def.kind), W = own122 ? this._line122(tx, tz) : null;      // (round 122) a man on foot: see CLEAR122; `W` his line where a window moves either end of it
+    if (W) { tx = W.ex; tz = W.ez; }
+    const fx = W ? W.x : from ? from.x : this.pos.x, fz = W ? W.z : from ? from.z : this.pos.z;
     const dx = tx - fx, dz = tz - fz;
     const len = hyp(dx, dz);
     if (len < 0.6) return false;
@@ -47926,7 +47940,7 @@ class Unit {
     // own infantry walking beside them. See `Unit._mgLane`.
     const cone = coneArg || FIRE_CONE;
     const ux = dx / len, uz = dz / len;
-    const own122 = this.game.clear122 === true && !from && !coneArg && !this.def.vehicle, c122 = own122 ? this._laneCone122(overshoot > FIRE_OVERSHOOT, len) : 0;      // (round 122) a man on foot: see LANE122
+    const c122 = own122 ? this._laneCone122(overshoot > FIRE_OVERSHOOT, len) : 0;
     // THE LANE IS A CORRIDOR AND THE GRID ALREADY HOLDS IT. This walked
     // `game.units` — the whole army — on every call, and at three hundred and
     // thirty men that is fifteen thousand iterations a frame for the forty-odd
@@ -47952,14 +47966,14 @@ class Unit {
       const ox = o.pos.x - fx, oz = o.pos.z - fz;
       const along = ox * ux + oz * uz;
       if (o.downed) {   // (`clear122`) the round goes over him, unless this man lies as low as he does
-        if (along > 0.05 && along < len + (overshoot || 0) && Math.abs(ox * uz - oz * ux) < (o.def.size || 1) * 0.5 + 0.15 * K_FIG + along * c122 && this._laneHeight122(o, tx, tz, along / len, along * c122)) return true;
+        if (along > 0.05 && along < len + (overshoot || 0) && Math.abs(ox * uz - oz * ux) < (o.def.size || 1) * 0.5 + 0.15 * K_FIG + along * c122 && this._laneHeight122(o, tx, tz, along / len, along * c122, W)) return true;
         continue;
       }
       // (round 122, `window122`) A MATE A PACE IN FRONT OF THE MUZZLE is in the way: the half unit skipped below is two
       // metres at true scale, and in the stack at a door the second man shot the first in the back
       // (`own122`: what the round will do is asked, from the muzzle it leaves by, so nobody holds his fire for the man beside him)
       if (!from && along > 0.05 && along <= 0.5 && Math.abs(o.pos.y - this.pos.y) < 0.4
-        && (g.own122 === true ? this._strikesMate122(o, tx, tz) : g.window122 === true && Math.abs(ox * uz - oz * ux) < 0.16)) return true;
+        && (g.own122 === true ? this._strikesMate122(o, tx, tz, W) : g.window122 === true && Math.abs(ox * uz - oz * ux) < 0.16)) return true;
       // Behind us, or past the target — but `overshoot` says how far past is
       // still in the line of fire. A burst does not stop at the aim point: it
       // carries on, and a man standing twenty metres behind the spot an MG is
@@ -47972,7 +47986,7 @@ class Unit {
       const lat = Math.abs(ox * uz - oz * ux);
       if (own122 && !o.def.vehicle) {
         const w = (o.def.size || 1) * 0.45; if (lat >= Math.min(0.55 * K_FIG + w + along * c122, 0.55 + w + along * cone)) continue;
-        if ((o.lvl | 0) !== (this.lvl | 0) && !this._laneHeight122(o, tx, tz, along / len, along * c122)) continue;
+        if ((o.lvl | 0) !== (this.lvl | 0) && !this._laneHeight122(o, tx, tz, along / len, along * c122, W)) continue;
         return true;
       }
       if (lat < 0.55 + (o.def.size || 1) * 0.45 + along * cone) return true;
@@ -47981,10 +47995,22 @@ class Unit {
   }
   /** (round 122, `clear122`) Does the round pass at this comrade's height? Asked of a man on another storey (from the window above, the street and the floor below
    *  lie under the line) and of one who is down; `k` how far along it he is (1 = at the target), `slack` what the round may part from the line by there. */
-  _laneHeight122(o, tx, tz, k, slack) {
+  _laneHeight122(o, tx, tz, k, slack, W) {
     const t = this.target, man = t && t.pos && Math.abs(t.pos.x - tx) + Math.abs(t.pos.z - tz) < 0.5;
-    const y1 = man ? t.pos.y + (t.def.size || 1) * 0.55 : this.game.terrain.heightAt(tx, tz) + 0.5 * K_FIG, y0 = this.game.projectiles._gunOrigin(this, tx, tz).y, y = y0 + (y1 - y0) * k, m = 0.05 + slack * 0.45;
+    const y1 = W ? W.ey : man ? t.pos.y + (t.def.size || 1) * 0.55 : this.game.terrain.heightAt(tx, tz) + 0.5 * K_FIG, y0 = W ? W.y : this.game.projectiles._gunOrigin(this, tx, tz).y, y = y0 + (y1 - y0) * k, m = 0.05 + slack * 0.45;
     return y > o.pos.y - m && y < o.pos.y + (o.def.size || 1) * (o.downed ? CLEAR122.lie : 1.6) + m;
+  }
+  /** (round 122, `clear122`) THE LINE HIS ROUND WILL TAKE, where a window moves either end of it (`Projectiles._windowFire`, asked without its effects), else null. A man in a room fires out of an opening up to thirteen metres from where
+   *  he stands: with the lane laid from the middle of him, eight of twelve men struck by their own side at Cologne were in front of the window he used, "one and a half to two and a half metres beside the line". */
+  _line122(tx, tz) {
+    const g = this.game, S = g.structures;
+    if (!S || !S.any || !S.has) return null;
+    const t = this.target, man = t && t.pos && t.def && Math.abs(t.pos.x - tx) + Math.abs(t.pos.z - tz) < 0.5 ? t : null;
+    if (!S.has(worldToCell(this.pos.x), worldToCell(this.pos.z)) && !(man && S.has(worldToCell(tx), worldToCell(tz)))) return null;
+    const P = g.projectiles, s = P._gunOrigin(this, tx, tz), e = new THREE.Vector3(tx, man ? t.pos.y + (t.def.size || 1) * 0.55 : g.terrain.heightAt(tx, tz) + 0.5 * K_FIG, tz), sx = s.x, sz = s.z;
+    P._windowFire(this, man || LINE_GROUND122, s, e, true);
+    const a = s.x !== sx || s.z !== sz, b = e.x !== tx || e.z !== tz;
+    return a || b ? { x: a ? s.x : this.pos.x, y: s.y, z: a ? s.z : this.pos.z, ex: e.x, ey: e.y, ez: e.z } : null;
   }
   /** (round 122, `clear122`) What a round of his may part from the line by for each unit of way: the terms of `Projectiles.fireBullet`, at their widest. */
   _laneCone122(area, len) {
@@ -48083,6 +48109,53 @@ class Unit {
    *  alone was short by exactly the scatter. Measured with the burst radius
    *  only: twelve grenade hits on their own men in one battle. */
   _grenadeDanger(gDef) { return (gDef && gDef.aoe || 3) + 1.6; }
+
+  /** (round 122, `ownBurst122`, OFF) WHERE A TUBE LAYS ITS ROUND SO THAT IT CANNOT FALL ON ITS OWN MEN; null: it holds its fire. In twelve battles 156 men were struck by bombs of their own side, 21 died of them. The old question
+   *  was whether one of ours stood within the burst and a metre or two of the point four seconds on; the bomb flies eleven, misses by 27 m each way at 600 m, and by three times that until it is ranged. Asked here with the round's own
+   *  figures: `near` is what a RANGED round may reach, `far` what this one may. A comrade inside `near`: no fire. One between the two: the ranging rounds go over, on the side away from him, and creep back as the correction comes in. */
+  _layClear122(x, z) {
+    const g = this.game, d = hyp(x - this.pos.x, z - this.pos.z), L = lobShot(d, muzzleOf(this.def), 50), t = L ? L.time : 8, reg = this._reg, sh = reg ? hyp(reg.x - x, reg.z - z) : 0;
+    const n = !reg ? 0 : reg.n * (1 - clamp((sh - RANGE_SHIFT) / (RANGE_FRESH - RANGE_SHIFT), 0, 1)), wild = g._ranging === false ? 1 : 1 + (RANGE_FIRST - 1) * (1 - clamp(n / RANGE_CORR, 0, 1));
+    const miss = (1.5 + d * 0.035) * (1 + (this.suppression || 0) * 1.2) * (2 - g.weather.accuracy) * OWN_BURST122.miss, B = (this.def.aoe || 3) * OWN_BURST122.burst;
+    const his = this.explicit && !this._byAI(), near = his ? Math.max(B, this._dangerClose()) : B + miss, far = Math.max(near, B + miss * wild), k122 = g._ob122;
+    let c = 0, sx = 0, sz = 0, m = Infinity;
+    for (const o of g.units) {
+      if (o === this || !o.alive || o.downed || o.team !== this.team || o.embarkedIn) continue;
+      const q = this._wayDist122(o, x, z, t);
+      if (q >= far) continue;
+      if (q < near) { if (k122) k122.hold++; return null; }
+      const dx = x - o.pos.x, dz = z - o.pos.z, e = Math.max(0.1, hyp(dx, dz));
+      c++; m = Math.min(m, q); sx += dx / e; sz += dz / e;
+    }
+    if (!c) { if (k122) k122.fire++; return { x, z }; }
+    const s = hyp(sx, sz);
+    if (s > 0.2 * c) {
+      const k = far - m + 0.5, nx = x + sx / s * k, nz = z + sz / s * k;
+      let clear = true;
+      for (const o of g.units) if (o !== this && o.alive && !o.downed && o.team === this.team && !o.embarkedIn && this._wayDist122(o, nx, nz, t) < far) { clear = false; break; }
+      if (clear) { if (k122) k122.over++; return { x: nx, z: nz }; }
+    }
+    if (his) return { x, z };                                          // his own order: the danger is his to take
+    if (k122) k122.hold++;
+    return null;
+  }
+  /** How near one of ours comes to (x, z) in the next `t` seconds, along the way he is walking. */
+  _wayDist122(o, x, z, t) {
+    let px = o.pos.x, pz = o.pos.z, q = hyp(x - px, z - pz), L = (o.def.spd || 0.4) * t;
+    const P = o.path;
+    if (P && P.length) for (let i = o.pathIdx || 0; i < P.length && L > 0; i++) {
+      const w = P[i], l = hyp(w.x - px, w.z - pz); if (l < 0.01) continue;
+      const k = Math.min(1, L / l), dx = (w.x - px) * k, dz = (w.z - pz) * k, s = clamp(((x - px) * dx + (z - pz) * dz) / (dx * dx + dz * dz), 0, 1);
+      q = Math.min(q, hyp(x - px - dx * s, z - pz - dz * s)); L -= l; px = w.x; pz = w.z;
+    }
+    return q;
+  }
+  /** (round 122, `ownBurst122`) A rocket or a jet of flame at this man: would it catch one of ours, on the way or where it bursts, or (a rocket) the man who fires it? Against a tank a comrade beside it takes his chance. */
+  _burstOnOwn122(t, r, cone) {
+    const x = t.pos.x, z = t.pos.z, veh = !!t.def.vehicle, own = (!cone && !veh && hyp(x - this.pos.x, z - this.pos.z) < r) || this._friendlyNearPoint(x, z, veh ? r * 0.6 : r) || this._friendlyInLine(x, z, 0, cone);
+    if (own && this.game._ob122) this.game._ob122[cone ? 'jet' : 'rocket']++;
+    return own;
+  }
 
   /** How close one of ours may be to where this unit's rounds land. */
   _dangerClose() {
@@ -48195,6 +48268,7 @@ class Unit {
    *  baseplate. Nobody drops a bomb fifty metres from his own tube; the crew
    *  draw instead, and holster again when he is gone. */
   _tubeMasked(t, d) {
+    if (this.def.kind === 'rocket') return this.game.ownBurst122 === true && !!this.def.side && !!t && t.alive && !t.downed && !t.def.vehicle && d < (this.def.aoe || 2) * (this.onSide ? 1.4 : 1);   // (round 122) `_burstOnOwn122`
     if (this.def.kind !== 'mortar' || this.def.arms || !this.def.side || !t || !t.alive || t.downed || t.def.vehicle) return false;
     return d <= PISTOL_RNG * (this.onSide ? 1.2 : 1);
   }
@@ -50865,7 +50939,7 @@ class UI {
     MAPS.forEach((m, i) => {
       const era = m.era || 'Other';
       if (!eras.has(era)) eras.set(era, []);
-      eras.get(era).push(`<option value="${i + 1}">${m.name}</option>`);
+      eras.get(era).push(`<option value="${i + 1}">${m.name}${m.testing122 ? ' (in testing)' : ''}</option>`);
     });
     mapSel.innerHTML = [...eras].map(([era, opts]) => `<optgroup label="${era}">${opts.join('')}</optgroup>`).join('');
     mapSel.addEventListener('change', e => {
@@ -79344,6 +79418,9 @@ Game.prototype.openPost122 = false;    // (round 122, DEPLOY) Defend given in th
 Game.prototype.press122 = true;    // (round 122, DEPLOY) an attack by arrow presses on: only aimed fire or an enemy close by makes a platoon on foot stop and fight (mortar bombs make it double forward), six sections in ten at the end of the arrow are enough to go in, it gets its breath before the rush, and digs in on what it has taken; false = every shot or bomb stops the whole platoon
 Game.prototype.occupy122 = false;      // (round 122, DEPLOY) a place taken or held by arrow is held from the windows of its houses (`Deploy122`, garrison); false = a line across the arrow's head
 Game.prototype.shelter122 = false;     // (round 122, DEPLOY) a group on an arrow that waits for its start, or has broken off, gets into a house or out of the enemy's sight; a base of fire takes windows that see the target; all of them dig
+Game.prototype.ownBurst122 = false;   // (round 122, main) mortars, rockets and flamethrowers do not strike their own men (`Unit._layClear122`, `_burstOnOwn122`); men with a rocket launcher carry a pistol (`Game.ownBurstArm122`)
+Game.ownBurstArm122 = on => { for (const k in OWN_BURST122.side) { const d = UNIT_DEFS[k], p = OWN_BURST122.side[k]; if (!d || (d.side && !d.side122)) continue; if (on) { d.side = p[0]; d.sideLoad = p[1]; d.side122 = true; } else if (d.side122) { delete d.side; delete d.sideLoad; delete d.side122; } } };
+if (Game.prototype.ownBurst122) Game.ownBurstArm122(true);
 Game.prototype.clear122 = false;      // (round 122, main) a man holds his fire for a comrade his round may strike, not for one well beside it or on another floor; and rounds go over the men who are down (CLEAR122)
 Game.prototype.stayIn122 = false;     // (round 122, main) a garrison does not leave its house by itself while the enemy is about (`Unit._keepsIn122`), and the player's on Auto gets its windows (`_udGarrison119`)
 Game.prototype.ownWin122 = false;     // (round 122, main) the computer's men change windows within their own house, to one that sees the enemy, or not at all (`Deploy122.side`)
