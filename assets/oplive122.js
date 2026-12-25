@@ -57,9 +57,12 @@
   // ---------------------------------------------------------------------------
   function cat(t) { var x = W.Squads.TEMPLATES[t]; return x ? x.cat : 'rifle'; }
   function hull(t) { var d = L.G.UNIT_DEFS[t]; return !!(d && (d.vehicle || d.towed)); }
+  /** WHAT A SQUAD IS CALLED ON THE FIELD. Two companies have six No. 1 Sections between them, so a rifle squad goes by the man who leads it, as in the
+   *  force list and the report; so does a headquarters. A weapon, a gun or a troop of tanks is known by what it is. */
+  function called(q) { return q.lead && !q.veh && /^((No\. \d+|\d+(st|nd|rd|th|\.)) \S+|.*\bHQ|Kompanietrupp|Zugtrupp)$/.test(q.name) ? q.lead : q.name; }
   /** A side's battlegroups as `Toe122.lay` takes them: platoons by arm, the supporting battlegroups as the second wave. */
   function groupsFor(st, b, s) {
-    var O = A(), X = O.get(st.op), F = O.field(st, b, s), out = [];
+    var O = A(), X = O.get(st.op), F = O.field(st, b, s), out = [], two = b.sides[s].slice(0, O.ACTIVE).length > 1;
     b.sides[s].slice(0, O.ACTIVE).forEach(function (gid, gi) {
       var f = st.groups[gid].force;
       f.platoons.forEach(function (p, pi) {
@@ -70,9 +73,9 @@
           k = p.add || p.arm === 'other' ? ARM[cat(q.t)] || 'infantry' : p.arm;
           if (!by[k]) { by[k] = []; keys.push(k); }
           var men = O.unpack(q.men);
-          by[k].push({ key: gid + ':' + u, t: q.t, men: men, full: O.count(q.est), name: q.name, vet: q.vet, veh: men.every(hull), on: true, gid: gid, uid: u, lead: q.lead });
+          by[k].push({ key: gid + ':' + u, t: q.t, men: men, full: O.count(q.est), name: q.name, call: called({ name: q.name, lead: q.lead, veh: men.every(hull) }), vet: q.vet, veh: men.every(hull), on: true, gid: gid, uid: u, lead: q.lead });
         });
-        keys.forEach(function (k) { out.push({ key: gid + pi + k, name: p.name, arm: k, squads: by[k], wave: gi > 0, off: false, formation: X.G[gid].name }); });
+        keys.forEach(function (k) { out.push({ key: gid + pi + k, name: (two ? X.G[gid].short + ': ' : '') + p.name, arm: k, squads: by[k], wave: gi > 0, off: false, formation: X.G[gid].name }); });
       });
     });
     return out;
@@ -81,6 +84,21 @@
   function gridN() { var c = L.G.cellCenter, t = c(1) - c(0); return Math.round(1 - 2 * c(0) / t); }
   function mid(rs) { var x = 0, z = 0; rs.forEach(function (r) { x += r.cx != null ? r.cx : (r.x0 + r.x1) / 2; z += r.cz != null ? r.cz : (r.z0 + r.z1) / 2; }); return { x: x / rs.length, z: z / rs.length }; }
   function inside(rs, x, z) { return rs.some(function (r) { return x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1; }); }
+  /** WHAT THE DAYS BEFORE HAVE DONE TO THEM. Supply and rest counted in the rules' odds and nowhere else: a battlegroup without a round left took the
+   *  field with full pouches as soon as the player led it. So it goes in as it is: short of ammunition with fewer rounds (small arms, bombs, shells,
+   *  grenades), tired with less nerve to spend. The same four steps as the rules'. */
+  var LOAD = [0.3, 0.6, 0.9, 1], WORN = [0, 0.1, 0.25, 0.4], CARRY = ['apAmmo', 'heAmmo', 'subAmmo', 'gunAmmo', 'sideAmmo', 'nades'];
+  function step(v, d) { return Math.max(0, Math.min(3, v == null ? d : v)); }
+  function asTheyAre(u, G) {
+    var k = LOAD[step(G.ammo, 3)], w = WORN[step(G.tired, 0)], some = function (n) { return Math.max(1, Math.round(n * k)); }, split = u.apAmmo > 0 && u.apAmmo < Infinity && u.heAmmo < Infinity;
+    if (k < 1) {
+      CARRY.forEach(function (p) { if (u[p] > 0 && u[p] < Infinity) u[p] = some(u[p]); });
+      if (u.ammo > 0 && u.ammo < Infinity) u.ammo = split ? u.apAmmo + u.heAmmo + (u.subAmmo || 0) : some(u.ammo);
+      if (u.mag < Infinity && u.mag > u.ammo) u.mag = u.ammo;
+      if (u.sideMag > u.sideAmmo) u.sideMag = u.sideAmmo;
+    }
+    if (w) u.strain = Math.max(u.strain || 0, w);
+  }
   /** Both sides on the ground, in their mission's zones. Returns the squads placed by side. */
   function deploy(g, st, b) {
     var BS = W.BattleSetup, T1 = W.Toe122, N = gridN(), zones = BS.harvestZones(g.mapDef, N), rects = {}, cen = {}, n = { 1: 0, 2: 0 };
@@ -100,12 +118,12 @@
       spots.sort(function (p, q) { return at(p) - at(q); });
       spots.forEach(function (p) {
         var q = p.s, sq = g.spawnSquad(q.t, s, p.x, p.z, {
-          spacing: q.veh ? 6 : 2, men: q.men, vet: q.vet, name: q.name, initial: q.full, platoon: gr.indexOf(p.g), platoonName: p.g.name, uid: q.key,
+          spacing: q.veh ? 6 : 2, men: q.men, vet: q.vet, name: q.call || q.name, initial: q.full, platoon: gr.indexOf(p.g), platoonName: p.g.name, uid: q.key,
           clear: function (x, z, type, tight) { return x > 1 && z > 1 && x < N - 2 && z < N - 2 && (!R || inside(R, x, z)) && (!hull(type) || BS.hullRoom(g, x, z, N, tight, fwd)); },
         });
         if (!sq) return;
         sq.campaignUid = q.key; sq.formationName = p.g.formation; sq.arm122 = p.g.arm; sq.leader122 = q.lead || '';
-        sq.members.forEach(function (u) { u.op122 = q.key; });
+        sq.members.forEach(function (u) { u.op122 = q.key; asTheyAre(u, st.groups[q.gid]); });
         (L.on.sent[q.gid] || (L.on.sent[q.gid] = {}))[q.uid] = sq.members.map(function (u) { return u.type; });
         n[s]++;
       });
@@ -192,7 +210,8 @@
     g.campaign = { op122: st.op };
     g.playerTeam = p;
     g.campaignDeploy = function () {};                         // the map's own men stay away
-    try { g.loadMap(mi); } finally { g.campaignDeploy = null; }
+    L.loading = true;
+    try { g.loadMap(mi); } finally { g.campaignDeploy = null; L.loading = false; }
     g.weatherAuto = false;
     if (g.setWeather) g.setWeather(b.wx || 'overcast');
     if (g.setTimeOfDay) g.setTimeOfDay(b.hour / 60);
@@ -205,6 +224,8 @@
     lines(g, b);
     var F0 = ((g.mission122 || {}).objectives || []).filter(function (o) { return o.kind === 'flag'; });
     L.on.n0 = b.att && F0.length ? F0.filter(function (o) { return o.own === b.att; }).length : null;
+    // no bombs come up to the tubes of a side whose roads are all closed
+    if (g.mission122) { var shut = [1, 2].filter(function (s) { return b.sides[s].slice(0, A().ACTIVE).every(function (id) { return st.groups[id].sup === 'cut'; }); }); g.mission122.cut = shut.length ? shut : null; }
     var n = deploy(g, st, b);
     if (!n[p]) { W.Missions122.clear(g); stop(g); return false; }
     g.support = { 1: {}, 2: {}, 3: {}, 4: {} };
@@ -229,7 +250,8 @@
   /*  A campaign battle is one day of a longer fight, and nobody fights a day to the last man while there is a tomorrow. Beside the mission's
    *  own verdict:
    *    the computer's ATTACK stops when it is down to 55 % and has taken nothing new for four minutes, or when it has not come on for eight, however
-   *    strong it still is: no objective has changed hands and its leading quarter is no nearer to the next one;
+   *    strong it still is: it has never held more objectives than before, and its leading quarter is no nearer to the next one. (An objective that goes
+   *    to and fro is not ground gained: at Nijmegen one flag did, and a spent attack stood in the street for a quarter of an hour.)
    *    the computer's DEFENCE pulls out at half its strength, with half as many again against it and two objectives lost; cut off, it gives in at
    *    a quarter;
    *    the PLAYER is never ended. He breaks off when he likes (the panel under his guns), and is told once when four in ten of his men are down.
@@ -241,9 +263,11 @@
    *  attack still is from the next objective), busy (the attack is about to win) }. Returns { by, how, got } or null. */
   function ends(D, q) {
     var a = D.att, n = { 0: 0, 1: 0, 2: 0 }, f = { 1: q.p[1] / Math.max(1, D.p0[1]), 2: q.p[2] / Math.max(1, D.p0[2]) }, s, e, i, w;
-    if (!D.own) { D.own = q.own.slice(); D.gain = { 1: 0, 2: 0 }; D.turn = 0; D.best = 1e9; }
-    for (i = 0; i < q.own.length; i++) { w = q.own[i] || 0; if (w !== (D.own[i] || 0)) { D.own[i] = w; D.turn = q.t; D.best = 1e9; if (w) D.gain[w] = q.t; } n[w]++; }
+    for (i = 0; i < q.own.length; i++) { w = q.own[i] || 0; n[w]++; }
+    if (!D.top) { D.top = { 1: n[1], 2: n[2] }; D.gain = { 1: 0, 2: 0 }; D.turn = 0; D.best = 1e9; }
+    for (s = 1; s <= 2; s++) if (n[s] > D.top[s]) { D.top[s] = n[s]; D.gain[s] = q.t; if (!a || a === s) { D.turn = q.t; D.best = 1e9; } }
     if (q.near != null && q.near < D.best - DAY.step) { D.best = q.near; D.turn = q.t; }
+    if (!a && q.t - D.turn >= DAY.still) { s = D.me === 2 ? 1 : 2; return { by: s, how: 'run down', got: q.g ? q.g[s - 1] : n[s] }; }      // both came on, and neither is getting anywhere
     if (q.g) { n[1] = q.g[0]; n[2] = q.g[1]; }
     for (s = 1; s <= 2; s++) {
       if (s === D.me) continue;
@@ -299,7 +323,8 @@
     if (!h || !g.playerTeam || g.playerTeam > 2) return;
     if (!p) { styles(); p = W.document.createElement('div'); p.id = 'op9day'; p.addEventListener('click', onRail); h.insertBefore(p, h.children[1] || null); }
     b = A().battle(q.st, q.id); o = offer(q.st, b, g);
-    s = '<b>We have ' + Math.round(100 * Math.min(1, D.f)) + ' % of our strength</b>' + (!o ? '<p>The road behind us is closed. Nobody gets out of here today.</p>'
+    s = q.ask === 'leave' ? '<b>Leave this battle undecided?</b><p>The day goes back to before it. You can fight it again, or give it to the staff.</p><div><button type="button" data-d9="yes">Leave</button><button type="button" data-d9="no">Fight on</button></div>'
+      : '<b>We have ' + Math.round(100 * Math.min(1, D.f == null ? 1 : D.f)) + ' % of our strength</b>' + (!o ? '<p>The road behind us is closed. Nobody gets out of here today.</p>'
       : q.ask ? '<p>' + esc(o.ask) + '</p><div><button type="button" data-d9="yes">' + esc(o.word === 'Pull out' ? 'Pull out' : 'Break off') + '</button><button type="button" data-d9="no">Fight on</button></div>'
       : '<button type="button" data-d9="ask">' + esc(o.word) + '</button>');
     if (p.d9 !== s) { p.d9 = s; p.innerHTML = s; }
@@ -309,6 +334,7 @@
     var b = e.target && e.target.closest ? e.target.closest('[data-d9]') : null, k = b && b.getAttribute('data-d9'), g = game(), q = L.on;
     if (!k || !q || !q.live || !q.day) return;
     e.stopPropagation();
+    if (k === 'yes' && q.ask === 'leave') { quit(g, true); return; }
     q.ask = k === 'ask';
     if (k === 'yes') leaveOff(g); else rail(g);
   }
@@ -346,6 +372,7 @@
     p.innerHTML = '<div><h2>' + esc(d.head || '') + '</h2><p>' + esc(r.why) + '</p></div><button type="button">To the report</button>';
     p.className = 'on';
     y = W.document.getElementById('op9day'); if (y) y.className = '';
+    if (g.select && g.selection && g.selection.length) g.select([], false);      // nobody is given orders any more, and the bar for them is in the way
     return true;
   }
   function styles() {
@@ -370,6 +397,23 @@
     ['op9day', 'op9end'].forEach(function (id) { var p = W.document.getElementById && W.document.getElementById(id); if (p) { p.className = ''; p.innerHTML = ''; p.d9 = null; } });
     L.on = null; g.campaign = null; g._campaignLive = false; g.playerTeam = 1;
     W.document.body.classList.remove('campaign-battle');
+  }
+
+  /** OUT OF A BATTLE THAT IS NOT DECIDED: it never happened, and the day stands where it stood before it (the save is of then). `back`: to its page. */
+  function quit(g, back) {
+    var q = L.on, st = q.st, id = q.id;
+    if (g.deployment) g.deployment = null;                      // the deployment's own view sees that and closes
+    if (q.live && W.Missions122 && W.Missions122.clear) W.Missions122.clear(g);
+    stop(g); g.paused = true;
+    if (back) screens(st, { tab: 'all', page: { k: 'battle', id: id } });
+  }
+  /** The whole battle again from the deployment (the button in the top bar). The game's own restart puts the men back but not whose they are: nobody
+   *  would have come home. */
+  function again(g) {
+    var q = L.on, st = q.st, b = A().battle(st, q.id);
+    if (!q.live) { if (g.ui && g.ui.toast) g.ui.toast('This battle is decided, and in the report'); return; }
+    quit(g, false);
+    if (fight(st, b) === false) screens(st, { tab: 'all' });
   }
 
   /** THE GROUND NOW, in the campaign's seven objectives: [ours, theirs]. A map gives the attacker some of its flags from the start (his side of the
@@ -443,7 +487,12 @@
   }
   function resume(id) { var st = load(id); if (!st) return false; screens(st, { tab: 'all' }); return true; }
   /** The Campaign button while one of these is open. */
-  function button() { var g = game(); if (L.on && !L.on.live && L.on.day) { after(); return; } if (L.on && L.on.live) { if (g.ui) g.ui.toast('The campaign goes on when this battle is decided'); return; } var id = g.campaign && g.campaign.op122; if (id) resume(id); }
+  function button() {
+    var g = game(), q = L.on;
+    if (q && !q.live && q.day) { after(); return; }
+    if (q && q.live) { if (g.deployment || !q.day) { quit(g, true); return; } g.paused = true; q.ask = 'leave'; rail(g); return; }      // nothing has happened yet; or he is asked first
+    var id = g.campaign && g.campaign.op122; if (id) resume(id);
+  }
 
   var pend = { player: 1, weather: 'history' };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -479,8 +528,14 @@
     if (was && !was.op122) { P.campaignResult = function (kind) { if (L.on) return result(kind); return was.apply(this, arguments); }; P.campaignResult.op122 = true; }
     var cv = P._checkVictory;
     if (cv && !cv.op122) { P._checkVictory = function () { var r = cv.apply(this, arguments); if (L.on && L.on.live && !this.battleOver && this.mode === 'play') dusk(this); return r; }; P._checkVictory.op122 = true; }
+    // the other ways out of a battle: the restart, another map, a map from a file, the editor
+    var wrap = function (name, f) { var old = P[name]; if (!old || old.op122) return; P[name] = function () { return f(this, arguments) ? undefined : old.apply(this, arguments); }; P[name].op122 = true; };
+    var left = function (g) { if (!L.on || L.loading) return false; var live = L.on.live; quit(g, false); if (live && g.ui && g.ui.toast) g.ui.toast('The battle is left undecided. The campaign waits where it was before it'); return false; };
+    wrap('restartBattle', function (g) { if (!L.on) return false; again(g); return true; });
+    wrap('loadMap', left); wrap('load', left);
+    wrap('setMode', function (g, a) { if (!L.on || !L.on.live || L.loading || a[0] === 'play') return false; if (g.ui && g.ui.toast) g.ui.toast('No editor in a campaign battle. The Campaign button leads out of it'); return true; });
     return true;
   }
 
-  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, leaveOff: leaveOff, ends: ends, DAY: DAY, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
+  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, quit: quit, again: again, leaveOff: leaveOff, ends: ends, DAY: DAY, asTheyAre: asTheyAre, LOAD: LOAD, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
 })();

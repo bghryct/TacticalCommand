@@ -70,15 +70,35 @@
     var M = window.Structures, x = h.x + off, z = h.z + off;
     S.build({ gx: x, gz: z, w: h.w, d: h.d, preset: 'townhouse', mat: M.M_BRICK, floorMat: M.M_WOOD, stairMat: M.M_WOOD, floors: h.f, seed: (h.s * 7919 + x * 104729 + z * 1299709) >>> 0, _part: true, _noFlush: true, flatten: false, rooms: 0,
       roof: h.w === h.d && hsh(x, z, 34) < 0.3 ? 'hip' : 'gable', ridge: ((h.e & 1) === 0) !== !!h.g ? 'x' : 'z', doorEdge: h.e, backDoor: true, winEvery: 1, winCorners: true, ruin: 0, look: look(h, x, z) });
-    rooms(S, h, x, z);
+    var wall = rooms(S, h, x, z);
     if (h.f > 1 && S._ensureUpward) S._ensureUpward(x, z, x + h.w - 1, z + h.d - 1, h.f, {});
+    if (wall) doorways(S, h, x, z, wall);
+  }
+  /** NO ROOM WITHOUT A WAY IN. The gap the partition leaves at the stairs is the flight itself, and nobody walks under a flight
+   *  (`Structures.underFlight`, which the path search keeps): 421 houses had rooms no route led to, and sections stood shut up in
+   *  them for a whole battle. The house is walked as the search walks it, from outside; where a piece of the partition parts a
+   *  room that is reached from one that is not, that piece becomes a doorway. */
+  function doorways(S, h, x, z, wall) {
+    var M = window.Structures, D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]], W = h.w + 2, H = h.d + 2, inn = function (a, b) { return a >= x && b >= z && a < x + h.w && b < z + h.d; }, id = function (a, b, L) { return (L * H + b - z + 1) * W + a - x + 1; };
+    for (var turn = 0; turn <= wall.length; turn++) {
+      var seen = {}, q = [], a, b, L, i, d, p, k;
+      for (a = x - 1; a <= x + h.w; a++) for (b = z - 1; b <= z + h.d; b++) if (!inn(a, b)) { seen[id(a, b, 0)] = 1; q.push([a, b, 0]); }
+      for (i = 0; i < q.length; i++) {
+        a = q[i][0]; b = q[i][1]; L = q[i][2];
+        for (d = 0; d < 4; d++) { var dx = D4[d][0], dz = D4[d][1], m = a + dx, n = b + dz; if (!inn(m, n) || seen[k = id(m, n, L)] || !S.standable(m, n, L) || !S.canCross(a, b, L, dx, dz) || (S.underFlight && S.underFlight(a, b, L, dx, dz))) continue; seen[k] = 1; q.push([m, n, L]); }
+        if (inn(a, b)) for (d = 0; d < 2; d++) { p = d ? S.portalDown(a, b, L) : S.portalUp(a, b, L); if (p && inn(p.x, p.z) && !seen[k = id(p.x, p.z, p.L)]) { seen[k] = 1; q.push([p.x, p.z, p.L]); } }
+      }
+      for (i = 0, p = null; i < wall.length && !p; i++) { var w = wall[i], c = w[3] === 1 ? [w[0] + 1, w[1]] : [w[0], w[1] + 1]; if (w[4] || !S.standable(w[0], w[1], w[2]) || !S.standable(c[0], c[1], w[2]) || !seen[id(w[0], w[1], w[2])] === !seen[id(c[0], c[1], w[2])] || (S.underFlight && S.underFlight(w[0], w[1], w[2], c[0] - w[0], c[1] - w[1]))) continue; p = w; }
+      if (!p) return;
+      p[4] = 1; S.setWall(p[0], p[1], p[2], p[3], M.M_BRICK, M.K_DOOR);
+    }
   }
   /** FRONT ROOM AND BACK ROOM: the brick wall that carries the floors runs along the house behind its front rooms, with a doorway
    *  in it, and stops at the stairs; so a man driven from the street windows has a room to fall back to, and a grenade one to
    *  burst in. The flight, its foot and its landing stay open on every storey. */
   function rooms(S, h, x, z) {
     var M = window.Structures, up = h.e === 1 || h.e === 3, n = up ? h.d : h.w, deep = up ? h.w : h.d, k = h.e === 0 || h.e === 3 ? 0 : deep - 2, e = up ? 1 : 2, L, c, a, b, free, door;
-    if (hsh(x, z, 36) > 0.86) return;                                             // a shop: one room from the street to the yard
+    var laid = []; if (hsh(x, z, 36) > 0.86) return null;                         // a shop: one room from the street to the yard
     for (L = 0; L < h.f; L++) {
       free = []; for (c = 0; c < n; c++) {
         a = up ? x + k : x + c; b = up ? z + c : z + k; var a2 = up ? a + 1 : a, b2 = up ? b : b + 1, open = false;
@@ -86,8 +106,9 @@
         if (!open) free.push([a, b]);
       }
       door = free.length > 1 || free.length === n ? (hsh(x, z, 37 + L) * free.length) | 0 : -1;
-      free.forEach(function (q, i) { S.setWall(q[0], q[1], L, e, M.M_BRICK, i === door ? M.K_DOOR : M.K_SOLID); });
+      free.forEach(function (q, i) { S.setWall(q[0], q[1], L, e, M.M_BRICK, i === door ? M.K_DOOR : M.K_SOLID); laid.push([q[0], q[1], L, e, i === door ? 1 : 0]); });
     }
+    return laid;
   }
 
   /** a public building's roof: a gable down each wing; a hall wider than five cells gets several side by side, as works have */
@@ -118,10 +139,9 @@
         quad(f(ax, az, 0.03, top - 0.04), f(bx, bz, 0.03, top - 0.04), f(bx, bz, 0.03, up), f(ax, az, 0.03, up), nx * 0.5, 0, nz * 0.5, 0.235 * t, 0.23 * t, 0.215 * t);
         quad(f(ax, az, 0.03, up), f(bx, bz, 0.03, up), f(bx, bz, -0.13, up), f(ax, az, -0.13, up), 0, 0.5, 0, 0.25 * t, 0.245 * t, 0.228 * t);
         // the apron: slabs of stone in courses, broken from course to course, and the kerb where the setts begin
-        for (var ro = 0; ro < rowsN; ro++) { var r0 = -0.13 + (back + 0.13) * ro / rowsN, r1 = -0.13 + (back + 0.13) * (ro + 1) / rowsN + 0.012, sl = Math.max(2, Math.round(L / 0.6)); for (var sk = 0; sk < sl; sk++) { var u0 = Math.max(0, (sk - (ro % 2) * 0.5) / sl), u1 = sk === sl - 1 ? 1 : (sk + 1 - (ro % 2) * 0.5) / sl - 0.012 / L, tt = 0.86 + 0.26 * hsh(i * 9 + sk, ro, 6);
+        for (var ro = 0; ro < rowsN; ro++) { var r0 = -0.13 + (back + 0.13) * ro / rowsN, r1 = -0.13 + (back + 0.13) * (ro + 1) / rowsN + 0.012, sl = Math.max(2, Math.round(L / 0.6)); for (var sk = 0; sk < sl; sk++) { var u0 = Math.max(0, (sk - (ro % 2) * 0.5) / sl), u1 = sk === sl - 1 ? 1 : (sk + 1 - (ro % 2) * 0.5) / sl - 0.012 / L, tt = 0.90 + 0.18 * hsh(i * 9 + sk, ro, 6);
           quad(f(ax + dx * u0, az + dz * u0, r0, on), f(ax + dx * u1, az + dz * u1, r0, on), f(ax + dx * u1, az + dz * u1, r1, on), f(ax + dx * u0, az + dz * u0, r1, on), 0, 0.5, 0, 0.185 * tt, 0.176 * tt, 0.158 * tt); } }
-        quad(f(ax, az, -0.13, on - 0.005), f(bx, bz, -0.13, on - 0.005), f(bx, bz, back, on - 0.005), f(ax, az, back, on - 0.005), 0, 0.5, 0, 0.085, 0.08, 0.072);
-        quad(f(ax, az, back, on), f(bx, bz, back, on), f(bx, bz, back, top - 0.06), f(ax, az, back, top - 0.06), -nx * 0.5, 0, -nz * 0.5, 0.15 * t, 0.142 * t, 0.128 * t);
+        quad(f(ax, az, back, on), f(bx + dx * 0.02, bz + dz * 0.02, back, on), f(bx + dx * 0.02, bz + dz * 0.02, back, top - 0.06), f(ax, az, back, top - 0.06), -nx * 0.3, 0.55, -nz * 0.3, 0.165 * t, 0.158 * t, 0.142 * t);
         if ((i >> 1) % 2 === 0) { var cx = ax - nx * 0.24, cz = az - nz * 0.24, R = 0.052, H = 0.115; for (var k = 0; k < 6; k++) { var u = k / 6 * 6.2832, v = (k + 1) / 6 * 6.2832, m = (u + v) / 2, cu = Math.cos(u) * R, su = Math.sin(u) * R, cv = Math.cos(v) * R, sv = Math.sin(v) * R;
           quad([cx + cv, on, cz + sv], [cx + cu, on, cz + su], [cx + cu * 1.25, on + H, cz + su * 1.25], [cx + cv * 1.25, on + H, cz + sv * 1.25], Math.cos(m) * 0.5, 0, Math.sin(m) * 0.5, 0.075, 0.078, 0.08); quad([cx, on + H, cz], [cx + cv * 1.25, on + H, cz + sv * 1.25], [cx + cu * 1.25, on + H, cz + su * 1.25], [cx, on + H, cz], 0, 0.5, 0, 0.11, 0.112, 0.115); } }
       }
@@ -227,10 +247,18 @@
   function lay(c) {
     var C = CM.open('nijmegen'); if (!C) { console.warn('Nijmegen: no data (assets/maps/nijmegen122.data.js, built by tools/citymap122/nijmegen)'); return; }
     C.main = C.main0 || (C.main0 = C.main); decks(C); standIn(C);
-    var was = { ground: CM.ground, house: CM.house, dress: CM.dress, line: CM.line, _roof: CM._roof, viaduct: CM.viaduct }; HOUSE = CM.house; CM.ground = ground; CM.house = house; CM.dress = dress;
+    var was = { ground: CM.ground, house: CM.house, dress: CM.dress, line: CM.line, _roof: CM._roof, viaduct: CM.viaduct, access: CM.access }; HOUSE = CM.house; CM.ground = ground; CM.house = house; CM.dress = dress;
     CM.line = function () { return 0; };                                           // no ruined fronts between the houses, no slates off the roofs
     CM._roof = function (S, cells, on, f, style, gone, rr) { return style === 'flat' || gone > 0.1 ? was._roof(S, cells, on, f, style, gone, rr) : roof(S, cells, on, f); };
     CM.viaduct = function () {};                                                     // the railway runs on a bank of earth; its decks over the streets are drawn with the quay
+    // the pass that gives every room a way in, once the whole town stands, keeps the stairs' rule here: no way leads under a flight, and a
+    // wall there is no place for a door (a neighbour built later can wall up the very door `doorways` counted on)
+    CM.access = function (S, T, start) {
+      var cross = S.canCross, mat = S.wallMat, E4 = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+      S.canCross = function (x, z, L, dx, dz) { return cross.call(S, x, z, L, dx, dz) && !S.underFlight(x, z, L, dx, dz); };
+      S.wallMat = function (x, z, L, e) { return S.underFlight(x, z, L, E4[e][0], E4[e][1]) ? 0 : mat.call(S, x, z, L, e); };
+      try { return was.access.call(CM, S, T, start); } finally { delete S.canCross; delete S.wallMat; }
+    };
     try { CM.lay(c, 'nijmegen'); } finally { for (var k in was) CM[k] = was[k]; }
     c.T._dryEdge122 = window.game && window.game.mapDef;                              // nobody walks off a deck or the quay (`Unit._dryStep122`)
     if (window.document) C.main = straight(C);
@@ -260,7 +288,7 @@
       },
       forces: {
         1: { id: 'uk_rifle_44', name: 'Grenadier Guards, with the 505th Parachute Infantry', att: { uk_sherman: 2, uk_mmg: 1, uk_3in: 1, uk_piat: 1, uk_re: 1, uk_6pdr: 1, uk_snip: 1 } },
-        2: { id: 'ger_ss_44', name: 'Kampfgruppe Euling', att: { ger_88: 1, ger_f20: 1, ger_8cm: 2, ger_pion: 2, ger_smgs: 2, ger_schreck: 1, ger_snip: 1 } },
+        2: { id: 'ger_ss_44', name: 'Kampfgruppe Euling', str: 0.6, att: { ger_88: 1, ger_f20: 1, ger_8cm: 2, ger_pion: 2, ger_smgs: 2, ger_schreck: 1, ger_snip: 1 } },
       },
     },
     terrain: lay,

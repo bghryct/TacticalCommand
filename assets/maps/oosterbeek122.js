@@ -130,8 +130,16 @@
   function dress(c, C, off) {
     var K = C.kind, V = C.cov, S = c.STR, M = window.Structures, H = C.h, x, z, i, u, v, n;
     var flags = C.D.objectives.map(function (q) { return [Math.floor(q[2]), Math.floor(q[3])]; });
-    var put = function (a, b, t) { if (a < 1 || b < 1 || a > N - 2 || b > N - 2) return false; var k = K[b * N + a]; if (k !== YARD || flags.some(function (f) { return Math.abs(f[0] - a) < 2 && Math.abs(f[1] - b) < 2; })) return false; a += off; b += off; if (S && S.mask[b * c.G + a]) return false;
-      for (var e = 0; S && e < 4; e++) { var q = S.wallKind(a, b, 0, e); if (S.wallMat(a, b, 0, e) && (q === M.K_DOOR || q === M.K_ARCH)) return false; } c.put(a, b, t); return true; };
+    var may = function (a, b) { if (a < 1 || b < 1 || a > N - 2 || b > N - 2) return false; var k = K[b * N + a]; if (k !== YARD || flags.some(function (f) { return Math.abs(f[0] - a) < 2 && Math.abs(f[1] - b) < 2; })) return false; a += off; b += off; if (S && S.mask[b * c.G + a]) return false;
+      for (var e = 0; S && e < 4; e++) { var q = S.wallKind(a, b, 0, e); if (S.wallMat(a, b, 0, e) && (q === M.K_DOOR || q === M.K_ARCH)) return false; } return true; };
+    var put = function (a, b, t) { if (!may(a, b)) return false; c.put(a + off, b + off, t); return true; };
+    // garden lines are gathered first (`line`) and laid when all are known (`lines`): a fence or a wall is drawn along the grid, so it stands
+    // only where it runs three cells in a row; where a border goes slantwise the same line is a hedge, and one or two cells alone are nothing
+    var LN = new Uint8Array(N * N), KIND = [0, 'hedge', 'fence', 'lowwall'], line = function (a, b, t) { if (may(a, b)) LN[b * N + a] = KIND.indexOf(t); };
+    var lines = function () { var q, seen = new Uint8Array(N * N), run = function (p, d, t) { var k = 1, a; for (a = p - d; LN[a] === t; a -= d) k++; for (a = p + d; LN[a] === t; a += d) k++; return k; }, was = LN.slice();
+      for (q = 0; q < N * N; q++) if (LN[q] > 1 && run(q, 1, LN[q]) < 3 && run(q, N, LN[q]) < 3) was[q] = 1;
+      LN = was; for (q = 0; q < N * N; q++) { if (!LN[q] || seen[q]) continue; var g_ = [q]; seen[q] = 1; for (var h = 0; h < g_.length; h++) for (var dz = -1; dz <= 1; dz++) for (var dx = -1; dx <= 1; dx++) { var n_ = g_[h] + dz * N + dx; if (LN[n_] && !seen[n_]) { seen[n_] = 1; g_.push(n_); } }
+        if (g_.length > 2) g_.forEach(function (p) { put(p % N, (p / N) | 0, KIND[LN[p]]); }); } };
     var beside = function (q, k) { return K[q - 1] === k || K[q + 1] === k || K[q - N] === k || K[q + N] === k; }, P = plots(C).plot, far = C.far;
     var broad = function (a, b, fruit) { var s_ = sort(a + off, b + off); return s_ === 0 || (fruit && s_ === 2) ? 'tree' : 'oak'; };      // no poplars but by the river
     var HS = C.D.landmarks[0], inPark = function (a, b) { return Math.max(Math.abs(a + 0.5 - HS.x) - HS.w / 2, Math.abs(b + 0.5 - HS.z) - HS.d / 2); };
@@ -156,11 +164,11 @@
       else if (v === GARDEN) {
         var o = P[i], kn = o ? hsh(o, 5, 73) : 1; if (C.path[i]) continue;                                         // the way to the door and the gate in the hedge stay open
         if (HS && u < 0.30 && inPark(x, z) > 1.2 && inPark(x, z) < 4.5 && !(z < HS.z && Math.abs(x + 0.5 - HS.x) < 3)) { put(x, z, 'bush'); continue; }                                        // rhododendrons round the Hartenstein
-        if (beside(i, STREET)) { if (u < 0.92) { if (kn < 0.50) put(x, z, 'hedge'); else if (kn < 0.66) put(x, z, 'lowwall'); else if (kn < 0.82) put(x, z, 'fence'); else if (u < 0.10) put(x, z, 'bush'); } continue; }      // each plot its own front: a clipped hedge, a wall, a fence, or open lawn
+        if (beside(i, STREET)) { if (u < 0.92) { if (kn < 0.50) line(x, z, 'hedge'); else if (kn < 0.66) line(x, z, 'lowwall'); else if (kn < 0.82) line(x, z, 'fence'); else if (u < 0.10) put(x, z, 'bush'); } continue; }      // each plot its own front: a clipped hedge, a wall, a fence, or open lawn
         var pr = P[i + 1], pd = P[i + N], q_ = pr && pr !== o ? pr : pd && pd !== o ? pd : 0, out = !q_ && ((K[i + 1] === YARD && V[i + 1] !== GARDEN) || (K[i - 1] === YARD && V[i - 1] !== GARDEN) || (K[i + N] === YARD && V[i + N] !== GARDEN) || (K[i - N] === YARD && V[i - N] !== GARDEN));
         if (o && q_ && !(far[i] < 2 && far[pr && pr !== o ? i + 1 : i + N] < 2)) {                                 // between two gardens; the passage between two houses stays free
-          var kb = hsh(Math.min(o, q_), Math.max(o, q_), 74); if (u < 0.90) { if (kb < 0.40) put(x, z, 'hedge'); else if (kb < 0.62) put(x, z, 'fence'); else if (kb < 0.68) put(x, z, 'lowwall'); else if (u < 0.22) put(x, z, 'bush'); } continue; }
-        if (o && out) { if (kn < 0.30 && u < 0.85) put(x, z, 'hedge'); else if (kn < 0.55 && u < 0.85) put(x, z, 'fence'); else if (u < 0.16) put(x, z, 'bush'); continue; }
+          var kb = hsh(Math.min(o, q_), Math.max(o, q_), 74); if (u < 0.90) { if (kb < 0.40) line(x, z, 'hedge'); else if (kb < 0.62) line(x, z, 'fence'); else if (kb < 0.68) line(x, z, 'lowwall'); else if (u < 0.22) put(x, z, 'bush'); } continue; }
+        if (o && out) { if (kn < 0.30 && u < 0.85) line(x, z, 'hedge'); else if (kn < 0.55 && u < 0.85) line(x, z, 'fence'); else if (u < 0.16) put(x, z, 'bush'); continue; }
         if (far[i] > 1 || !o) { if (u < 0.050) put(x, z, broad(x, z, true)); else if (u < 0.085) put(x, z, 'bush'); else if (u < 0.0868) put(x, z, 'crate'); else if (u < 0.088) put(x, z, 'cart'); }
       } else if (v === LAWN) { if (u < 0.007) put(x, z, 'oak'); else if (HS && u > 0.80 && inPark(x, z) > 1.2 && inPark(x, z) < 4 && !(z < HS.z && Math.abs(x + 0.5 - HS.x) < 3)) put(x, z, 'bush'); }
       else if (v === MEADOW) { if (z > 285 ? u < 0.0016 : u < 0.012) put(x, z, z < 285 ? broad(x, z) : u < 0.0008 ? 'tree' : 'bush'); }
@@ -170,6 +178,7 @@
       else if (v === FARM) { if (u < 0.05) put(x, z, u < 0.02 ? 'haystack' : u < 0.035 ? 'cart' : 'crate'); }
       else if (v === DIKE || v === HEATH) { if (u < 0.006) put(x, z, 'bush'); }
     }
+    lines();
     if (c.sow) C.D.ponds122 = C.D.ponds122 || (function () { var o = []; for (var q = 0; q < N * N; q += 3) if (V[q] === POND) o.push([q % N, (q / N) | 0]); return o; })();
     if (c.sow) C.D.ponds122.forEach(function (p) { c.sow(p[0] + off, p[1] + off, 1, 'reeds', 0.7); });
   }
@@ -281,8 +290,8 @@
   // Sources: pegasusarchive.org ("The Battle of Arnhem": Oosterbeek, 20 to 25 September; the evacuation; the division's order of battle);
   // en.wikipedia "Battle of Arnhem". See .claude/wip122/oosterbeek/NOTES.md.
   (window.CITY_MAPS122 = window.CITY_MAPS122 || []).push({
-    name: 'Oosterbeek 1944 — to scale', era: 'Market Garden', seed: 21944, relief: 0, fold: 0, grid: N, city122: 'oosterbeek', fixedSize: true, air122: 0.45, damp122: true, ready: false,
-    serves122: ['market122:oosterbeek'],
+    name: 'Oosterbeek 1944 — to scale', era: 'Market Garden', seed: 21944, relief: 0, fold: 0, grid: N, city122: 'oosterbeek', fixedSize: true, air122: 0.34, damp122: true, ready: false,
+    serves122: ['market122:oosterbeek'], days122: [0, 6],      // the campaign's days (0 = the 17th): this ground when the Germans attack, until the 23rd
     wrecks122: ['stug', 'frb1bis', 'frb1bis', 'opelblitz', 'stug'],
     credits: 'Laid on the 1:25,000 survey of 1940 (Kadaster) · © OpenStreetMap contributors (ODbL) · heights: AHN (CC0) · river and dikes checked on air photographs of the Netherlands Institute of Military History (CC BY-SA 4.0)',
     brief: {
@@ -290,15 +299,17 @@
       place: 'Oosterbeek · the Hartenstein and the crossroads',
       weather: 'overcast', player: 1, attacker: 2,
       situation: 'Fifth day. What is left of the division has drawn in round Oosterbeek, about three and a half thousand men on three miles of front, with their backs to the Rhine. Headquarters is in the cellar of the Hartenstein hotel. The dressing stations at the crossroads are full, and the line runs through the gardens in front of them.',
-      mission: 'Hold the Hartenstein and the crossroads. The Second Army is over the Waal at Nijmegen and its guns can already reach us; while there is a perimeter here, there is a bridgehead for them to come to.',
-      intel: 'Spindler’s battle groups of 9. SS-Panzer from the Arnhem side, Krafft in the woods to the north, von Tettau’s mixed battalions from the west with some captured French tanks. They will shell and mortar first and then come in from more than one side, with an assault gun behind each party. They do not like the woods.',
+      mission: 'Hold the Hartenstein and the crossroads, and as much of the ring as will hold. The Second Army is over the Waal at Nijmegen and its guns can already reach us; while there is a perimeter here, there is a bridgehead for them to come to.',
+      intel: 'Spindler’s battle groups of 9. SS-Panzer from the Arnhem side, on the main road and by the river, Krafft in the woods to the north, von Tettau’s mixed battalions from the west with some captured French tanks. They will shell and mortar first and then come in from more than one side, with an assault gun behind each party. They do not like the woods.',
       history: 'They were hit from three sides that day. The crossroads changed hands room by room, the west lost the hill at the Westerbouwing and with it the ferry, and in the north the Borderers put the line right with the bayonet. That evening the Poles dropped at Driel, across a river with no ferry. The perimeter held for four more days.',
     },
     hist122: {
       type: 'laststand', attacker: 2, clockMin: 60, date: '21 September 1944', key: 'Hartenstein', cut122: [1],      // no bombs come up for the perimeter: its dump burnt at ten that morning
       zones: {
-        1: [r(-230, 560, 170, 790, true), r(180, 690, 470, 900, true), r(-220, 830, 180, 1010, true), r(-560, 380, -230, 640, true)],
-        2: [r(-1210, 300, -840, 760), r(-760, 1030, -400, 1190), r(430, 1056, 760, 1190), r(760, 560, 1060, 980)],
+        // the line as it ran that morning: the park, the crossroads, the woods north of the road, the Border's west face, the Weverstraat, the church, the gasworks, the hill at the Westerbouwing with the ferry under it
+        1: [r(-230, 560, 170, 790, true), r(180, 690, 470, 900, true), r(-220, 830, 180, 1010, true), r(-560, 380, -230, 640, true), r(230, 250, 560, 640, true), r(420, -380, 700, -100, true), r(-60, -520, 230, -280, true), r(-520, -960, -180, -640, true)],
+        // von Tettau on the main road and on the river road, Krafft in the woods to the north, Spindler on both sides of the main road from Arnhem and on the river road
+        2: [r(760, 560, 1060, 980), r(-1210, 300, -840, 760), r(430, 1056, 760, 1190), r(-1224, -960, -860, -640), r(960, -160, 1240, 120), r(-760, 1030, -400, 1190)],
       },
       forces: {
         1: { id: 'uk_airl_44', name: '1st Border, 7th King’s Own Scottish Borderers and 10th Parachute Battalion', att: { uk_6pdr: 3, uk_17pdr: 1, uk_mmg: 1, uk_3in: 1, uk_piat: 2, uk_re: 1, uk_snip: 1 } },
@@ -312,17 +323,21 @@
       lose: 'They are across the lawn and at the cellar steps. There is no headquarters any more, only the woods and the river behind them.' },
     deploy: function (o) {
       var d = put_(o);
-      // headquarters and the glider pilots in the park; the hotels at the crossroads; the Borderers north of the road; the Border Regiment west
+      // headquarters and the glider pilots in the park; the hotels at the crossroads; the Borderers north of the road; the Border Regiment west, one of its companies on the hill by the ferry;
+      // what is left of the bridge battalions at the church and the gasworks
       d(-60, 676, 1, ['ukofficer', 'ukramc', 'uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat', 'sniper']); d(30, 720, 1, ['ukmortar3', 'ukmortar3', 'ukpara', 'ukpara', 'qf17pdr']);
       d(372, 812, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat', 'ukvickers']); d(330, 900, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat', 'qf6pdr']); d(350, 730, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'uksapper', 'uksapper']);
       d(-120, 960, 1, ['ukofficer', 'uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat', 'ukvickers']); d(80, 960, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'qf6pdr']);
-      d(-360, 500, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat']); d(-480, 440, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'qf6pdr', 'ukramc']);
-      // Spindler from the village, Krafft from the north, von Tettau from the Koude Herberg. Units and tanks by the sources in NOTES.md;
-      // how many men came at this part of the ring no source says: three to two is BALANCE, not history
-      d(820, 800, 2, ['gerofficer', 'gersani', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(790, 880, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'mg42']); d(800, 660, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(880, 720, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'gerengineer']);
-      d(860, 830, 2, ['stug', 'stug', 'stug']); d(960, 760, 2, ['germortar', 'germortar', 'gerss', 'gerss', 'gersniper']);
-      d(560, 1110, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'schreck']); d(640, 1090, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42']); d(-560, 1110, 2, ['gerofficer', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(-480, 1090, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42']); d(-640, 1080, 2, ['gerhalftrack', 'gerss', 'gerss', 'germortar']);
-      d(-900, 470, 2, ['gerofficer', 'gersani', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']); d(-930, 560, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42', 'gerengineer']); d(-960, 400, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']); d(-920, 650, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']); d(-1010, 480, 2, ['frb1bis', 'frb1bis', 'gerflame', 'gergren', 'gergren']); d(-1060, 560, 2, ['germortar', 'germortar']);
+      d(-360, 500, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat']); d(-480, 440, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukramc']); d(-440, -770, 1, ['ukofficer', 'uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat']);
+      d(590, -215, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat', 'qf6pdr']); d(100, -400, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat']);
+      // Spindler from Arnhem on the main road and the river road, Krafft from the north, von Tettau from the Koude Herberg and, with captured French tanks, at the Westerbouwing.
+      // Units and tanks by the sources in NOTES.md; how many men came at each part of the ring no source says: about four to three is BALANCE, not history
+      d(820, 800, 2, ['gerofficer', 'gersani', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(800, 660, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'mg42']); d(880, 720, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'gerengineer']);
+      d(860, 830, 2, ['stug', 'stug']); d(960, 760, 2, ['germortar', 'germortar', 'gerss', 'gerss', 'gersniper']);
+      d(560, 1110, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'schreck']); d(-560, 1110, 2, ['gerofficer', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(-640, 1080, 2, ['gerhalftrack', 'gerss', 'gerss', 'germortar']);
+      d(-900, 470, 2, ['gerofficer', 'gersani', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']); d(-930, 560, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42', 'gerengineer']); d(-1060, 560, 2, ['germortar', 'germortar']);
+      d(-910, -760, 2, ['gerofficer', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']); d(-930, -700, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']); d(-1010, -770, 2, ['frb1bis', 'frb1bis', 'gerflame', 'gergren', 'gergren']);
+      d(1010, -60, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(1050, 20, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42']); d(1110, -40, 2, ['stug']);
     },
   });
 
@@ -330,7 +345,7 @@
   (function () {
     var base = window.CITY_MAPS122[window.CITY_MAPS122.length - 1];
     window.CITY_MAPS122.push(Object.assign({}, base, {
-      name: 'Oosterbeek 1944 — the old church', seed: 25944, serves122: ['market122:oosterbeek'],
+      name: 'Oosterbeek 1944 — the old church', seed: 25944, serves122: ['market122:oosterbeek'], days122: [7, 9],
       brief: {
         op: 'MARKET GARDEN', date: '25 September 1944', hour: 9 * 60 + 30, clock: 45,
         place: 'Oosterbeek · the Benedendorpsweg, from the church to the gasworks',
@@ -346,6 +361,10 @@
         forces: { 1: { id: 'uk_para_44', name: 'Lonsdale Force and the Airlanding Light Regiment', att: { uk_6pdr: 2, uk_mmg: 1, uk_3in: 1, uk_piat: 1, uk_snip: 1 } }, 2: { id: 'ger_ss_44', name: 'Kampfgruppen Harder and von Allwörden', att: { ger_zug: 2, ger_stugs: 1, ger_tigers: 0.3, ger_smgs: 1, ger_8cm: 1, ger_pion: 1, ger_snip: 1 } } },
       },
       terrain: layFor(25),
+      // its own seven, in the lower village: on this day the ring's other places were behind the Germans or far from the fight
+      objectives: function (o) {
+        [['A', 'The old church', 553, -250], ['B', 'The gun line', 400, -320], ['C', 'The Weverstraat', 522, 50], ['D', 'The gasworks', 72, -400], ['E', 'The river road', 880, -108], ['F', 'The Fangmanweg', 712, 258], ['G', 'The Kneppelhoutweg', 196, -110]].forEach(function (q) { o.flag(gx_(q[2]) / N, gz_(q[3]) / N, q[1], { tag: q[0], r: 1.2 }); });
+      },
       win: { kind: 'hold', team: 1, flags: ['The old church', 'The gasworks'], until: 40 * 60,
         win: 'The church has lost its roof and the road below it is still ours. After dark there will be white tape through the trees, down to the water.',
         lose: 'There are tanks on the river road. Whatever comes over tonight will find nobody on this bank to fetch.' },
@@ -363,7 +382,7 @@
     // ---- and the third: the other bank. The Poles on the dike at the Driel ferry -----------------------------------------------------
     var P = function (x, y) { return [gx_(x) / N, gz_(y) / N]; };
     window.CITY_MAPS122.push(Object.assign({}, base, {
-      name: 'Driel 1944 — to scale', seed: 22944, serves122: ['market122:driel'],
+      name: 'Driel 1944 — to scale', seed: 22944, serves122: ['market122:driel'], days122: null,
       brief: {
         op: 'MARKET GARDEN', date: '22 September 1944', hour: 10 * 60, clock: 40,
         place: 'Driel · the river dike and the ferry road',
@@ -397,7 +416,7 @@
     }));
     // ---- the fourth: the first evening. Two battalions on two roads, whole houses, and nothing dug ------------------------------------
     window.CITY_MAPS122.push(Object.assign({}, base, {
-      name: 'Oosterbeek 1944 — the first evening', seed: 17944, serves122: ['market122:oosterbeek'], wrecks122: [],
+      name: 'Oosterbeek 1944 — the first evening', seed: 17944, serves122: ['market122:oosterbeek'], days122: [0, 9], wrecks122: [],      // whenever the British attack here
       brief: {
         op: 'MARKET GARDEN', date: '17 September 1944', hour: 17 * 60, clock: 40,
         place: 'Oosterbeek · the Utrechtseweg and the river road',

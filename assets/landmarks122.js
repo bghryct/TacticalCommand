@@ -2652,6 +2652,104 @@
       lay: (S, r) => { const T = S.terrain, hN = q => T.height(clamp(q[0], 0, GRID - 1), clamp(q[1], 0, GRID - 1)); r.deckH = r.opts.deckH !== undefined ? +r.opts.deckH : Math.max(hN(cellOf(r, 1, -1)), hN(cellOf(r, 1, 109))); layDeck(S, r, 0, 3, 0, 108, 'z'); r.baseY = 0; r.deck = 12; },
       seat: waalSeat, parts: waalParts, lodAt: [0, 16, 64], deckSides: true,
     });
+
+    // THE RAILWAY BRIDGE, 1875-79 (J. G. van den Bergh): five lattice girders of 58 m over the northern meadow, rails on top, then three
+    // openings of 136 m over the river. The two outer ones still had their curved trusses of 1879; the middle one, blown on 10 May 1940, was
+    // closed that year with a light bow of 78 m made for the canal bridge at Schalkwijk, on two piers more, plate girders to the old ones.
+    // At the town end P. J. H. Cuypers' bridgehead like a town gate: two brick blocks, a round tower at the outer corner of each, their top
+    // floor taken off by the Germans and flak on the flat roofs. The map lays the deck, its cells and its two tracks (`drawOnly`, `turn`,
+    // `deckH`: the rails, 0.4 m over the floor); local z 0 is the north end. `ruin` over 0.5: as after the frogmen's mine of 29 September,
+    // the bow's town end in the river; the map has to take its cells away there.
+    const RB = { z: [0, 61, 119.6, 174.9, 229, 289.9, 427.8, 448, 526, 553.7, 689.8], ax: 5.1, n: 24, end: 5.0, rise: 13.4, w: 6.3, bow: 13 }, IRON = hex(0x434a45), IROND = mulc(IRON, 0.66), GRANIT = hex(0x716c61), CUYP = hex(0x6c3e2d), PLANK = hex(0x37302a);
+    /** The floor of a railway deck from za to zb: planks and ballast +-w wide, dark beneath, cross girders and brackets every `bay` metres, rails at its edges. */
+    function trackFloor(G, lod, X, f, w, ax, za, zb, bay, c) {
+      const cd = mulc(c, 0.62), n = Math.max(1, Math.round((zb - za) / bay)), m = lod > 1 ? 1 : Math.max(1, Math.round((zb - za) / (lod ? 24 : 12)));
+      for (let i = 0; i < m; i++) { const a = lerp(za, zb, i / m), b = lerp(za, zb, (i + 1) / m); G.deck(() => { for (const q of [[-w, -3.7, PLANK], [-3.7, 3.7, mulc(COL.dust, 0.42)], [3.7, w, PLANK]]) G.quad([X + q[0], f, b], [X + q[1], f, b], [X + q[1], f, a], [X + q[0], f, a], q[2]); }); }
+      G.box(X - w, f - 0.22, za, X + w, f - 0.02, zb, cd, 4 | 8 | 32);
+      if (lod < 2) for (let i = 0; i <= n; i++) { const z = lerp(za, zb, i / n); G.box(X - ax, f - 1.0, z - 0.14, X + ax, f - 0.22, z + 0.14, cd, 3 | 32); if (!lod) for (const s of [-1, 1]) { const p = X + s * ax, q = X + s * w; G.sheet([[p, f - 1.1, z], [q, f - 0.3, z], [q, f - 0.2, z], [p, f - 0.2, z]], cd); } }
+      for (const s of [-1, 1]) { const x = X + s * (w - 0.08); if (lod > 1) { G.sheet([[x, f + 0.3, za], [x, f + 0.3, zb], [x, f + 1.0, zb], [x, f + 1.0, za]], cd); continue; } for (const y of [1.05, 0.55]) G.bar([x, f + y, za], [x, f + y, zb], 0.07, 0.07, c); const k = Math.max(1, Math.round((zb - za) / (lod ? 9 : 3))); for (let i = 0; i <= k; i++) { const z = lerp(za, zb, i / k); G.box(x - 0.05, f, z - 0.05, x + 0.05, f + 1.08, z + 0.05, c, 15); } }
+    }
+    /** ONE OF THE TWO TRUSSES OF 1879 (both sides): upright pairs, thin bars crossing over two panels, the upper chord a flat arch between end posts. */
+    function oldTruss(G, lod, X, h, za, zb, c) {
+      const f = h - 0.4, n = RB.n, ax = RB.ax, a = za + 1.8, b = zb - 1.8, zt = i => lerp(a, b, i / n), y0 = f + 0.12, top = i => y0 + RB.end + RB.rise * 4 * (i / n) * (1 - i / n), cd = mulc(c, 0.72), st = lod > 1 ? 4 : 1;
+      trackFloor(G, lod, X, f, RB.w, ax, za, zb, (b - a) / n, c);
+      for (const s of [-1, 1]) { const x = X + s * ax, P = (i, y) => [x, y, zt(i)]; G.box(x - 0.45, y0 - 1.7, a, x + 0.45, y0, b, c, 63);
+        for (let i = 0; i < n; i += st) G.bar(P(i, top(i) - 0.45), P(i + st, top(i + st) - 0.45), 0.9, 0.95, c, [1, 0, 0]);
+        for (let i = 0; i <= n; i += st) { const z = zt(i), y = top(i) - 0.8; if (!lod) { for (const k of [-0.42, 0.42]) G.box(x - 0.24, y0, z + k - 0.09, x + 0.24, y, z + k + 0.09, c, 15); for (let yy = y0 + 1.2; yy < y - 0.5; yy += 2.1) G.sheet([[x, yy - 0.5, z - 0.42], [x, yy - 0.32, z - 0.42], [x, yy + 0.5, z + 0.42], [x, yy + 0.32, z + 0.42]], cd); } else G.box(x - 0.24, y0, z - (lod > 1 ? 0.3 : 0.42), x + 0.24, y, z + (lod > 1 ? 0.3 : 0.42), c, 15);
+          if (!lod && y > y0 + 7) G.box(x - 0.3, y0 + 5.6, z - 0.55, x + 0.3, y0 + 6.7, z + 0.55, c, 15); }
+        const flat = (p, q, w) => { const L = Math.hypot(q[1] - p[1], q[2] - p[2]) || 1, u = (q[1] - p[1]) / L * w, v = (q[2] - p[2]) / L * w; G.sheet([[x, p[1] - v, p[2] + u], [x, q[1] - v, q[2] + u], [x, q[1] + v, q[2] - u], [x, p[1] + v, p[2] - u]], cd); };
+        if (lod > 1) for (let i = 0; i < n; i += 4) { flat(P(i, y0), P(i + 4, top(i + 4) - 0.9), 0.3); flat(P(i, top(i) - 0.9), P(i + 4, y0), 0.3); }
+        else { const w = lod ? 0.18 : 0.13; for (let i = 0; i < n - 1; i++) { flat(P(i, y0), P(i + 2, top(i + 2) - 0.9), w); flat(P(i, top(i) - 0.9), P(i + 2, y0), w); } flat(P(0, top(0) - 0.9), P(1, y0), w); flat(P(n, top(n) - 0.9), P(n - 1, y0), w); if (!lod) G.bar(P(2, y0 + 6.1), P(n - 2, y0 + 6.1), 0.14, 0.2, cd); } }
+      // from side to side, where there is headroom for a train: struts, their knees, and the crosses that lie between the upper chords
+      const xa = X - ax, xb = X + ax; for (let i = 0; i <= n; i += lod > 1 ? 4 : 1) { const z = zt(i), y = top(i) - 0.5; if (y < y0 + 7.2) continue; if (lod > 1) { G.bar([xa, y, z], [xb, y, z], 0.4, 0.5, cd); continue; } G.box(xa, y - 0.15, z - 0.15, xb, y + 0.15, z + 0.15, cd, 63 & ~12); if (!lod && y > y0 + 9) { G.box(xa, y0 + 6.3, z - 0.12, xb, y0 + 6.6, z + 0.12, cd, 63 & ~12); G.bar([xa, y0 + 6.6, z], [xb, y - 0.2, z], 0.1, 0.12, cd); G.bar([xb, y0 + 6.6, z], [xa, y - 0.2, z], 0.1, 0.12, cd); }
+        const j = i + 1; if (j <= n && top(j) - 0.5 >= y0 + 7.2) { G.bar([xa, y, z], [xb, top(j) - 0.5, zt(j)], 0.14, 0.16, cd); if (!lod) G.bar([xb, y, z], [xa, top(j) - 0.5, zt(j)], 0.14, 0.16, cd); } }
+    }
+    /** A LATTICE GIRDER UNDER THE RAILS, both sides. */
+    function underTruss(G, lod, X, h, za, zb, c) {
+      const f = h - 0.4, n = 13, ax = 2.7, a = za + 0.5, b = zb - 0.5, zt = i => lerp(a, b, i / n), y1 = f - 0.35, y0 = f - 6.1, cd = mulc(c, 0.72); trackFloor(G, lod, X, f, RB.w, ax, za, zb, (b - a) / n, c);
+      for (const s of [-1, 1]) { const x = X + s * ax; G.box(x - 0.3, y1 - 0.55, a, x + 0.3, y1, b, c, 63); G.box(x - 0.3, y0, a, x + 0.3, y0 + 0.5, b, c, 63); const st = lod > 1 ? 3 : 1, w = lod > 1 ? 0.26 : 0.15; for (let i = 0; i <= n; i += st) G.box(x - 0.17, y0 + 0.5, zt(i) - 0.13, x + 0.17, y1 - 0.55, zt(i) + 0.13, c, 15);
+        const flat = (z0, ya, z1, yb) => { const L = Math.hypot(yb - ya, z1 - z0), u = (yb - ya) / L * w, v = (z1 - z0) / L * w; G.sheet([[x, ya - v, z0 + u], [x, yb - v, z1 + u], [x, yb + v, z1 - u], [x, ya + v, z0 - u]], cd); }; for (let i = 0; i < n; i += st) { const p = zt(i), q = zt(Math.min(n, i + st)), m = (p + q) / 2; flat(p, y0 + 0.4, q, y1 - 0.4); flat(p, y1 - 0.4, q, y0 + 0.4); if (!lod) { flat(p, (y0 + y1) / 2, m, y1 - 0.4); flat(m, y1 - 0.4, q, (y0 + y1) / 2); flat(p, (y0 + y1) / 2, m, y0 + 0.4); flat(m, y0 + 0.4, q, (y0 + y1) / 2); } } }
+      if (lod < 2) for (let i = 0; i <= n; i += lod ? 3 : 1) { const z = zt(i); G.box(X - ax, y0 + 0.1, z - 0.1, X + ax, y0 + 0.35, z + 0.1, cd, 63 & ~12); if (!lod) { G.bar([X - ax, y0 + 0.3, z], [X + ax, y1 - 0.5, z], 0.1, 0.12, cd); G.bar([X + ax, y0 + 0.3, z], [X - ax, y1 - 0.5, z], 0.1, 0.12, cd); } }
+    }
+    /** THE BOW OF 1940: a deep plate girder with its stiffeners, a slender arch over it, uprights between; paths on brackets outside. */
+    function bow1940(G, lod, X, h, za, zb, c) {
+      const f = h - 0.4, ax = 3.35, n = 12, a = za + 0.6, b = zb - 0.6, zt = i => lerp(a, b, i / n), y1 = f + 0.9, y0 = f - 1.7, top = i => y1 + RB.bow * 4 * (i / n) * (1 - i / n), cd = mulc(c, 0.7), st = lod > 1 ? 2 : 1;
+      trackFloor(G, lod, X, f, RB.w, ax, za, zb, (b - a) / n, c);
+      for (const s of [-1, 1]) { const x = X + s * ax; G.box(x - 0.16, y0, a, x + 0.16, y1, b, c, 63); for (const y of [y0, y1 - 0.12]) G.box(x - 0.36, y, a, x + 0.36, y + 0.12, b, c, 63); if (lod < 2) { const k = lod ? 24 : 48; for (let i = 0; i <= k; i++) { const z = lerp(a, b, i / k); G.box(x + s * 0.16 - 0.17, y0 + 0.12, z - 0.05, x + s * 0.16 + 0.17, y1 - 0.12, z + 0.05, mulc(c, 1.12), 15); } }
+        for (let i = 0; i < n; i += st) G.bar([x, top(i), zt(i)], [x, top(i + st), zt(i + st)], 0.75, 0.7, c, [1, 0, 0]); for (let i = 1; i < n; i += st) G.box(x - 0.22, y1, zt(i) - 0.3, x + 0.22, top(i) - 0.2, zt(i) + 0.3, c, 15); if (lod < 2) for (const y of [y1 + 3.4, y1 + 6.8]) { let i0 = 1, i1 = n - 1; while (i0 < n && top(i0) < y + 0.6) i0++; while (i1 > 0 && top(i1) < y + 0.6) i1--; if (i1 > i0) G.box(x - 0.1, y - 0.14, zt(i0), x + 0.1, y + 0.14, zt(i1), cd, 63); } }
+      for (let i = 1; i < n; i += st) { const y = top(i); if (y < f + 7) continue; G.box(X - ax, y - 0.25, zt(i) - 0.2, X + ax, y + 0.25, zt(i) + 0.2, c, 63 & ~12); if (lod < 2 && i + 1 < n && top(i + 1) >= f + 7) { G.bar([X - ax, y, zt(i)], [X + ax, top(i + 1), zt(i + 1)], 0.2, 0.22, cd); G.bar([X + ax, y, zt(i)], [X - ax, top(i + 1), zt(i + 1)], 0.2, 0.22, cd); } }
+    }
+    const plateSpan = (G, lod, X, h, za, zb, c) => { const f = h - 0.4; trackFloor(G, lod, X, f, RB.w, 2.6, za, zb, 3.4, c); for (const s of [-1, 1]) { const x = X + s * 2.6; G.box(x - 0.3, f - 2.3, za + 0.2, x + 0.3, f - 0.24, zb - 0.2, c, 63); if (!lod) { const k = Math.round((zb - za) / 1.7); for (let i = 0; i <= k; i++) { const z = lerp(za + 0.4, zb - 0.4, i / k); G.box(x + s * 0.3 - 0.12, f - 2.2, z - 0.05, x + s * 0.3 + 0.12, f - 0.3, z + 0.05, mulc(c, 1.12), 15); } } } };
+
+    /** A pier of 1879: a long foot with round ends, a domed shoulder, the shaft, its cap; `y1` its top, `low` for the small ones in the meadow. */
+    function oldPier(G, lod, X, z, y1, low) { const c = GRANIT, dk = mulc(c, 0.55), tr = mulc(c, 1.12); if (low) { ovalPier(G, lod, X, z, 4.6, [[-1.5, 2.5, dk], [4.6, 2.3], [5.0, 1.75]], c); ovalPier(G, lod, X, z, 3.9, [[4.6, 1.8], [y1 - 0.5, 1.6], [y1 - 0.45, 1.85, tr], [y1, 1.85, tr]], c); return; }
+      ovalPier(G, lod, X, z, 10.2, [[-9, 5.4, COL.deep], [-0.3, 4.8, dk], [1.0, 4.5, dk], [1.05, 4.3], [5.4, 3.9], [6.0, 3.5], [6.4, 2.6]], c); ovalPier(G, lod, X, z, 5.8, [[5.6, 2.95], [y1 - 0.55, 2.7], [y1 - 0.5, 3.0, tr], [y1, 3.0, tr]], c); }
+    /** One of the two of 1940: concrete, a block on steel piling, a narrow shaft. */
+    function newPier(G, lod, X, z, y1, down) { const c = mulc(COL.conc, 0.62), pc = hex(0x2a2521); G.box(X - 6.4, 1.2, z - 2.6, X + 6.4, down ? 2.6 : 4.2, z + 2.6, c, 31); if (!down) G.box(X - 4.7, 4.2, z - 1.35, X + 4.7, y1 - 0.5, z + 1.35, c, 15); if (!down) G.box(X - 5.0, y1 - 0.5, z - 1.6, X + 5.0, y1, z + 1.6, mulc(c, 1.1), 63); if (lod > 1) { G.box(X - 7.2, -8, z - 3.4, X + 7.2, 1.3, z + 3.4, pc, 31); return; }
+      G.box(X - 7.0, -8, z - 3.2, X + 7.0, 1.25, z + 3.2, mulc(pc, 0.7), 31); const k = lod ? 0.9 : 0.45; for (let x = -7; x <= 7; x += k) for (const s of [-1, 1]) G.box(X + x - 0.12, -8, z + s * 3.3 - 0.12, X + x + 0.12, 1.4, z + s * 3.3 + 0.12, pc, 31); for (let q = -3; q <= 3; q += k) for (const s of [-1, 1]) G.box(X + s * 7.1 - 0.12, -8, z + q - 0.12, X + s * 7.1 + 0.12, 1.4, z + q + 0.12, pc, 31); }
+    /** CUYPERS' BRIDGEHEAD: the wall that takes the last truss, a block each side of the tracks, its round tower toward the river. */
+    function cuypHead(G, lod, X, h, r) {
+      const c = CUYP, tr = hex(0x85796a), f = h - 0.4, z0 = 688.2, z1 = 696.4, xi = 6.3, xo = 12.4, roof = f + 7.2, par = f + 8.1, key = 1711, foot = -1;
+      G.box(X - xi - 0.2, foot, 689.7, X + xi + 0.2, h - 2.6, 697.5, c, 1 | 2 | 16); G.box(X - xi, h - 2.6, 691.6, X + xi, f - 0.06, 697.5, mulc(tr, 0.8), 2 | 16); for (const s of [-1, 1]) G.box(X + s * RB.ax - 0.8, h - 2.6, 690, X + s * RB.ax + 0.8, h - 2.05, 691.4, IROND, 31); G.plain(() => { G.box(X - xi, h - 2.95, 689.5, X + xi, h - 2.6, 690.1, tr, 63); if (lod < 2) for (const y of [4.6, 8.8]) G.box(X - xi - 0.1, y, 689.56, X + xi + 0.1, y + 0.3, 689.8, tr, 1 | 2 | 16 | 32); });
+      const slit = lod > 1 ? 0 : 2;
+      for (const s of [-1, 1]) { const x0 = Math.min(X + s * xi, X + s * xo), x1 = Math.max(X + s * xi, X + s * xo), C = [[x0, z1], [x1, z1], [x1, z0], [x0, z0]];
+        for (let e = 0; e < 4; e++) { const a = C[e], b = C[(e + 1) % 4], river = e === 2, track = s > 0 ? e === 3 : e === 1; on(G, a, b, 0, L => {
+            face(G, -L / 2, L / 2, foot, f - 0.5, null, 0, c); G.plain(() => { G.box(-L / 2 - 0.1, f - 0.55, -0.1, L / 2 + 0.1, f - 0.2, 0.14, tr, 1 | 4 | 8 | 16 | 32); if (lod < 2) for (const y of [4.6, 8.8]) G.box(-L / 2 - 0.08, y, -0.05, L / 2 + 0.08, y + 0.3, 0.12, tr, 1 | 4 | 8 | 16 | 32); });
+            const T = { n: river ? 2 : track ? 2 : 3, w: 0.42, sill: 1.5, head: 3.0, top: 'flat', th: 0.6, col2: COL.dark, trim: tr, frame: 0.12 }; G.push(0, f - 0.2, 0); storey(G, L, 0, 3.7, slit ? Object.assign({}, T, e ? {} : { n: 2, w: 0.36 }) : { n: 0 }, 0, c, lod, r, key + e + s * 7); storey(G, L, 3.7, 7.0, slit ? Object.assign({}, T, { sill: 0.7, head: 2.2 }) : { n: 0 }, 0, c, lod, r, key + 20 + e + s * 7); G.pop();
+            G.plain(() => { G.box(-L / 2 - 0.05, f + 3.4, -0.05, L / 2 + 0.05, f + 3.62, 0.09, tr, 1 | 4 | 8 | 16 | 32); }); if (!lod) for (let k = 0, n = Math.round(L / 0.8); k < n; k++) { const x = -L / 2 + (k + 0.5) * L / n; G.box(x - 0.16, roof - 0.75, 0, x + 0.16, roof - 0.05, 0.26, c, 1 | 4 | 8 | 32); }
+            G.box(-L / 2 - 0.28, roof - 0.05, -0.35, L / 2 + 0.28, par - 0.5, 0.28, c, 63); merlons(G, L, par - 0.5, 0.28, c, lod, null, 0, { ruin: 0, seed: 1 }, key + 40 + e); }); }
+        G.box(x0 + 0.2, roof - 0.3, z0 + 0.2, x1 - 0.2, roof, z1 - 0.2, mulc(COL.concD, 0.55), 16);
+        // the way in from the track, at the back
+        on(G, C[0], C[1], f, L => G.plain(() => { const d = 0; G.quad([d - 0.55, 0, 0.03], [d + 0.55, 0, 0.03], [d + 0.55, 2.1, 0.03], [d - 0.55, 2.1, 0.03], COL.dark); G.box(d - 0.75, 2.1, -0.05, d + 0.75, 2.4, 0.09, tr, 63); }));
+        // the tower: cut down to the level of the roof, a ring of brick round its platform
+        const tx = X + s * 12.1, tz = 688.8, R = 2.0, n = lod > 1 ? 8 : lod ? 12 : 20; G.frustum(tx, tz, foot, roof + 0.1, R * 1.06, R, n, c, 0); G.frustum(tx, tz, roof - 0.5, roof + 0.05, R, R + 0.3, n, c, 0); G.frustum(tx, tz, roof + 0.05, par - 0.5, R + 0.3, R + 0.3, n, c, 0); { const m = Math.max(5, n / 2); for (let i = 0; i < m; i++) { const q = i / m * TAU; G.push(tx + Math.cos(q) * (R + 0.06), 0, tz + Math.sin(q) * (R + 0.06), -q + Math.PI / 2); G.box(-0.42, par - 0.55, -0.24, 0.42, par + 0.75, 0.24, c, 31); G.pop(); } }
+        G.poly(Array.from({ length: n }, (_, i) => { const q = -i / n * TAU; return [tx + Math.cos(q) * (R + 0.1), par - 0.75, tz + Math.sin(q) * (R + 0.1)]; }), mulc(COL.concD, 0.5)); if (lod < 2) for (const y of [3.4, 8.4, f + 1.7, f + 4.6]) for (const q of [-1.571, s > 0 ? -0.4 : -2.74]) { G.push(tx + Math.cos(q) * R * 1.045, y, tz + Math.sin(q) * R * 1.045, Math.PI / 2 - q); G.plain(() => { G.box(-0.2, 0, -0.3, 0.2, 1.35, 0.03, COL.dark, 1); G.box(-0.32, -0.16, -0.3, 0.32, 0, 0.08, tr, 63); }); G.pop(); }
+        G.frustum(X + s * 12.3, 696.1, foot, roof - 0.7, 1.1, 1.05, lod ? 7 : 12, c, 0); G.plain(() => G.frustum(X + s * 12.3, 696.1, roof - 0.7, roof + 0.7, 1.25, 0.05, lod ? 7 : 12, mulc(COL.slate, 0.8), 0)); }
+      const wg = r.wing; if (wg) for (const side of wg) for (let i = 0; i < side.length - 1; i++) { const a = side[i], b = side[i + 1], y0 = Math.min(a.lo, b.lo) - 1.2, y1 = Math.min(h - 0.2, Math.max(a.hi, b.hi) + 0.9); if (y1 - y0 < 1.5) continue; const flip = b.x > a.x, A = flip ? [b.x, b.z] : [a.x, a.z], B = flip ? [a.x, a.z] : [b.x, b.z]; on(G, A, B, y0, L => { G.box(-L / 2 - 0.1, 0, -0.8, L / 2 + 0.1, y1 - y0, 0, c, 31); G.plain(() => G.box(-L / 2 - 0.15, y1 - y0 - 0.2, -0.95, L / 2 + 0.15, y1 - y0 + 0.08, 0.14, tr, 63)); }); }
+    }
+    function railParts(r) {
+      const h = r.deck, X = 9, Z = RB.z, c = IRON, down = r.ruin > 0.5, over = [h - 2.4, h - 6.95];
+      const approach = (i0, i1) => (G, lod) => { G.nk = 0.5; for (let i = i0; i < i1; i++) underTruss(G, lod, X, h, i ? Z[i] : 0.4, i === 4 ? Z[5] - 2.6 : Z[i + 1], c); G.nk = 1; for (let i = Math.max(1, i0); i < i1 + (i1 < 5 ? 1 : 0); i++) if (i !== i0 || i0 === 0) oldPier(G, lod, X, Z[i], over[1], true);
+        if (!i0) { const st = GRANIT, tr = mulc(st, 1.12), f = h - 0.4; G.box(X - 7.4, -1, -8, X + 7.4, over[1], 1.4, st, 31); G.box(X - 7.4, over[1], -8, X + 7.4, f - 0.05, -0.1, st, 31); for (const s of [-1, 1]) { G.box(X + s * 7.6 - 1.3, f - 0.4, -7.6, X + s * 7.6 + 1.3, f + 1.7, -0.2, st, 31); G.box(X + s * 7.6 - 1.45, f + 1.7, -7.75, X + s * 7.6 + 1.45, f + 2.0, -0.05, tr, 63); } G.nk = 0.5; trackFloor(G, lod, X, f, RB.w, 2.7, -8, 0.4, 4, c); G.nk = 1; } };
+      const shoes = (G, z, ax) => G.plain(() => { for (const s of [-1, 1]) G.box(X + s * ax - 0.6, over[0], z - 0.7, X + s * ax + 0.6, over[0] + 0.45, z + 0.7, IROND, 31); });
+      const river = z => (G, lod) => { oldPier(G, lod, X, z, over[0]); if (lod < 2) { if (z < 600) shoes(G, z + 1.6, RB.ax); shoes(G, z - 1.6, z < 300 ? 2.7 : RB.ax); } };
+      return [['meadow 1', approach(0, 2)], ['meadow 2', (G, lod) => { approach(2, 5)(G, lod); const z = Z[5], st = GRANIT; G.box(X - 4.4, 5, z - 4.6, X + 4.4, over[1], z - 1.8, st, 31); }],
+        ['truss north', (G, lod) => { G.nk = 0.5; oldTruss(G, lod, X, h, Z[5] - 0.2, Z[6], c); G.nk = 1; river(Z[5])(G, lod); river(Z[6])(G, lod); const st = GRANIT; for (const s of [-1, 1]) { G.box(X + s * 7.9 - 1.25, over[0], Z[5] - 1.5, X + s * 7.9 + 1.25, h + 1.8, Z[5] + 1.5, st, 31); G.box(X + s * 7.9 - 1.4, h + 1.8, Z[5] - 1.65, X + s * 7.9 + 1.4, h + 2.1, Z[5] + 1.65, mulc(st, 1.12), 63); } }],
+        ['middle', (G, lod) => { G.nk = 0.5; plateSpan(G, lod, X, h, Z[6], Z[7], c); if (!down) { bow1940(G, lod, X, h, Z[7], Z[8], mulc(c, 1.12)); plateSpan(G, lod, X, h, Z[8], Z[9], c); } else { const q = Math.asin((h - 0.6) / 80), C = Math.cos(q), s = Math.sin(q); G.frame([0, h - 2.1, Z[7]], [1, 0, 0], [0, C, s], [0, -s, C]); bow1940(G, lod, X, 2.1, 0.8, Z[8] - Z[7] + 0.8, mulc(c, 1.12)); G.pop(); G.frame([0, h - 2.4, Z[9]], [1, 0, 0], [0, 0.72, -0.694], [0, 0.694, 0.72]); plateSpan(G, lod, X, 2.4, Z[8] - Z[9] + 4, -1.2, c); G.pop(); } G.nk = 1; newPier(G, lod, X, Z[7], over[0]); newPier(G, lod, X, Z[8], over[0], down); }],
+        ['truss south', (G, lod) => { G.nk = 0.5; oldTruss(G, lod, X, h, Z[9], Z[10] + 1.4, c); G.nk = 1; river(Z[9])(G, lod); }],
+        ['bridgehead', (G, lod) => cuypHead(G, lod, X, h, r)]];
+    }
+    /** The water's level, the rails' height over it, the bank along the two walls that run down from the towers to the quay. */
+    function railSeat(r, T) {
+      if (r.deckH === undefined) r.deckH = r.opts.deckH !== undefined ? +r.opts.deckH : r.baseH; r.baseY = T.waterY === undefined ? 0 : T.waterY; r.deck = Math.max(9, (r.deckH * HSCALE - r.baseY) / U); if (r.drawOnly) turnedDeck(r);
+      const th = r.turn ? -r.turn * Math.PI / 180 : (r.rot & 3) * Math.PI / 2, C = Math.cos(th), s = Math.sin(th), g = (x, z) => { const a = (x - 9) * U, b = (z - 345) * U, X = r.mid[0] + a * C - b * s, Z = r.mid[1] + a * s + b * C; return ((L122.groundAt ? L122.groundAt(T, X, Z) : T.heightAt(X, Z)) - r.baseY) / U; };
+      r.wing = [-1, 1].map(k => { const out = []; for (let i = 0; i <= 4; i++) { const x = 9 + k * (13.4 + i * 3.4), z = 689.6 + i * 3.1; let lo = 1e9, hi = -1e9; for (let j = 0; j < 8; j++) { const q = j / 8 * TAU, v = g(x + Math.cos(q) * 3, z + Math.sin(q) * 3); lo = Math.min(lo, v); hi = Math.max(hi, v); } out.push({ x, z, lo, hi }); } return out; });
+    }
+    L122.define('nijmegen_railbridge', {
+      name: 'The railway bridge, Nijmegen', city: 'nijmegen', w: 3, d: 115, h: 24, ruin: 0, bridge: true, fig: { spans: '5 x 58 m, then 138, 126 (20 + 78 + 28) and 136 m', truss: 'upper chord 18 m over the rails, estimated from the photograph of 30 September 1944', opened: 1879, src: 'the RAF\'s vertical of 19 September 1944, IWM B 10435, AHN: .claude/wip122/landmarks2/NOTES.md' },
+      lay: (S, r) => { const T = S.terrain, hN = q => T.height(clamp(q[0], 0, GRID - 1), clamp(q[1], 0, GRID - 1)); r.deckH = r.opts.deckH !== undefined ? +r.opts.deckH : Math.max(hN(cellOf(r, 1, -1)), hN(cellOf(r, 1, 115))); layDeck(S, r, 0, 2, 0, 114, 'z'); r.baseY = 0; r.deck = 12; },
+      seat: railSeat, parts: railParts, lodAt: [0, 16, 64], deckSides: true,
+    });
   })();
   // ======================================================= END MARKET GARDEN
 })(window);

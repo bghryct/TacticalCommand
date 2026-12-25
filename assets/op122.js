@@ -390,14 +390,17 @@
   // ---------------------------------------------------------------------------
   // THE COURSE OF A BATTLE BY THE RULES: ten rounds at the seven objectives
   // ---------------------------------------------------------------------------
+  /** `o.pa`, `o.pd`: how each side was told to fight it, 1 at any price, 0 as it goes, -1 sparing the men. Pressing it costs both of them more. */
   function track(r0, g0, roll, o) {
     o = o || {};
-    var g = g0, la = 0, ld = 0, n = 0, end = 'time', ba = o.ba || 0.42, bd = o.bd || 0.48;
+    var pa = o.pa | 0, pd = o.pd | 0, heat = 1 + 0.3 * pa + 0.22 * pd, push = 1 + 0.14 * pa - 0.14 * pd,
+      g = g0, la = 0, ld = 0, n = 0, end = 'time', ba = (o.ba || 0.42) + 0.12 * pa, bd = (o.bd || 0.48) + 0.12 * pd;
     while (n < 10) {
       n++;
       var r = r0 * (1 - la * 0.9) / Math.max(0.12, 1 - ld * 0.9), p = r * r / (r * r + 1.25), x = roll();
-      la += 0.027 * Math.pow(1 / r, 0.65) * (0.6 + 0.8 * roll());
-      ld += 0.027 * Math.pow(r, 0.65) * (0.6 + 0.8 * roll());
+      p *= push;
+      la += 0.027 * heat * Math.pow(1 / r, 0.65) * (0.6 + 0.8 * roll());
+      ld += 0.027 * heat * Math.pow(r, 0.65) * (0.6 + 0.8 * roll());
       if (x < p) g++; else if (x > 1 - 0.17 / Math.max(0.45, r) && g > 0) g--;
       if (g >= OBJ) { end = 'cleared'; break; }
       if (ld >= bd) { end = 'broken'; g = Math.max(g, TAKE + 1); break; }
@@ -729,14 +732,14 @@
   // THE BATTLE DECIDED HERE
   // ---------------------------------------------------------------------------
   function battle(st, id) { var b = null; st.battles.forEach(function (q) { if (q.id === id) b = q; }); return b; }
-  /** The staff fights it: the same seven objectives, by the odds. */
-  function resolve(st, id) {
+  /** The staff fights it: the same seven objectives, by the odds. `way`: what the player told them, 1 press it, -1 spare the men, or nothing. */
+  function resolve(st, id, way) {
     var b = battle(st, id);
     if (!b || b.done) return b && b.done;
     anew(st, b);
     var a = b.att || b.first, d = foe(a), X = of(st), t, roll = function () { return rnd(st); };
     var q = function (s) { var g = st.groups[b.sides[s][0]]; return sum(squadsOf(g.force), function (x) { return x.vet * count(x.men); }) / Math.max(1, sum(squadsOf(g.force), function (x) { return count(x.men); })); };
-    t = track(b.odds * (0.85 + 0.3 * rnd(st)), b.was || b.g0[a - 1] ? b.g0[a - 1] : 0, roll, { ba: 0.34 + 0.07 * q(a), bd: (b.cut ? 0.6 : 0.4) + 0.06 * q(d) });
+    t = track(b.odds * (0.85 + 0.3 * rnd(st)), b.was || b.g0[a - 1] ? b.g0[a - 1] : 0, roll, { ba: 0.34 + 0.07 * q(a), bd: (b.cut ? 0.6 : 0.4) + 0.06 * q(d), pa: a === st.player ? way : 0, pd: d === st.player ? way : 0 });
     var g = a === 1 ? [t.g, OBJ - t.g] : [OBJ - t.g, t.g], r = { by: 'staff', g: g, won: t.g >= TAKE ? a : t.g > (b.g0[a - 1] | 0) && t.g >= FOOT ? 0 : d, lost: {}, kills: {}, how: t.end, mins: 12 + t.n * 5, share: {} };
     r.share[a] = t.la; r.share[d] = t.ld;
     // who fell, and who shot them
@@ -842,11 +845,20 @@
     b.sides[a].forEach(function (gid, i) { var g = st.groups[gid]; if (!here(st, gid) || g.at === b.node) return; if (i === 0 || (i < ACTIVE && X.G[gid].motor && !b.boats)) { g.came = g.at; g.at = b.node; g.dug = 0; if (b.done.falls && X.G[gid].motor) g.on = true; } });
     b.sides[a].forEach(function (gid) { if (b.done.falls && here(st, gid) && st.groups[gid].at === b.node && (X.G[gid].motor || X.G[gid].dash)) st.groups[gid].on = true; });
   }
+  /** THE CHARGES on a bridge that side `s` holds: true or false is the order (and the answer), without `want` it only asks. 'ban': his own command
+   *  forbids it. null: the bridge is not his, is down, or was never wired. Nobody asked, the engineers decide by the definition's chance. */
+  function charge(st, k, s, want) {
+    var B = of(st).B[k], S = st.bridges[k];
+    if (!B || !S || S.st === 'blown' || !(B.wired || {})[s] || holder(st, B.guard) !== s) return null;
+    if ((B.ban || {})[s]) return 'ban';
+    if (want === true || want === false) S.blow = want;
+    return S.blow == null ? B.wired[s] >= 0.5 : S.blow;
+  }
   /** Losing the ground at a bridge: does it go up? */
   function lose(st, k, d, r, out) {
     var X = of(st), B = X.B[k], S = st.bridges[k], held = st.nodes[B.guard].side === d;      // did the loser have it at all?
     if (S.st === 'blown' || !held) return;
-    var c = (B.wired || {})[d] || 0, say = r.bridge && r.bridge[k], want = S.blow;
+    var c = (B.wired || {})[d] || 0, say = r.bridge && r.bridge[k], want = c && !(B.ban || {})[d] ? S.blow : null;      // (an order of whoever held it before is not this one's)
     if (say ? say === 'blown' : (want === false ? 0 : want === true ? 0.9 : c) > rnd(st)) {
       S.st = 'blown'; S.work = 0; S.day = st.day; tell(st, 'blown', d, B.guard, cap(people(X.D, d)) + ' blew ' + B.name + '.', { bridge: k }); out.text.push(cap(people(X.D, d)) + ' blew ' + B.name + '.'); out.bridge = 'blown';
     } else { var whole = cap(people(X.D, foe(d))) + ' took ' + B.name + ', undamaged.'; tell(st, 'bridge', foe(d), B.guard, whole, { bridge: k }); out.bridge = 'up'; out.text.push(whole); if (st.firsts['bridge:' + k] == null) st.firsts['bridge:' + k] = st.day; }
@@ -1118,7 +1130,7 @@
     field: field, room: room, choose: choose, GUNS: GUNS, postOf: postOf,
     OBJ: OBJ, TAKE: TAKE, FOOT: FOOT, STACK: STACK, ACTIVE: ACTIVE, SHARE: SHARE, maps: null,
     list: list, get: get, validate: validate, date: date, weather: weather, fresh: fresh, revive: revive,
-    foe: foe, here: here, at: at, holder: holder, contested: contested, ground: ground, open: open, supplied: supplied, known: known, threatAt: threatAt, bridgeOf: bridgeOf, front: front,
+    foe: foe, here: here, at: at, holder: holder, charge: charge, contested: contested, ground: ground, open: open, supplied: supplied, known: known, threatAt: threatAt, bridgeOf: bridgeOf, front: front,
     options: options, order: order, staff: staff, issue: issue, battle: battle, resolve: resolve, report: report, night: night, mapFor: mapFor, placeOf: placeOf, way: function (st, n, s) { return way0(st, n, s); },
     ratio: ratio, chances: chances, track: track, support: support, sorted: sorted, kit: kit,
     pack: pack, unpack: unpack, count: count, isHull: isHull, squadsOf: squadsOf, menIn: menIn, hullsIn: hullsIn, estOf: estOf, strength: strength, health: health, worthOf: worthOf,

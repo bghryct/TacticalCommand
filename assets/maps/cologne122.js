@@ -47,7 +47,8 @@
       CM.lay(c, 'cologne', {
         bombs: 46,
         // burnt tram cars, pushed to one side as roadblocks (metres of the plan, degrees)
-        trams: [[-908, -84, 80], [-605, 273, -22], [-315, 168, -18], [-29, 110, 9], [97, 123, 2], [209, 316, -100], [262, 744, 84], [-402, -45, 168], [-445, -582, -3], [304, -582, 3], [513, -489, -86], [-709, 336, -30], [-564, 525, -143], [-958, -338, -98]].map(function (t) { return [(t[0] + 1024) / 6, (1088 - t[1]) / 6, t[2]]; }),
+        // their places are ours, no source names one; each stands at a kerb and leaves a lane (four shut their street until 25 Dec: .claude/wip122/cityb/trams.js)
+        trams: [[-908, -84, 80], [-572, 258, -22], [-315, 168, -18], [-29, 111, 9], [97, 123, 2], [209, 308, -100], [262, 744, 84], [-402, -45, 168], [-445, -582, -3], [304, -582, 3], [513, -489, -86], [-707, 339, -30], [-564, 525, -143], [-958, -338, -98]].map(function (t) { return [(t[0] + 1024) / 6, (1088 - t[1]) / 6, t[2]]; }),
         // the rubble that stopped F Company's two Shermans in the Komoedienstrasse, some 120 m short of the cathedral square
         dress: function (c2, C, off) {
           for (var x = 112; x <= 126; x += 6) for (var y = -14; y <= 22; y += 6) { var gx = Math.floor((x + 1024) / 6), gz = Math.floor((1088 - y) / 6); if (C.kind[gz * C.N + gx] !== 1) continue; c2.T.type[(gz + off) * c2.G + gx + off] = TYPE.cityrubble; c2.T.h[(gz + off) * c2.G + gx + off] += x === 118 ? 0.34 : 0.16; if (x === 118) c2.put(gx + off, gz + off, 'rubble'); }

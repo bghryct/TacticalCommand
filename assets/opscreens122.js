@@ -200,7 +200,9 @@
     // the bridges
     var br = Object.keys(X.B).map(function (id) {
       var B = X.B[id], b = st.bridges[id], h = A.holder(st, B.guard), s = b.st === 'blown' ? (b.work ? 'down, the engineers are at it' : 'down') : b.st === 'bailey' ? (B.bailey && B.bailey.what || 'rebuilt') : 'standing';
-      return '<li>' + span(st, id) + '<b>' + esc(cap(B.name)) + '</b><span>' + esc(s) + '</span><em class="' + (h === me ? 'own' : h ? 'foe' : '') + '">' + (h === me ? 'ours' : h ? 'theirs' : 'nobody’s') + '</em></li>';
+      var c = A.charge(st, id, me), two = B.many ? 'them' : 'it';
+      return '<li>' + span(st, id) + '<b>' + esc(cap(B.name)) + '</b><span>' + esc(s) + '</span><em class="' + (h === me ? 'own' : h ? 'foe' : '') + '">' + (h === me ? 'ours' : h ? 'theirs' : 'nobody’s') + '</em>' +
+        (c == null ? '' : c === 'ban' ? '<p class="chg dim">' + esc(B.ban[me]) + '</p>' : '<div class="chg"><button type="button" role="checkbox" class="ck" aria-checked="' + c + '" aria-label="' + esc('Blow ' + B.name + ' if we lose ' + two) + '" data-do="charge" data-v="' + id + '" data-on="' + (c ? 0 : 1) + '"></button>The charges are laid: ' + (c ? 'blow ' + two + ' if we lose ' + two : 'leave ' + two + ' standing, whatever happens') + '</div>') + '</li>';
     }).join('');
     if (br) o += '<h3>The bridges</h3><ul class="brs">' + br + '</ul>';
     var news = st.news.filter(function (n) { return n.day >= st.day - 1 && (n.side === me || !n.group || A.known(st, n.group)); });
@@ -239,16 +241,27 @@
       (st.phase === 'orders' ? '<div class="og-o" role="group" aria-label="Orders for ' + esc(G.name) + '">' + opts.map(function (o) { return '<button type="button" class="' + o.k + (same(o) ? ' on' : '') + '" aria-pressed="' + !!same(o) + '" data-do="order" data-g="' + id + '" data-k="' + o.k + '" data-to="' + o.to + '"' + (o.empty ? ' title="Nobody has been seen there"' : o.joins ? ' title="Joins the fight there"' : '') + '>' + esc(orderText(X, o)) + '</button>'; }).join('') + '</div>' : '') + '</article>';
   }
 
+  /** Who cannot get out of a fight, and what another battle of the same day has just done about it. '' when there is nothing to say. */
+  function roadLine(b, me) {
+    if (b.done || !b.att || (!b.cut && !b.turned)) return '';
+    var us = b.att !== me, who = us ? 'us' : 'them', t = b.turned === 'shut' ? 'The road behind ' + who + ' was closed today: ' + (us ? 'nobody gets out.' : 'they cannot get out.') : b.turned === 'open' ? 'The road behind ' + who + ' is open again since this morning.' : us ? 'We are cut off there.' : 'They are cut off there.';
+    return '<p class="' + (us === !!b.cut ? 'bad' : 'good') + '">' + t + '</p>';
+  }
+  /** A battle left to the staff, and how they are to fight it. */
+  var WAYS = {
+    att: [[1, 'Press on', 'More ground, and more men lost'], [0, 'Attack', 'As the staff would fight it'], [-1, 'Spare the men', 'Stop early: less ground, fewer men lost']],
+    def: [[1, 'Hold at any price', 'More ground kept, and more men lost'], [0, 'Hold', 'As the staff would fight it'], [-1, 'Give ground', 'Fall back in time: less ground, fewer men lost']],
+  };
   /** What the orders came to: the day's battles. */
   function battlesPanel(st, X) {
     var A = Op(), D = X.D, me = st.player, left = st.battles.filter(function (b) { return !b.done; }).length;
     var o = '<header class="pn-h"><h2>' + (st.battles.length ? many(st.battles.length, 'battle') + ' today' : 'No battle today') + '</h2><p>' + (left ? 'Take command of any that has a map. The staff fights the rest.' : 'All of them are decided. The night comes next.') + '</p></header>';
-    if (!left && D.history && D.history.days && D.history.days[st.day]) o += '<h3>The same day in 1944</h3><p class="dim">' + esc(D.history.days[st.day]) + '</p>';
+    if (!left && D.history && D.history.days && D.history.days[st.day]) o += '<h3>The same day in 1944</h3><p class="dim" style="margin-bottom:12px">' + esc(D.history.days[st.day]) + '</p>';
     return o + st.battles.map(function (b) {
       var N = X.N[b.node], att = b.att, who = function (s) { return b.sides[s].map(function (id) { return arm(X.G[id], s === me ? 'own' : 'foe') + esc(X.G[id].short || X.G[id].name); }).join('<br>'); }, has = !!b.map, hr = Math.floor(b.hour / 60), mi = Math.round(b.hour % 60);
       return '<article class="bt' + (b.done ? ' done' : '') + '"><h4><span>' + esc(A.placeOf(st, b).title) + '</span><time>' + hr + '.' + (mi < 10 ? '0' : '') + mi + '</time></h4><div class="bt-s"><div><small>' + (att === me ? 'We attack' : att ? 'We defend' : 'Both attack') + '</small>' + who(me) + '</div><div><small>' + (att === me ? 'They defend' : att ? 'They attack' : '') + '</small>' + who(A.foe(me)) + '</div></div>' +
         (b.done ? '<button type="button" class="lnk" data-do="report" data-v="' + b.id + '">The report</button><p class="res ' + (b.done.won === me ? 'good' : b.done.won ? 'bad' : '') + '">' + esc(b.done.text.join(' ')) + '</p>'
-          : '<p class="dim">' + esc(((N.brief || {})[me] || {})[att === me ? 'att' : 'def'] || '') + '</p><div class="bt-b">' + (has && S && S.hooks.fight ? '<button type="button" class="pri" data-do="fight" data-v="' + b.id + '">Take command</button>' : '<span class="nomap">No map of this place yet: the staff decides it by the rules</span>') + '<button type="button" data-do="resolve" data-v="' + b.id + '">Leave it to the staff</button></div>') + '</article>';
+          : '<p class="dim">' + esc(((N.brief || {})[me] || {})[att === me ? 'att' : 'def'] || '') + '</p>' + roadLine(b, me) + '<div class="bt-b">' + (has && S && S.hooks.fight ? '<button type="button" class="pri" data-do="fight" data-v="' + b.id + '">Take command</button>' : '<span class="nomap">No map of this place yet: the staff fights it, by the rules. Tell them how.</span>') + '<span class="bt-l">' + (has && S && S.hooks.fight ? 'or the staff:' : '') + '</span>' + WAYS[att === me ? 'att' : 'def'].map(function (w) { return '<button type="button" data-do="resolve" data-v="' + b.id + '" data-p="' + w[0] + '" title="' + esc(w[2]) + '">' + esc(w[1]) + '</button>'; }).join('') + '</div>') + '</article>';
     }).join('');
   }
 
@@ -356,10 +369,16 @@
     o += '<figcaption>' + (p.Z ? '<span class="own">where we start</span><span class="foe">where they start</span>' : '<span>The start lines are drawn on the ground when we get there.</span>') + '</figcaption><ul class="obs">' + p.F.map(function (f) { return '<li><i class="ob ' + cls(f.own) + '">' + esc(f.tag) + '</i>' + esc(cap(f.name)) + '</li>'; }).join('') + '</ul></figure>';
     return o;
   }
+  /** How a battlegroup goes into it: what the days before have left it. The words follow what `OpLive122.asTheyAre` does on the field. */
+  function condition(g) {
+    var a = g.ammo, t = g.tired;
+    return '<p class="fg-c">' + (a > 2 ? 'Full ammunition' : '<span class="' + (a < 2 ? 'warn' : '') + '">' + ['Hardly any ammunition: three rounds in ten', 'Short of ammunition: six rounds in ten', 'Ammunition for the day: nine rounds in ten'][a] + '</span>') +
+      '. ' + (t < 1 ? 'Rested' : '<span class="' + (t > 1 ? 'warn' : '') + '">' + ['', 'Tired', 'Worn: they will break sooner', 'Spent: they will not stand much'][t] + '</span>') + '.</p>';
+  }
   /** Before the battle: what is asked, who is there, what helps us, and who goes. */
   function battlePage(st, X, b, ui) {
     var A = Op(), me = st.player, N = X.N[b.node], at = b.att === me, w = A.weather(st), t = ((N.brief || {})[me] || {})[at ? 'att' : 'def'] || N.about || '', F = A.field(st, b, me), T = W.FIRE_SUPPORT_TABLE || {}, by = (b.fire && b.fire[me].by) || {}, gun = function (k) { return A.GUNS[k] || T[k] || { name: k }; }, sup = b.support[me] || {}, keys = Object.keys(sup).filter(function (k) { return sup[k] > 0; });
-    var o = '<div class="pg-a"><header class="pn-h"><h2>' + esc(A.placeOf(st, b).title) + '</h2><p>' + esc(when(st, b)) + '. ' + esc(w.sky) + '.</p></header><p class="task">' + esc(t) + '</p>';
+    var o = '<div class="pg-a"><header class="pn-h"><h2>' + esc(A.placeOf(st, b).title) + '</h2><p>' + esc(when(st, b)) + '. ' + esc(w.sky) + '.</p></header><p class="task">' + esc(t) + '</p>' + roadLine(b, me);
     o += '<h3>How it is decided</h3><p>' + (at ? 'By ground. Take most of the objectives and ' + esc(named(N)) + ' is ours. Keep a foothold and the fight goes on tomorrow from where we stand. Take nothing and we are back on the start line.'
       : b.att ? 'By ground. Hold most of the objectives and the attack has failed. What they keep is where tomorrow’s fight begins.' : 'By ground. Both of us want it, and nobody has it yet. Whoever holds most of the objectives has ' + esc(named(N)) + ' tonight.') + '</p><p>' + (b.att === me ? 'They pull out when half of them are down and we are inside, if they can. You may break off the attack whenever you like.'
       : b.cut ? 'They break off when nearly half of them are down and they get no further. We cannot: the road behind us is closed.' : 'They break off when nearly half of them are down and they get no further. You may pull out whenever you like.') + '</p>';
@@ -368,14 +387,14 @@
     o += '<h3>Guns and aircraft on call</h3>' + (keys.length ? '<ul class="sup">' + keys.map(function (k) { return '<li><b>' + esc(gun(k).name) + '</b><span>' + (sup[k] === 1 ? 'once' : sup[k] === 2 ? 'twice' : sup[k] + ' times') + '</span>' + (by[k] ? '<em>' + esc(sentence(by[k])) + '</em>' : '') + '</li>'; }).join('') + '</ul>' : '<p class="dim">None today.</p>');
     o += '<h3>The ground</h3>' + planOf(st, W.OpLive122 && W.OpLive122.plan ? W.OpLive122.plan(st, b) : null);
     o += '</div><div class="pg-b">' + b.sides[me].slice(0, A.ACTIVE).map(function (id, i) {
-      return '<article class="fg"><header>' + arm(X.G[id], 'own') + '<b>' + esc(X.G[id].name) + '</b><span>' + (i === 0 ? 'leads' : 'in support') + '</span></header>' + force(st, X, id, F[id] || {}, ui) + '</article>';
+      return '<article class="fg"><header>' + arm(X.G[id], 'own') + '<b>' + esc(X.G[id].name) + '</b><span>' + (i === 0 ? 'leads' : 'in support') + '</span></header>' + condition(st.groups[id]) + force(st, X, id, F[id] || {}, ui) + '</article>';
     }).join('') + '</div>';
     return o;
   }
   /** After it: the ground, what it cost, who did what. */
   function debriefPage(st, X, b) {
     var A = Op(), me = st.player, foe = A.foe(me), r = b.done, N = X.N[b.node], mine = r.falls ? (r.att === me) : r.won === me, c = r.stays ? '' : mine ? 'good' : 'bad';
-    var o = '<div class="pg-a"><header class="pn-h"><h2 class="' + c + '">' + esc(r.head) + '</h2><p>' + esc(A.placeOf(st, b).title) + ', ' + esc(when(st, b)) + (r.mins ? '. ' + many(r.mins, 'minute') + ' of fighting' : '') + (r.by === 'live' ? '.' : '. Decided by the staff.') + '</p></header>' + (r.why ? '<p class="task">' + esc(r.why) + '</p>' : '');
+    var o = '<div class="pg-a"><header class="pn-h"><h2 class="' + c + '">' + esc(r.head) + '</h2><p>' + esc(A.placeOf(st, b).title) + ', ' + esc(when(st, b)) + (r.mins ? '. ' + many(r.mins, 'minute') + ' of fighting' : '') + (r.by === 'live' ? '.' : '. Decided by the staff.') + '</p></header>' + (r.why ? '<p class="task" style="margin-bottom:10px">' + esc(r.why) + '</p>' : '');
     o += '<div class="gnd"><span class="own" style="flex:' + r.g[me - 1] + '">' + (r.g[me - 1] ? 'ours, ' + r.g[me - 1] : '') + '</span><span class="foe" style="flex:' + r.g[foe - 1] + '">' + (r.g[foe - 1] ? 'theirs, ' + r.g[foe - 1] : '') + '</span></div>';
     o += '<table class="los"><thead><tr><th>Lost</th><th>We</th><th>They</th></tr></thead><tbody><tr><td>Men</td><td>' + r.losses[me] + '</td><td>' + r.losses[foe] + '</td></tr><tr><td>Vehicles and guns</td><td>' + r.hulls[me] + '</td><td>' + r.hulls[foe] + '</td></tr></tbody></table>';
     var next = r.text.slice(1); if (next.length) o += '<h3>What it changes</h3><ul class="nws">' + next.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul>';
@@ -615,8 +634,9 @@
     else if (k === 'order') { A.order(st, b.getAttribute('data-g'), b.getAttribute('data-k'), b.getAttribute('data-to')); ui.gid = b.getAttribute('data-g'); saved(); }
     else if (k === 'goto') { var o = null; A.options(st, ui.gid).forEach(function (p) { if (!o && p.to === v) o = p; }); if (o) { A.order(st, ui.gid, o.k, o.to); saved(); } }
     else if (k === 'staff') { X.order.forEach(function (id) { if (X.G[id].side === st.player && A.here(st, id)) A.order(st, id, null); }); A.staff(st, st.player); saved(); }
+    else if (k === 'charge') { A.charge(st, v, st.player, b.getAttribute('data-on') === '1'); saved(); }
     else if (k === 'issue') { A.issue(st); ui.tab = 'all'; ui.gid = ui.node = null; saved(); }
-    else if (k === 'resolve') { A.resolve(st, v); saved(); }
+    else if (k === 'resolve') { A.resolve(st, v, +b.getAttribute('data-p') || 0); saved(); }
     else if (k === 'resolveall') { st.battles.forEach(function (q) { if (!q.done) A.resolve(st, q.id); }); saved(); }
     else if (k === 'night') { A.night(st); ui.tab = 'all'; ui.gid = ui.node = null; saved(); }
     else if (k === 'fight') { ui.page = { k: 'battle', id: v }; }
@@ -637,10 +657,19 @@
     build().classList.add('on');
     draw();
     W.addEventListener('resize', onSize);
+    W.addEventListener('keydown', onKey, true);
     return true;
   }
+  /** No key reaches the field behind the screens (Space set its battle going, Tab opened the editor). Escape goes back one step. */
+  function onKey(ev) {
+    if (!S || ev.metaKey || ev.ctrlKey) return;
+    var t = ev.target, on = t && t.closest && t.closest('#ops122 button');
+    ev.stopImmediatePropagation();
+    if (ev.key === 'Escape') { ev.preventDefault(); if (S.ui.page) { S.ui.page = null; S.ui.more = null; } else { S.ui.gid = S.ui.node = null; } draw(); }
+    else if (ev.key === ' ' && !on) ev.preventDefault();
+  }
   function onSize() { if (S) drawMap(false); }
-  function close() { var d = el('ops122'); if (d) { d.classList.remove('on'); d.innerHTML = ''; } W.removeEventListener('resize', onSize); if (S && S.raf) W.cancelAnimationFrame(S.raf); S = null; }
+  function close() { var d = el('ops122'); if (d) { d.classList.remove('on'); d.innerHTML = ''; } W.removeEventListener('resize', onSize); W.removeEventListener('keydown', onKey, true); if (S && S.raf) W.cancelAnimationFrame(S.raf); S = null; }
 
   function styles() {
     if (el('ops122css')) return;
@@ -673,13 +702,13 @@
       '.op-r{grid-area:right;overflow:auto;padding:14px 18px 22px;background:var(--pan);border-left:1px solid var(--line);user-select:text;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}.pn-h{margin-bottom:12px}.pn-h p{color:var(--dim);margin-top:4px;max-width:64ch;text-wrap:pretty}',
       '.fact{display:flex;gap:9px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}.fact .sky{margin-top:1px;color:var(--khaki)}.fact b{font-weight:600}.facts{display:flex;gap:18px;flex-wrap:wrap;color:var(--dim);margin-bottom:10px}.facts b{color:var(--text);font-variant-numeric:tabular-nums}',
       '.road{padding:8px 0 10px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.road-t{display:flex;justify-content:space-between;gap:12px;margin-bottom:6px}.road-t b{font-weight:600}.road-t span{color:var(--dim);font-variant-numeric:tabular-nums}.bar{height:5px;background:var(--raise2);border-radius:3px;overflow:hidden}.bar i{display:block;height:100%}.bar.own i{background:var(--own)}.bar.foe i{background:var(--foe)}',
-      '.brs li,.due li,.foes li{display:flex;align-items:center;gap:8px;padding:4px 0;min-width:0}.brs li+li,.due li+li,.foes li+li{border-top:1px solid #1d221d}.brs b,.due b,.foes b{font-weight:500}.brs span,.due span,.foes span{color:var(--dim)}#ops122 .brs em,#ops122 .due em,#ops122 .foes em{margin-left:auto;font-style:normal;color:var(--dim);white-space:nowrap}#ops122 .brs em.own{color:var(--own)}#ops122 .brs em.foe{color:var(--foe)}',
+      '.brs li{flex-wrap:wrap}#ops122 .chg{flex-basis:100%;margin:0 0 4px 26px;display:flex;align-items:center;gap:8px;color:var(--dim)}.brs li,.due li,.foes li{display:flex;align-items:center;gap:8px;padding:4px 0;min-width:0}.brs li+li,.due li+li,.foes li+li{border-top:1px solid #1d221d}.brs b,.due b,.foes b{font-weight:500}.brs span,.due span,.foes span{color:var(--dim)}#ops122 .brs em,#ops122 .due em,#ops122 .foes em{margin-left:auto;font-style:normal;color:var(--dim);white-space:nowrap}#ops122 .brs em.own{color:var(--own)}#ops122 .brs em.foe{color:var(--foe)}',
       '.nws li{padding:3px 0 3px 11px;position:relative;color:var(--text);text-wrap:pretty}.nws li:before{content:"";position:absolute;left:0;top:9px;width:5px;height:5px;border-radius:50%;background:var(--nob)}.nws li.own:before{background:var(--own)}.nws li.foe:before{background:var(--foe)}',
       '.og{border-top:1px solid var(--line);padding:9px 0 10px}.og.sel{background:linear-gradient(90deg,rgba(207,184,124,.10),transparent);margin:0 -18px;padding-left:18px;padding-right:18px}#ops122 .og-h{display:flex;align-items:center;gap:8px;width:100%}.og-h b{font-size:13.5px;font-weight:600}.og-h span{color:var(--dim)}.og-h:hover b{color:var(--khaki)}',
       '.og-s{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;color:var(--dim);margin:4px 0 3px;font-size:11.5px}.og-k{margin:0 0 7px!important;color:#c3c2b0;font-size:11.5px;text-wrap:pretty}.og-s b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}.hp{width:62px;height:5px;background:var(--raise2);border-radius:3px;overflow:hidden;display:block}.hp i{display:block;height:100%;background:var(--good)}.hp .mid{background:var(--warn)}.hp .low{background:var(--bad)}',
       '.pips{display:inline-flex;gap:2px;vertical-align:1px}.pips i{width:5px;height:8px;border-radius:1px;background:var(--raise2)}.pips .on{background:var(--khaki)}.pips.low .on{background:var(--bad)}',
       '.og-o{display:flex;flex-wrap:wrap;gap:4px}#ops122 .og-o button{border:1px solid var(--line2);border-radius:3px;padding:4px 9px;color:var(--text);background:transparent}#ops122 .og-o button:hover{border-color:var(--khaki)}#ops122 .og-o .on{background:var(--khaki);border-color:var(--khaki);color:#17140a;font-weight:600}',
-      '.bt{border-top:1px solid var(--line);padding:10px 0 12px}.bt h4{display:flex;justify-content:space-between;margin:0 0 6px;font-size:14px;font-weight:600}.bt time{color:var(--dim);font-weight:400;font-size:12px;font-variant-numeric:tabular-nums}.bt-s{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:6px;line-height:1.6}.bt-s small{display:block;color:var(--dim);font-size:11px}.bt-s .arm{margin-right:7px;vertical-align:-3px}.bt-b{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}.nomap{color:var(--warn);flex:1;min-width:180px}.res{color:var(--text)}',
+      '.bt{border-top:1px solid var(--line);padding:10px 0 12px}.bt h4{display:flex;justify-content:space-between;margin:0 0 6px;font-size:14px;font-weight:600}.bt time{color:var(--dim);font-weight:400;font-size:12px;font-variant-numeric:tabular-nums}.bt-s{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:6px;line-height:1.6}.bt-s small{display:block;color:var(--dim);font-size:11px}.bt-s .arm{margin-right:7px;vertical-align:-3px}#ops122 .bt-b .nomap{flex-basis:100%}.bt-l:empty{display:none}.bt-l{color:var(--dim)}.bt-b{flex-wrap:wrap;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}.nomap{color:var(--warn);flex:1;min-width:180px}.res{color:var(--text)}',
       '.op-bar{grid-area:bar;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 16px;border-top:1px solid var(--line);background:var(--pan)}.op-bar p{flex:1;color:var(--dim);min-width:0}',
       // the pages
       '.op-pg{display:none;grid-column:2/4;grid-row:2/4;min-height:0;background:var(--pan)}.paged .op-m,.paged .op-key,.paged .op-r{display:none!important}.paged .op-pg{display:grid;grid-template-columns:minmax(300px,.8fr) minmax(400px,1.2fr);grid-template-rows:minmax(0,1fr)}',
@@ -691,7 +720,7 @@
       '.ob{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;font:700 10px/1 var(--font);background:#6d6547;color:#fff;box-shadow:0 0 0 1.4px #f6efd9;flex:none}.ob.own{background:var(--pown)}.ob.foe{background:var(--pfoe)}.gp-s .ob{position:absolute;margin:-8px 0 0 -8px}.gp-m{position:absolute;left:8px;bottom:6px;width:calc(100% - 16px);font-size:9.5px;line-height:11px;color:#2a2013;text-shadow:0 0 3px #efe6cb,0 0 2px #efe6cb}.gp-m i{display:block;height:4px;margin-bottom:2px;border:1px solid #2a2013;border-top:0}',
       '.gp figcaption{display:flex;gap:18px;padding:7px 0 6px;color:var(--dim)}.gp figcaption .own:before,.gp figcaption .foe:before{content:"";display:inline-block;width:14px;height:10px;margin:0 7px -1px 0;border:1.5px solid var(--own);background:rgba(125,178,232,.28)}.gp figcaption .foe:before{border-color:var(--foe);background:rgba(227,128,111,.28)}.obs{columns:2;column-gap:16px}.obs li{display:flex;align-items:center;gap:8px;padding:3px 0 3px 2px;break-inside:avoid}',
       '.sup li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;padding:4px 0}.sup em{flex-basis:100%;font-style:normal;color:var(--faint);font-size:11px}.sup li+li{border-top:1px solid #1d221d}.sup b{font-weight:500}.sup span{color:var(--dim)}',
-      '.fg>header{display:flex;align-items:center;gap:8px;padding-bottom:6px;border-bottom:1px solid var(--line2)}.fg>header b{font-size:14px;font-weight:600}.fg>header span{color:var(--dim);margin-left:auto}.fg+.fg{margin-top:22px}.fg.in{margin:0 0 10px;padding:4px 0 2px;border-top:1px solid var(--line)}',
+      '.fg-c{margin:6px 0 2px;color:var(--dim)}.fg>header{display:flex;align-items:center;gap:8px;padding-bottom:6px;border-bottom:1px solid var(--line2)}.fg>header b{font-size:14px;font-weight:600}.fg>header span{color:var(--dim);margin-left:auto}.fg+.fg{margin-top:22px}.fg.in{margin:0 0 10px;padding:4px 0 2px;border-top:1px solid var(--line)}',
       '.pl h5{display:flex;justify-content:space-between;margin:10px 0 2px;font-size:11px;font-weight:600;color:var(--dim)}.pl h5 em{font-style:normal;color:var(--warn);font-weight:400}',
       '.sq,.cat li{display:grid;grid-template-columns:20px minmax(90px,1.1fr) minmax(70px,1fr) 52px 54px 104px;align-items:center;gap:0 8px;min-height:27px;border-top:1px solid #1a1f1b}.fg.in .sq{grid-template-columns:minmax(90px,1.1fr) minmax(60px,1fr) 52px 50px 104px}.cat li{grid-template-columns:minmax(120px,1fr) minmax(90px,1fr) 110px}',
       '.sq b,.cat li>b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sq .ld,.cat li>span{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ld i{font-style:normal;color:var(--khaki);margin-left:6px}.gr{font-size:11px;color:var(--faint)}.gr.g2{color:var(--khaki)}.sq em,.cat em{font-style:normal;text-align:right;color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}.cat em{color:var(--faint)}#ops122 .sq em.warn{color:var(--warn)}#ops122 .sq em.bad{color:var(--bad)}.sq.off b,.sq.off .ld,.sq.off em{opacity:.45}',

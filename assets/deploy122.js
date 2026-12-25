@@ -124,8 +124,8 @@
   };
   /** A side's ground when no mission says: a box round its own men, cut at the halfway line toward the enemy and let
    *  out again to take in every man of its own (the campaign's rule since the deployment phase was written). */
-  D.autoZone = function (g, T, pad) {
-    var own = g.units.filter(function (u) { return u.alive && u.team === T; });
+  D.autoZone = function (g, T, pad) { return boxOf(g, T, g.units.filter(function (u) { return u.alive && u.team === T; }), pad); };
+  function boxOf(g, T, own, pad) {
     if (!own.length) return null;
     var z = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity }, i, u, p = pad == null ? 34 : pad, ox = 0, oz = 0, fx = 0, fz = 0, fn = 0;
     for (i = 0; i < own.length; i++) { u = own[i]; z.x0 = Math.min(z.x0, u.pos.x); z.x1 = Math.max(z.x1, u.pos.x); z.z0 = Math.min(z.z0, u.pos.z); z.z1 = Math.max(z.z1, u.pos.z); ox += u.pos.x; oz += u.pos.z; }
@@ -155,6 +155,31 @@
     });
     var lim = HALF - 3;
     return { x0: cl(z.x0, -lim, lim), x1: cl(z.x1, -lim, lim), z0: cl(z.z0, -lim, lim), z1: cl(z.z1, -lim, lim), prep: g._defendingSide ? !!g._defendingSide(T) : false };
+  }
+  /** …AND IN AS MANY BOXES AS IT TAKES. At the Berlin Zoo and the Grain Elevator the player's men stand on several sides of the enemy, and any one box round
+   *  them holds twenty or thirty of his: they could be deployed in his cellars. Where the one box has enemies in it the force is parted, at the gap with
+   *  the most of them in it (else at its widest), and each part gets a box of its own, until no box has any or a part cannot be parted further. */
+  D.autoZones = function (g, T, pad) {
+    var own = g.units.filter(function (u) { return u.alive && u.team === T; }), foes = g.units.filter(function (u) { return u.alive && u.team > 0 && areHostile(T, u.team); }), out = [];
+    var held = function (z) { var n = 0; foes.forEach(function (f) { if (inRects([z], f.pos.x, f.pos.z)) n++; }); return n; };
+    var part = function (men, depth) {
+      var z = boxOf(g, T, men, pad), n, best = null;
+      if (!z) return;
+      if (!(n = held(z)) || depth > 6 || men.length < 2) { out.push(z); return; }
+      ['x', 'z'].forEach(function (k) {
+        var m = men.slice().sort(function (p, q) { return p.pos[k] - q.pos[k]; });
+        for (var i = 1; i < m.length; i++) {
+          var a = m[i - 1].pos[k], b = m[i].pos[k], w = b - a, c = 0;
+          if (w < 4) continue;
+          foes.forEach(function (f) { if (f.pos[k] > a && f.pos[k] < b && inRects([z], f.pos.x, f.pos.z)) c++; });
+          if (!best || c > best.c || (c === best.c && w > best.w)) best = { c: c, w: w, a: m.slice(0, i), b: m.slice(i) };
+        }
+      });
+      if (!best) { out.push(z); return; }
+      part(best.a, depth + 1); part(best.b, depth + 1);
+    };
+    part(own, 0);
+    return out.filter(function (z, i) { return !out.some(function (q, k) { return k !== i && q.x0 <= z.x0 && q.x1 >= z.x1 && q.z0 <= z.z0 && q.z1 >= z.z1 && (k < i || q.x0 < z.x0 || q.x1 > z.x1 || q.z0 < z.z0 || q.z1 > z.z1); }); });      // (one inside another is not drawn twice)
   };
 
   // ===========================================================================
@@ -173,7 +198,7 @@
     var S = g.structures, C = g._d122Open, stamp = (g.mapDef ? g.mapDef.name : '') + '|' + GRID + '|' + (g._mapStamp122 || 0) + '|' + (S && S.any ? 1 : 0);
     if (C && C.stamp === stamp && C.units === g.units && !D._floodAgain) return C;
     D._floodAgain = false;
-    var N = GRID, id = new Int32Array(N * N), P = g.pathfinder, st = new Int32Array(N * N), best = 0, bn = 0, k = 0, was = P.foot;
+    var N = GRID, id = new Int32Array(N * N), P = g.pathfinder, st = new Int32Array(N * N), best = 0, bn = 0, k = 0, size = [0], was = P.foot;
     var DX = [1, -1, 0, 0], DZ = [0, 0, 1, -1];
     P.foot = true;
     try {
@@ -190,17 +215,35 @@
             id[j] = k; st[top++] = j;
           }
         }
-        if (n > bn) { bn = n; best = k; }
+        size[k] = n; if (n > bn) { bn = n; best = k; }
       }
     } finally { P.foot = was; }
-    return (g._d122Open = { stamp: stamp, units: g.units, id: id, main: best, n: bn });
+    return (g._d122Open = { stamp: stamp, units: g.units, id: id, main: best, n: bn, size: size });
   };
+  /** OPEN: a piece of ground of a twentieth of the largest and more. Driel has the Rhine across it and no bridge: the smaller bank was "no room", and nine of eleven sections got no place. A sealed yard stays shut. */
+  function openCell(O, i) { return O.id[i] === O.main || !!(O.size && O.size[O.id[i]] >= O.n / 20); }
+  /** Can a side be put on this cell, with that zone? The largest piece always; another one where it makes up a quarter of the zone and more. A closed corner inside a zone is no place to deploy: nobody gets out of it. */
+  function standable(O, i, rects) {
+    if (O.id[i] === O.main) return true;
+    if (!openCell(O, i)) return false;
+    if (!rects) return true;                                  // (`replay`: where he stood)
+    var C = O.zp || (O.zp = new WeakMap()), n = C.get(rects), all = 0;
+    if (!n) {
+      C.set(rects, n = {});
+      rects.forEach(function (r) { for (var z = r.z0 + TILE; z < r.z1; z += TILE * 2) for (var x = r.x0 + TILE; x < r.x1; x += TILE * 2) { var gx = worldToCell(x), gz = worldToCell(z), j = gz * GRID + gx; if (!inGrid(gx, gz) || !openCell(O, j)) continue; n[O.id[j]] = (n[O.id[j]] || 0) + 1; all++; } });
+      for (var k in n) n[k] = n[k] * 4 >= all;
+    }
+    return !!n[O.id[i]];
+  }
+  D.standable = standable;
+  /** The piece somebody stands on (the largest, where he stands in none: in a house). */
+  function pieceAt(O, x, z) { var gx = worldToCell(x), gz = worldToCell(z), i = gz * GRID + gx; return inGrid(gx, gz) && openCell(O, i) ? O.id[i] : O.main; }
   /** Can this unit stand in this cell before the battle: on ground it can cross, out of the water, out of every wall and
    *  house, reachable from the rest of the field, and nobody else's. */
   function cellFor(g, O, u, gx, gz, used, rects) {
     if (gx < 1 || gz < 1 || gx > GRID - 2 || gz > GRID - 2) return false;
     var i = gz * GRID + gx, P = g.pathfinder, S = g.structures, T = g.terrain, hull = isHull(u);
-    if (used.has(i) || O.id[i] !== O.main) return false;
+    if (used.has(i) || !standable(O, i, rects)) return false;
     if (rects && !inRects(rects, cellCenter(gx), cellCenter(gz))) return false;
     if (T.typeAt(gx, gz) === TYPE.water || !T.typePassable(gx, gz)) return false;
     if (S && S.any && S.has(gx, gz) && (hull || S.insideAt(gx, gz, 0) > 0.2)) return false;
@@ -971,9 +1014,9 @@
     for (var dz = -4; dz <= 4; dz += 2) for (var dx = -4; dx <= 4; dx += 2) { if (!inGrid(gx + dx, gz + dz)) continue; k++; if (S.has(gx + dx, gz + dz)) n++; }
     return k ? n / k : 0;
   }
-  /** The nearest open ground to a point: out of doors, passable, reachable from the rest of the field. */
-  function openNear(g, x, z, R, foot) {
-    var O = D.openGround(g), S = g.structures, P = g.pathfinder, gx = worldToCell(x), gz = worldToCell(z), was = P.foot, good = function (cx, cz) { return inGrid(cx, cz) && O.id[cz * GRID + cx] === O.main && P.passable(cx, cz) && !(S && S.any && S.has(cx, cz) && S.insideAt(cx, cz, 0) > 0.2); };
+  /** The nearest open ground to a point: out of doors, passable, reachable from the rest of the field (`from`: from where that one stands). */
+  function openNear(g, x, z, R, foot, from) {
+    var O = D.openGround(g), S = g.structures, P = g.pathfinder, gx = worldToCell(x), gz = worldToCell(z), was = P.foot, own = from ? pieceAt(O, from.cx, from.cz) : 0, good = function (cx, cz) { return inGrid(cx, cz) && (own ? O.id[cz * GRID + cx] === own : openCell(O, cz * GRID + cx)) && P.passable(cx, cz) && !(S && S.any && S.has(cx, cz) && S.insideAt(cx, cz, 0) > 0.2); };
     if (foot) P.foot = true;
     try {
       for (var r = 0; r <= R; r++) {
@@ -988,7 +1031,7 @@
   /** Send one section to its lane at `s`; `kind` when the caller knows it. Between houses the lanes close up to the street,
    *  and nobody is sent into a room or a walled yard on the way. Returns whether it is there. */
   function send(g, a, run, r, s, o) {
-    var L = run.lane[r.sq.uid], p = pathAt(a.pts, Math.max(0, s)), k = o.narrow || builtUp(g, p.x, p.z) > 0.2 ? 0.4 : 1, x = p.x - p.dz * L.off * k, z = p.z + p.dx * L.off * k, c = openNear(g, x, z, 7, !r.live[0].def.vehicle);
+    var L = run.lane[r.sq.uid], p = pathAt(a.pts, Math.max(0, s)), k = o.narrow || builtUp(g, p.x, p.z) > 0.2 ? 0.4 : 1, x = p.x - p.dz * L.off * k, z = p.z + p.dx * L.off * k, c = openNear(g, x, z, 7, !r.live[0].def.vehicle, r);
     if (c) { x = c.x; z = c.z; }
     r.d = hy(r.cx - x, r.cz - z);
     g._squadTask(r, o.kind || (o.sneak ? 'move' : legKind(g, a, r)), x, z, { sneak: !!o.sneak, screen: false });
@@ -1020,11 +1063,11 @@
     if (!movers.length) movers = recs;
     // the pace is the slowest section's of the front line; one that is stuck far behind the rest catches up, it does not stop them
     var lead = 0; movers.forEach(function (q) { lead = Math.max(lead, q.sf); });
-    movers.forEach(function (q) { if (!run.lane[q.sq.uid].lag && !q.pinned && !(q.late && lead - q.sf > 14)) min = Math.min(min, q.sf); });
+    movers.forEach(function (q) { if (!run.lane[q.sq.uid].lag && !q.pinned && !(q.late && lead - q.sf > 14)) min = Math.min(min, run.lane[q.sq.uid].got === run.s ? Math.max(q.sf, run.s) : q.sf); });      // (`got`: it stands at its point; at a bend its place along the line can lie short of it for good)
     if (min === Infinity) min = lead;
     if (run.inC && !o.sneak && !o.noFight && movers.length > 1 && fight(g, a, run, movers, end)) return false;
     run.s = Math.max(run.s, Math.min(end, pathReach(a.pts, min, run.inC ? X.STRIDE_C : X.STRIDE, X.CUT)));
-    movers.forEach(function (q) { if (send(g, a, run, q, run.s - run.lane[q.sq.uid].lag, o) && run.s >= end - 0.5) there++; });
+    movers.forEach(function (q) { var L = run.lane[q.sq.uid], on = send(g, a, run, q, run.s - L.lag, o); L.got = on ? run.s : null; if (on && run.s >= end - 0.5) there++; });
     return there >= Math.max(1, Math.ceil(movers.length * 0.6));
   }
   /** One tick of the group's own bounding overwatch. False when there is nothing to shoot at: it marches.
@@ -1153,12 +1196,12 @@
   function behind(r, E, x, z, slack) { var e = E[0]; return !e || hy(x - e[0], z - e[2]) > hy(r.cx - e[0], r.cz - e[2]) - slack; }
   /** The nearest place none of them sees, and of those as near the one with the most cover; null = there is none in reach. */
   function hidden(g, r, E, R) {
-    var S = g.structures, O = D.openGround(g);
+    var S = g.structures, O = D.openGround(g), own = pieceAt(O, r.cx, r.cz);
     for (var d = 0; d <= R; d += 4) {
       var best = null, bs = -1;
       for (var k = 0, n = d ? 12 : 1; k < n; k++) {
         var x = r.cx + Math.cos(k * Math.PI / 6) * d, z = r.cz + Math.sin(k * Math.PI / 6) * d, cx = worldToCell(x), cz = worldToCell(z);
-        if (!inGrid(cx, cz) || O.id[cz * GRID + cx] !== O.main || (S && S.any && S.has(cx, cz) && S.insideAt(cx, cz, 0) >= 0.35) || !behind(r, E, x, z, 3) || seenAt(g, E, x, z)) continue;
+        if (!inGrid(cx, cz) || O.id[cz * GRID + cx] !== own || (S && S.any && S.has(cx, cz) && S.insideAt(cx, cz, 0) >= 0.35) || !behind(r, E, x, z, 3) || seenAt(g, E, x, z)) continue;
         var c = g._cellCover118(cx, cz); if (c > bs) { bs = c; best = { x: x, z: z }; }
       }
       if (best) return best;
@@ -1433,7 +1476,7 @@
   };
   /** The next line to fall back to: a corner of the arrow, or 30 u on where the corners are further apart. */
   function nextLine(p, s) { var at = 0, tot = pathLen(p); for (var i = 1; i < p.length; i++) { at += hy(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z); if (at > s + 10) return Math.min(at, s + 34 < at - 8 ? s + 30 : at); } return tot; }
-  D._x = { started: started, lanes: lanes, march: march, KIND: KIND, nextLine: nextLine, cornerBefore: cornerBefore, legKind: legKind, shelter: shelter, fallBack: fallBack };
+  D._x = { cellFor: cellFor, openNear: openNear, started: started, lanes: lanes, march: march, KIND: KIND, nextLine: nextLine, cornerBefore: cornerBefore, legKind: legKind, shelter: shelter, fallBack: fallBack };
 
   // what the player is told, once each: his own arrows only
   D.onEvent = function (g, a, name) {
@@ -1870,7 +1913,7 @@
       if (!ok) return;                                      // the zone is another one now: this squad stays where the setup put it
       r.men.forEach(function (m) {
         var i = P.findIndex(function (u) { return u.type === m.t; }), u = P.splice(i, 1)[0]; if (!u) return;
-        var free = m.s != null || m.g || (O.id[worldToCell(m.z) * GRID + worldToCell(m.x)] === O.main && !used.has(worldToCell(m.z) * GRID + worldToCell(m.x)));
+        var free = m.s != null || m.g || (openCell(O, worldToCell(m.z) * GRID + worldToCell(m.x)) && !used.has(worldToCell(m.z) * GRID + worldToCell(m.x)));
         if (!free) { var c = nearCell(g, O, u, m.x, m.z, used, rects, 6); if (!c) return; m = Object.assign({}, m, { x: cellCenter(c.x), z: cellCenter(c.z) }); }
         if (m.s == null && !m.g) used.add(worldToCell(m.z) * GRID + worldToCell(m.x));
         var slot = null, gar = null; if (m.g) { gar = g.obstacles.buildingAt(m.g[0], m.g[1]); slot = gar && gar.slots[m.g[2]]; if (slot && slot.taken) slot = null; }
@@ -2038,7 +2081,7 @@
     V.tool = null;
     var p = t.stroke ? simplify(t.pts, 2.4) : t.pts.filter(function (q, i, L) { return !i || hy(q.x - L[i - 1].x, q.z - L[i - 1].z) > 1.5; });
     if (!p.length || (pathLen(p) < 4 && t.kind !== 'hold' && t.kind !== 'reserve' && p.length > 1)) { say('Too short: nothing drawn.', true); paint(); return; }
-    var c = D.centre(t.sq), last0 = p[p.length - 1], on = openNear(g, last0.x, last0.z, 8, true);
+    var c = D.centre(t.sq), last0 = p[p.length - 1], on = openNear(g, last0.x, last0.z, 8, true, c && { cx: c.x, cz: c.z });
     if (!on && t.kind !== 'hold') { say('Nobody can get there on foot: nothing drawn.', true); paint(); return; }
     if (t.kind !== 'hold' && (t.kind !== 'reserve' || p.length > 1) && c && hy(p[0].x - c.x, p[0].z - c.z) > 3) p.unshift({ x: c.x, z: c.z });   // it starts where they are
     mark('the arrow', []);
@@ -2391,7 +2434,7 @@
    *  22 m back; a Standard battle: the whole box, and he could walk it to the enemy). So the plan keeps its zone, and gets it
    *  again for the same engagement, unless the enemy stands in it now. */
   D.groundOf = function (g, T, reason) {
-    var r = D.zones(g, T) || [D.autoZone(g, T)], K = reason === 'restart' ? D.keptFor(g) : null;
+    var r = D.zones(g, T) || D.autoZones(g, T), K = reason === 'restart' ? D.keptFor(g) : null;
     if (!K || !K.rects || !K.rects.length || (K.m || '') !== battleOf(g)) return r;
     if (g.units.some(function (u) { return u.alive && u.team > 0 && areHostile(T, u.team) && inRects(K.rects, u.pos.x, u.pos.z); })) return r;
     return K.rects.map(function (q) { return Object.assign({}, q); });

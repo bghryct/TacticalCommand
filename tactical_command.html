@@ -10077,6 +10077,8 @@ function wallHoleCells(power, mat) {
 //   155 mm shell  6.86 kg → 34.2 mm   through anything on the
 //                                     field                       ✓
 const HE_PLATE_K = 18;
+const CRATER122 = 0.17;      // (round 122) u per kg^(1/3): how far the hole of a burst reaches, `Unit._beside122`
+const FRAG_MM122 = 9.25;     // …and mm of side plate per kg^(1/3) that its fragments go through close by: 12 for a 105 (a rule of thumb too)
 /** Millimetres of plate a bursting charge of `kg` will beat from above. */
 function heOvermatchMm(kg) { return kg > 0 ? HE_PLATE_K * Math.cbrt(kg) : 0; }
 
@@ -43549,7 +43551,11 @@ class Unit {
   }
   _registerRound(gx, gz) {
     const reg = this._reg, fm = this.game.fireMission122 === true && this.squad ? this.squad._fm122 : null;
-    if (fm && hyp(gx - fm.x, gz - fm.z) < FM122.R * 2) fm.n++;      // (round 122) one more bomb of its section's fire mission is down
+    if (fm && hyp(gx - fm.x, gz - fm.z) < FM122.R * 2 && ++fm.n >= FM122.BOMBS * fm.k && this.groundAtk && !this.explicit) {
+      // (round 122) that was its section's last bomb of the mission: the tube is free. A section since told to HOLD has nobody to give it the
+      // next one, and it fired on at the old point (Oosterbeek, seed 11: 72 bombs).
+      this.groundAtk = null; if (this.state === 'attack' && !this.target) this.state = 'idle';
+    }
     if (!reg || reg.n >= RANGE_CORR) return;
     if (this._teamSeesGround(gx, gz)) reg.n += 1;
     else if (this._reportOnGround(gx, gz)) reg.n += 0.5;
@@ -43892,6 +43898,12 @@ class Unit {
     const dx = wp.x - this.pos.x, dz = wp.z - this.pos.z;
     const d = hyp(dx, dz);
     let arrive = wp.tight ? 0.15 : this.pathIdx === this.path.length - 1 ? 0.3 : 0.6;
+    // (round 122, `turnIn122`; the cause found by INTEGRATE2) IN A HOUSE A POINT IS REACHED WHEN HE STANDS ON IT. A way is proven from the middle
+    // of one cell to the middle of the next through a doorway of 98 cm; with 0.6 u to spare he was "there" 0.6 m behind the door, turned for
+    // the next point, which lay back past that wall, was led to the same door again, and so for minutes: three men on one spot for four.
+    if (arrive > 0.2 && this.game.turnIn122 === true && !this.def.vehicle) {
+      const S = this.game.structures; if (S && S.any && S.has(worldToCell(wp.x), worldToCell(wp.z))) arrive = 0.2;
+    }
     // (round 113) a waypoint on a tree's cell is reached beside the tree:
     // `_separate` keeps him `footR` off the trunk
     if (!this.def.vehicle && arrive < 0.6) {
@@ -44550,7 +44562,8 @@ class Unit {
         // ricochet off a glacis) but they do get a zone, and the zone decides
         // what they are capable of.
         const hp = opts.hitPart || null;
-        const face = hp ? hp.face : this._faceOf(opts);
+        const beside122 = this.game.roof122 === true && opts.explosion && !hp && this._beside122(opts);   // (round 122) it burst next to the hull, not on it
+        const face = hp ? hp.face : this._faceOf(beside122 ? { from: opts.from } : opts);
         const zone = hp ? hp.zone : this._hitZone(face);
         this._rttPen = null;
         if (hp && opts.explosion && this.game._armourHitFx) this.game._armourHitFx(this, hp, 'he', null, null, 0, opts);
@@ -44562,6 +44575,7 @@ class Unit {
           const trackMm = trackPlate(this.def).nominal;
           let odds = 0;
           if (opts.explosion) odds = Math.min(0.5, dmg / (trackMm * 7));
+          if (beside122 && (opts.mortar || opts.plunge)) odds *= this._gapK122;
           // A .50 will chew up running gear given long enough, but a forty-round
           // burst should not stop a Panther one time in four. Scaled against the
           // track's own thickness, and small.
@@ -44572,7 +44586,7 @@ class Unit {
         // PLUNGING FIRE. Roof armour is the thinnest plate on any tank, and a
         // mortar or howitzer round arrives on top of it. Blast is not a
         // penetrator, so its equivalent is modest — but so is 16 mm of deck.
-        if (opts.explosion && (opts.mortar || opts.plunge || face === 'top')) {
+        if (opts.explosion && !beside122 && (opts.mortar || opts.plunge || face === 'top')) {
           // `top: 0` IS AN AUTHORED VALUE meaning there is no roof — the
           // armour table says so above the Kangaroo, "nothing on top, which is
           // why a mortar over an open hatch was the way to kill one". `|| 15`
@@ -44631,6 +44645,8 @@ class Unit {
         if (opts.shell) dmg *= opts.ap ? 2.4 : 1.6;            // AT rounds punch through
         if (opts.explosion && this.def.openTop) dmg *= 1.7;    // open tops hate HE
         dmg *= (1 - (opts.explosion ? this.def.armor * 0.5 : this.def.armor));
+        // (round 122) beside it: plate its fragments cannot pierce takes nothing off the hull; over an open edge comes a quarter
+        if (beside122 && plates && Math.min(plates.side, plates.rear) >= clamp(FRAG_MM122 * Math.cbrt(opts.filler || 0), 12, 20) * (0.5 + 0.5 * opts.blastFrac)) dmg *= this.def.openTop ? 0.25 : 0;
         this._rttPen = null;
       }
       dmg = Math.max(0, dmg);
@@ -45020,6 +45036,40 @@ class Unit {
     this.game.effects.debris(this.pos.x, this.pos.y + 0.5 * K_FX, this.pos.z, 6, 0x555048);
     if (this.flashMats) for (const m of this.flashMats) m.color.multiplyScalar(0.65);   // grey it out
     if (this.selected) this.game.select(this.game.selection.filter(u => u !== this), false);
+  }
+
+  /**
+   * DID THIS BURST GO OFF BESIDE THE VEHICLE? (round 122, `game.roof122`)
+   *
+   * The roof rule in `takeDamage` was asked of every vehicle inside the fragments' reach, and never how far off the burst
+   * was. Measured with `explode`: ONE 105 mm shell bursting thirty metres from a Sherman went through its roof every time
+   * and destroyed it one time in three; a 155 did the same to a Tiger; twelve 105s falling within fifty metres of a Sherman
+   * cost it nine times in ten. What the roof left came off the hit points: eleven 81 mm bombs that all fell eight metres
+   * wide wrecked it too.
+   *
+   * ON the vehicle is: the hole the burst digs reaches the hull (`vehBody`, the box a direct shot is tested against). The
+   * hole reaches CRATER122 per cube root of a kilogram, 0.9 m for a 105 and 3.3 m for a 500 lb bomb. Kinney and Graham's
+   * two hundred explosions ON the ground give 0.4 m per cube root of a kilogram of TNT, give or take a third; 0.68 is a rule
+   * of thumb for a shell that digs in before it bursts, not a measured figure. A charge without a `filler` gets no hole.
+   *
+   * BESIDE it the side plate decides. Close by, the fragments go through 12 mm (18 for a 155, 20 for a bomb), at the end of
+   * their reach through half of that; what they pierce is hurt as before, and an open top takes a quarter over its edge. The
+   * shock is `explode`'s and is the same as ever. The running gear is met from the side the burst was on: every bomb and
+   * howitzer shell used to arrive "on top", where there is no track to hit, so none that fell beside a tank could break one.
+   * It falls off with the square of the distance, which stops as many tanks as the roof did (4 in 100 of those twelve 105s).
+   */
+  _beside122(o) {
+    if (o.blastFrac == null || o.blastFrac >= 1) return false;                       // it struck this vehicle, or nobody says how far off it was
+    const hole = o.filler > 0 ? CRATER122 * Math.cbrt(o.filler) : 0;
+    let gap;
+    if (o.bx117 != null) {
+      const B = vehBody(this.def), f = this.face || 0, c = Math.cos(f), s = Math.sin(f), dx = o.bx117 - this.pos.x, dz = o.bz117 - this.pos.z;
+      const over = Math.max(0, o.by117 - this.pos.y - (B.turret ? B.turret.top : B.H) - 0.3);
+      gap = hyp(hyp(Math.max(0, Math.abs(dx * c - dz * s) - B.W / 2), Math.max(0, Math.abs(dx * s + dz * c - B.zc) - B.L / 2)), over);
+    } else gap = Math.max(0, (1 - o.blastFrac) * (o.blastR || 0) - (this.def.size || 2) * 0.45 - 0.3);
+    if (gap <= hole) return false;
+    const k = 3 * hole / gap; this._gapK122 = k >= 1 ? 1 : k * k;                     // the running gear: in full to three holes off, then as fragments thin out
+    return true;
   }
 
   /** The face a hit came in on, for munitions that carry no travel direction.
@@ -45640,7 +45690,7 @@ class Unit {
       if (this.posture !== 'prone') this._reflexDown(); else this._proneReflex = true;
       if (this.team === this.game.playerTeam && this.game.time - (this.game._fatToastT || -99) > 6) {
         this.game._fatToastT = this.game.time;
-        this.game.ui.toast(((this.squad && this.squad.name) || this.def.name) + ' are blown — they need a minute');
+        this.game.ui.toast(((this.squad && this.squad.name) || this.def.name) + ': out of breath, they need a minute');
       }
     }
     if (was === 'Fatigued' && this.fatState !== 'Fatigued' && this._proneReflex) this._reflexUp();
@@ -46780,9 +46830,21 @@ class Unit {
    *  shoulders over the parapet (`PRESENT.dug`, the hit model, already says
    *  so). He is drawn crouched, so he is sunk 0.65 m — the ground hides his
    *  legs and the parapet the rest. Not a crew-served weapon (the gun stands
-   *  on the lip), not a gun, and not the man the player is looking out of. */
-  _holeSink() {
+   *  on the lip), not a gun, and not the man the player is looking out of.
+   *
+   *  (round 122, `floor122`) NOR A MAN INDOORS. A prepared side's men in houses are `dugin` too (their cover, missions122.js), and all of
+   *  them were drawn 1.25 m deep in the floor: 136 of 138 on Oosterbeek (OOSTERBEEK's count), upstairs as well. The cell is remembered, so a
+   *  man whose house comes down round him does not drop into the rubble. `snap`: at once, not eased (men set out before the clock runs). */
+  _holeSink(snap) {
     if (!this.dugin || !TRUE_SCALE) return 0;
+    if (this.game.floor122 !== false) {
+      const c = worldToCell(this.pos.x) * 4096 + worldToCell(this.pos.z), t = this.game.time;
+      if (this._floorC122 === c) return (this._sink117 = 0);
+      if (this._floorQ122 !== c || !(t < this._floorT122)) {           // asked once in two seconds, not every frame
+        this._floorQ122 = c; this._floorT122 = t + 2;
+        if (this._inRoom()) { this._floorC122 = c; return (this._sink117 = 0); }
+      }
+    }
     if (!this.alive || this.downed) {
       // (round 117) a man hit in his hole comes up out of it as he falls: 1.2 m in one frame was a jump
       if (this.game.dig117 === false || !(this._sink117 > 0)) return 0;
@@ -46803,7 +46865,7 @@ class Unit {
       : st === 'aim' ? DIG117.depth - DIG117.step : DIG117.depth;
     let s = this._sink117 || 0;
     s += (want - s) * 0.2;
-    if (Math.abs(want - s) < 0.002) s = want;
+    if (snap || Math.abs(want - s) < 0.002) s = want;
     return (this._sink117 = s);
   }
   /** (round 117) Is his hole the one-man foxhole (`DIG117`)? A man on foot
@@ -58209,22 +58271,28 @@ class Game {
    *  of the contacts, anew every 1.5 s. Attacked from four sides that point wanders: at Oosterbeek (OOSTERBEEK's log, 1,004 German bombs)
    *  a tube changed ground after one bomb, median, and never came on; made to finish ten, its miss went from 93 m to 63 m. So a section
    *  picks the thickest group of KNOWN enemies near the commander's point that it can reach and that is clear of its own side, and stays
-   *  on it, going with it as it moves, until BOMBS a tube are down, nobody was seen there for SEEN_S, or MAX_S has gone by.
+   *  on it, going with it as it moves, until BOMBS a tube are down, its men are seen somewhere else, or MAX_S has gone by.
    *  Null: nobody known that it could fire at; the commander's point stands, as before. */
   _fireMission122(tubes, x, z) {
-    const u = tubes[0], sq = u.squad, now = this.time, ix = this._knownIndex(u.team), safe = u._dangerClose();
+    const u = tubes[0], sq = u.squad, now = this.time, T = u.team, ix = this._knownIndex(T), safe = u._dangerClose(), seenAt = e => (e._contactAt && e._contactAt[T]) || e.pos;
     let m = sq._fm122;
     if (m && m.n < FM122.BOMBS * tubes.length && now - m.t0 < FM122.MAX_S) {
-      let k = -1, kd = FM122.R * FM122.R;
+      // FIRED OUT, SEEN OR NOT: men who lie still under it are not seen again, and with an end after SEEN_S 67 of 74 missions were broken off
+      // after three bombs. It ends early only when its own group (`g`) was seen again somewhere else and nobody of it is left there.
+      let k = -1, kd = FM122.R * FM122.R, gone = false;
       for (let i = 0; i < ix.n; i++) {
         if (now - ix.t[i] > FM122.SEEN_S) continue;
         const dx = ix.x[i] - m.x, dz = ix.z[i] - m.z, d2 = dx * dx + dz * dz;
         if (d2 <= kd) { kd = d2; k = i; }
       }
-      if (k >= 0) {
-        if (kd > 9) { m.x = ix.x[k]; m.z = ix.z[k]; }
-        if (!u._friendlyNearPoint(m.x, m.z, safe)) return m;
+      if (k >= 0 && kd > 9) { m.x = ix.x[k]; m.z = ix.z[k]; }
+      if (k < 0) for (const e of m.g) {
+        if (!e.alive || e.downed) continue;
+        const at = seenAt(e);
+        if (hyp(at.x - m.x, at.z - m.z) <= FM122.R) { gone = false; break; }
+        if (e._contactT[T] > m.t0) gone = true;
       }
+      if (!gone && !u._friendlyNearPoint(m.x, m.z, safe)) return m;
     }
     let best = -1, bs = -Infinity, reach = Infinity;
     for (const v of tubes) reach = Math.min(reach, (v.def.rng || 0) * 0.95);
@@ -58237,7 +58305,10 @@ class Game {
       const s = n - hyp(cx - x, cz - z) / FM122.NEAR;
       if (s > bs && !u._friendlyNearPoint(cx, cz, safe)) { bs = s; best = i; }
     }
-    return sq._fm122 = best < 0 ? null : { x: ix.x[best], z: ix.z[best], n: 0, t0: now };
+    if (best < 0) return sq._fm122 = null;
+    m = sq._fm122 = { x: ix.x[best], z: ix.z[best], n: 0, k: tubes.length, t0: now, g: [] };
+    for (const e of this.units) if (e.alive && !e.downed && e.team !== T && e.team !== 0 && e._contactT && e._contactT[T] != null && now - e._contactT[T] <= FM122.SEEN_S && hyp(seenAt(e).x - m.x, seenAt(e).z - m.z) <= FM122.GROUP) m.g.push(e);
+    return m;
   }
 
   /** FIRE DOMINANCE.
@@ -69652,6 +69723,12 @@ class Game {
       }
     }
   }
+  /** (round 122, `floor122`) MEN SET OUT BEFORE THE CLOCK RUNS SIT IN THEIR HOLES. The depth was only applied in a step of the battle, so in a
+   *  paused deployment a dug-in side stood on top of its foxholes. */
+  _seatDeployment122() {
+    if (!this.deployment || this.floor122 === false) return;
+    for (const u of this.units) if (u.dugin && u.alive && u.mesh && !u.def.vehicle) u.mesh.position.y = u.pos.y - u._holeSink(true);
+  }
 
   // ---- Command overlay: persistent order + fire-vector lines --------------
   /** Rebuild the on-ground order lines for the current selection: colour-coded
@@ -78883,6 +78960,7 @@ class Game {
       for (const vp of this.victoryPoints || []) this._vpUpdateVisual(vp);
     }
     this.effects.update(dt, this.camera);       // particles run even when paused
+    this._seatDeployment122();                   // men dug in before the clock runs
     this._updateOrderVis();                      // persistent order + fire-vector lines
     this._updateLosOverlay(dt);                  // line-of-sight visibility pool (Batch H)
     this._updateLod();                           // what is off screen stops costing (see the note there)
@@ -78998,6 +79076,7 @@ Game.prototype.plan122 = null;        // (round 122, DEPLOY) the big arrow order
 Game.prototype.playerGuns122 = true;   // (round 122, MISSIONS) Auto never spends the player's off-map fire missions: it suggests them (assets/guns122.js); `game.autoArty122` gives them back
 Game.prototype.reseat122 = true;    // (round 122, main) a prop that was hit goes back into its batch at once: `PropBatcher.reseat122`
 Game.prototype.hulk122 = false;   // (round 122, main) a vehicle's route goes round a hull that will not move again: `_hulkGrid122`
+Game.prototype.roof122 = false;   // (round 122, tanks) a bomb or a howitzer shell beats the roof of the vehicle it falls on, not of every vehicle its fragments reach: `Unit._beside122`
 Game.prototype.board122 = true;    // (round 122, main) half-tracks that lift: `_tryBoard122`, `_aiLift122`
 Game.prototype.range122 = true;    // (round 122, MISSIONS) a mortar's or howitzer's ranging round is credited when it bursts, and the next one waits for it (`Projectiles.fireMortar`, `Unit._rangeWait122`)
 Game.prototype.wp122 = true;   // ON (main, 24 Dec 20:05 UTC: white phosphorus was killing every man within 30 m, dug in or not; now by distance (M64 0.61 kg)).       // (round 122, MISSIONS) a white phosphorus shell is a burst that holes and walls shelter from (`Game.explode`)
@@ -79123,6 +79202,8 @@ Game.prototype.arcFight119 = true;   // (round 119) ON by main's decision (15 No
 Game.prototype.drill122 = false;    // (round 122, BUILDINGS) a section takes a house by the drill: fire on the windows, half of it across together while the rest cover, in by the door, room by room, held (`Buildings122.assaultHouse`)
 Game.prototype.alarm122 = false;    // (round 122, HOUSE) nobody walks alone to the last contact reported: a man whose section has a task stays with it, a section with none goes as one (`Game._alarm122`); false = every idle man of the computer's, by himself
 Game.prototype.fireMission122 = false;   // (round 122, main) a mortar section under the computer stays on one group of known enemies until its fire mission is fired (`Game._fireMission122`); OFF until battles prove it
+Game.prototype.turnIn122 = false;     // (round 122, main) in a house a man's next point is reached at 0.8 m, not at 2.4 (`Unit._updateMove`)
+Game.prototype.floor122 = true;     // (round 122, main) a man dug in inside a house is drawn on its floor, not in it (`Unit._holeSink`); a picture only
 Game.prototype.lost122 = true;      // (round 122, HOUSE) a man on foot lets go of a target he has not seen for four seconds, fires a few rounds at where he last saw him, and nobody is handed one he cannot see (`Unit._lose122`, `alertAllies`); OFF until the A/B
 Game.prototype.he122 = true;   // ON (main, 24 Dec 20:05 UTC: HE in houses by room; a grenade hits about 70 % in its room; 76 mm holes brick; falling floors hurt).       // (round 122, BUILDINGS) high explosive in a house: men shielded by it as it stood, a room at a time, a mortar bomb bursts on the roof, a grenade fills its room, a storey coming down hurts (`Buildings122.shellIntoWall`, `blast`, `fell`)
 Game.prototype.cellar122 = false;   // (round 122, BUILDINGS; needs `he122`) under shell fire the men in a masonry house go down to its cellar, one stays up to watch, and they come up to their windows after it (`Buildings122.cellarTick`)

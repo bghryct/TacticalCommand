@@ -775,14 +775,15 @@
       var back = best.h.cells.filter(function (c) { return me._stands(g, c.x, c.z, 0); }); for (i = 0; i < best.rest.length && back.length; i++) { var c = back[i % back.length]; best.give.push([best.rest[i], { key: c.z * GRID + c.x, L: 0, px: cellCenter(c.x), pz: cellCenter(c.z), back: true }]); }
       for (i = 0; i < best.give.length; i++) {
         var u = best.give[i][0], s = best.give[i][1], a = [], w = at(u); if (w >= 0 && To.c[w] < Infinity) { a.push(w); while (w !== best.door && To.p[w] >= 0 && a.length < 400) { w = To.p[w]; a.push(w); } }
-        u._post122 = { id: P.id, h: best.h.id, key: s.key, x: s.px, z: s.pz, L: s.L, pts: this._apPts(A, a), n: 0, t: now, at: null, back: !!s.back }; u._ap122 = null; P.posts.push(u);
+        u._post122 = { id: P.id, h: best.h.id, key: s.key, x: s.px, z: s.pz, L: s.L, pts: this._apPts(A, a), n: 0, t: now, at: null, back: !!s.back, task: u.squad && u.squad._task, s: now }; u._ap122 = null; P.posts.push(u);
       }
     },
     /** Cells of the map as a way to walk: the turns only. */
     _apPts: function (A, a) { var pts = [], lx = 0, lz = 0; for (var k = 1; k < a.length; k++) { var X = a[k] % A.w, Z = a[k] / A.w | 0, dx = X - a[k - 1] % A.w, dz = Z - (a[k - 1] / A.w | 0); if (pts.length && dx === lx && dz === lz) pts.pop(); pts.push({ x: cellCenter(A.x0 + X), z: cellCenter(A.z0 + Z), lvl: 0 }); lx = dx; lz = dz; } return pts; },
     /** To his post, or at it: 2 there, 1 on his way, 0 waiting to go on, -1 it is not his any more. */
     _toPost: function (g, u, id, now) {
-      var q = u._post122; if (!q || q.id !== id) return -1; if (!u.alive || u.downed || u._cc().rank >= 3 || u._assault || u._stack || (q.at != null && u._strSpot !== q.key)) { u._post122 = null; return -1; }
+      var q = u._post122; if (!q || q.id !== id) return -1; var T = u.squad && u.squad._task; q.s = now;
+      if (!u.alive || u.downed || u._cc().rank >= 3 || u._assault || u._stack || (q.at != null && u._strSpot !== q.key) || (T && q.task && T !== q.task && T.kind !== q.task.kind)) { this._unpost(u); return -1; }
       if (u._strSpot === q.key && g._atStrSpot(u) && hyp(u.pos.x - q.x, u.pos.z - q.z) < 0.9) { if (q.at == null) { q.at = now; u.path = []; u.hold = true; u._shG122 = null; u._close122 = null; if (u.state === 'move' || u.state === 'advance') u.state = 'idle'; if (u.posture === 'normal') u.posture = 'defend'; u.anchor.copy(u.pos); } }
       if (q.at != null) { u._gunSpot = u._gunSpot && u._gunSpot.s122 != null ? u._gunSpot : { x: u.pos.x, z: u.pos.z, s122: now }; u._gunSpot.s122 = now; return 2; }
       if (u.suppState === 'Pinned') return 0; var inn = this.inHouse(g, u, q.h);
@@ -798,8 +799,10 @@
       }
       u._close122 = now; this._up(u); if (u._commitMove) u._commitMove(12); return 1;
     },
+    /** His window is not his any more: with it goes the hold it put on him. */
+    _unpost: function (u) { var q = u._post122; if (!q) return; if (u._strSpot === q.key) u._strSpot = null; if (u._strSpot == null && (q.at != null || u._strSpot === q.key)) u.hold = false; u._post122 = null; },
     /** The section's own covering party leaves its windows to follow the others in; the neighbours keep theirs till their section has another job. */
-    _fpFree: function (men) { for (var i = 0; i < men.length; i++) { var u = men[i]; if (u._post122) { if (u._strSpot === u._post122.key) { u._strSpot = null; u.hold = false; } u._post122 = null; } } },
+    _fpFree: function (men) { for (var i = 0; i < men.length; i++) this._unpost(men[i]); },
     /** THE NEIGHBOURS FIRE HIM IN: the computer's sections near the house with nothing else to do (in reserve, or told to fire on it; two at most, the
      *  nearest) take the drill's windows as its own covering party does. The player's other sections are his to order. */
     HELP: 45,
@@ -815,7 +818,7 @@
     },
     _help: function (g, d, sq, now) {
       var L = this._helpers(g, d, sq, now);
-      if (this.FP.IDLE && sq && sq.members && d.told) { var me = this, id = []; sq.members.forEach(function (u) { if (!d.told.go.has(u) && !me.inHouse(g, u, d.b.id)) id.push(u); }); L.forEach(function (h) { id = id.concat(h.men); }); this._idle(g, d, id, now); }
+      if (this.FP.IDLE && d.told && d.told.cover) { var me = this, id = []; d.told.cover.forEach(function (u) { if (u.alive && !d.told.go.has(u) && !me.inHouse(g, u, d.b.id)) id.push(u); }); L.forEach(function (h) { id = id.concat(h.men); }); this._idle(g, d, id, now); }
       if (!d.thr || !d.thr.length) return;
       for (var i = 0; i < L.length; i++) {
         var s = L[i].q; s._hlp122 = { d: d, t: now }; if (s._layT122 != null && now >= s._layT122 && now - s._layT122 < 0.45) continue;
@@ -899,7 +902,7 @@
      * sight if there is one: a room across the street, a corner, a yard. Each man walks his own way there, at a run where he can
      * be seen. The fire, the smoke and the rush are then about one short leg, and few windows look at it. No enemy known, no
      * way in, or nowhere to go: straight to the fire, as before. */
-    CU: { FAR: 45, LAST: 9, PAD: 10, HOLE: 2, LOOK: 70, FOES: 8, SEE: 3, ROOM: 0.35, HID: 0.25, T: 15, PACE: 0.4, TMAX: 170, LAG: 10, MAX: 64, SUSF: 6, SUS: 0.5, AGAIN: 3, LEGS: 6, LEG: 10, REST: 0.45, RESTS: 12 },
+    CU: { FAR: 45, LAST: 9, PAD: 10, HOLE: 2, DOOR: 10, EARLY: 1, LOOK: 70, FOES: 8, SEE: 3, ROOM: 0.35, HID: 0.25, T: 15, PACE: 0.4, TMAX: 170, LAG: 10, MAX: 64, SUSF: 6, SUS: 0.5, AGAIN: 3, LEGS: 6, LEG: 10, REST: 0.45, RESTS: 12 },
     _apNew: function (g, d, out, team, now) {
       var b = d.b, C = this.CU, i, x0 = worldToCell(b.x0 + 0.1) - C.PAD, x1 = worldToCell(b.x1 - 0.1) + C.PAD, z0 = worldToCell(b.z0 + 0.1) - C.PAD, z1 = worldToCell(b.z1 - 0.1) + C.PAD;
       var all = out; d.team = team; if (!d.fp && out.length && out[0].squad) this._helpers(g, d, out[0].squad, now).forEach(function (h) { all = all.concat(h.men); });
@@ -963,15 +966,15 @@
       var b = d.b, S = g.structures, C = this.CU, at = function (x, z) { var i = x - A.x0, j = z - A.z0; return i < 0 || j < 0 || i >= A.w || j >= A.h ? -1 : j * A.w + i; }, src = [], i, e, me = this; A.st = 'none';
       for (i = 0; i < b.cells.length; i++) { var c = b.cells[i]; if (!this._stands(g, c.x, c.z, 0)) continue; for (e = 0; e < 4; e++) { var ox = c.x + EDGE_D[e][0], oz = c.z + EDGE_D[e][1]; if (this._apCell(g, A, ox, oz, b.id) && S.canCross(ox, oz, 0, -EDGE_D[e][0], -EDGE_D[e][1])) src.push(at(ox, oz)); } }
       // …or through the wall of the next house (`_mouseHole119`: twenty seconds with a pick, three with a charge), where no window of his looks
-      var c0 = src.map(function () { return 0; }), hs = {}; A.hole = null;
+      var c0 = src.map(function () { return C.HOLE ? C.DOOR : 0; }), hs = {}; A.hole = null;
       if (C.HOLE && g.mousehole119 === true && g.rooms119 === true) for (i = 0; i < b.cells.length; i++) { var c1 = b.cells[i]; if (!this._stands(g, c1.x, c1.z, 0)) continue; for (e = 0; e < 4; e++) { var hx = c1.x + EDGE_D[e][0], hz = c1.z + EDGE_D[e][1], hh = this._hid(g, hx, hz), hk = at(hx, hz); if (!hh || hh === b.id || hk < 0 || hs[hk] || !S.wallMat(c1.x, c1.z, 0, e) || S.wallKind(c1.x, c1.z, 0, e) !== window.Structures.K_SOLID || !this._apCell(g, A, hx, hz, b.id)) continue; hs[hk] = hh; src.push(hk); c0.push(C.HOLE); } }
-      if (!src.length) return; var In = this._apFlow(g, A, src, b.id, c0), mx = 0, mz = 0; for (i = 0; i < out.length; i++) { mx += out[i].pos.x / out.length; mz += out[i].pos.z / out.length; }
+      if (!src.length) return; if (!A.In) { A.In = this._apFlow(g, A, src, b.id, c0); A.st = 'plan'; return; } var In = A.In, mx = 0, mz = 0; for (i = 0; i < out.length; i++) { mx += out[i].pos.x / out.length; mz += out[i].pos.z / out.length; }
       var who = null, bd = Infinity; for (i = 0; i < out.length; i++) { var q = at(worldToCell(out[i].pos.x), worldToCell(out[i].pos.z)), dd = hyp(out[i].pos.x - mx, out[i].pos.z - mz); if (q >= 0 && A.ok[q] && dd < bd) { bd = dd; who = q; } } if (who == null) return;
       // THE JUMP-OFF: on the cheapest way in, the last place out of sight before its last stretch in sight; with no such stretch, the
       // door. A last leg longer than LAST u: the hidden place nearer than that which costs least, if there is one
       if (!(In.c[who] < Infinity)) return; var J = who, W0 = [who], s0 = -1, s; while (In.p[J] >= 0 && W0.length < 600) { J = In.p[J]; W0.push(J); }
       for (i = W0.length - 1, s = 0; i >= 0; i--) { if (A.V[W0[i]] > C.HID) { s0 = i; s = 0; } else if (s0 >= 0 && ++s > 2) break; }
-      A.sight = s0 >= 0; if (hs[J] && In.p[J] < 0 && In.c[J] >= C.HOLE) { A.hole = hs[J]; A.sight = false; } else if (s0 >= 0) J = W0[Math.max(0, s0 - 1)];
+      A.sight = s0 >= 0; if (hs[J] && In.p[J] < 0 && In.c[J] === C.HOLE) { A.hole = hs[J]; A.sight = false; } else if (s0 >= 0) J = W0[Math.max(0, s0 - 1)];
       if (In.l[J] * TILE > C.LAST) { var Me = this._apFlow(g, A, [who], b.id), bs = Infinity, J2 = -1; for (i = 0; i < A.V.length; i++) { if (!A.ok[i] || A.V[i] > C.HID || In.l[i] * TILE > C.LAST || !(Me.c[i] < Infinity)) continue; s = Me.c[i] + 2 * In.c[i]; if (s < bs) { bs = s; J2 = i; } } if (J2 >= 0) J = J2; }
       var To = this._apFlow(g, A, [J], b.id), idx = [], Jend = J, k;
       // ONE STREET AT A TIME: of the way there, as far as the last place out of sight before the NEXT stretch in sight; in sight for more than
@@ -979,6 +982,8 @@
       A.final = true; A.dash = false;
       if (C.LEGS && (d.legs | 0) < C.LEGS) {
         var R = [who], at0 = who, seen0 = -1, hid = 0, stop = -1, cut = false; while (at0 !== J && To.p[at0] >= 0 && R.length < 400) { at0 = To.p[at0]; R.push(at0); }
+        // (what nobody looks at is walked at once, up to the edge of the first place he does: EARLY)
+        A.free = false; if (C.EARLY) { var f1 = -1; for (i = 0; i < R.length && f1 < 0; i++) if (A.V[R[i]] > C.HID) f1 = i; if (f1 < 0 || R.length - f1 < 3) A.free = true; else if (f1 > 5) { A.free = true; stop = f1 - 1; cut = true; } }
         for (i = 0; i < R.length && !cut; i++) {
           if (A.V[R[i]] > C.HID) {
             if (stop > 3) { cut = true; break; } if (seen0 < 0) seen0 = i; hid = 0; stop = -1;
@@ -1076,7 +1081,7 @@
         this._apPlan(g, d, A, out.filter(function (u) { return d.told.go.has(u); }), now); if (A.st === 'go') { A.st = 'wait'; A.t0 = now; d.thr = null; d.lane = null; } return A.st === 'none';
       }
       if (A.st === 'none') return true;
-      if (this.FP.R && !say && d.task) { var up0 = !!(d.fp && d.fp.up); if (!this._fpStep(g, d, live[0].squad, out.filter(function (u) { return !d.told.go.has(u); }), now)) { if (A.st === 'wait') { if (!A.dash && (!d.fp || d.fp.st !== 'go')) return false; A.t0 = now; } } else if (!up0 && d.fp && d.fp.up) A.t0 = now; }
+      if (this.FP.R && !say && d.task) { var up0 = !!(d.fp && d.fp.up); if (!this._fpStep(g, d, live[0].squad, out.filter(function (u) { return !d.told.go.has(u); }), now)) { if (A.st === 'wait' && !A.free) { if (!A.dash && (!d.fp || d.fp.st !== 'go')) return false; A.t0 = now; } } else if (!up0 && d.fp && d.fp.up) A.t0 = now; }
       if (d.wonT != null && now >= d.wonT && now - d.wonT < 0.45) return false; d.wonT = now;
       // more of him has shown himself than the way was chosen for: look again
       if (now - (A.goT || A.t0) > 6 && (d.re | 0) < this.CU.AGAIN && g._foesKnown119(team, d.b.cx, d.b.cz, this.CU.FAR, this.DR.KNOW_S, 40).length > A.known + 1) { d.re = (d.re | 0) + 1; d.ap = null; g._replan122 = (g._replan122 || 0) + 1; return false; }
@@ -1091,7 +1096,7 @@
         d.why = 'waiting E ' + d.E.toFixed(2) + ' of ' + thr.length + ' blind ' + blind.length + (d.fp ? ' posts ' + (d.fp.there | 0) + '/' + (d.fp.n | 0) + (d.fp.up ? '' : ' not up') : '');
         // (out of breath, out of sight: they rest first)
         for (i = 0; i < A.men.length; i++) blown += (A.men[i].fatigue || 0) / A.men.length; if (blown > C.REST && el < C.RESTS && !A.dash) return false;
-        if (!A.dash && (el < need || (d.E > max && !(say && el >= D.FIRE_MAX)))) { if (el >= D.GIVE_UP && !say && d.task) { if (this._giveUp(g, d, team, now)) return false; A.t0 = now - D.FIRE_MIN; } return false; }
+        if (!A.dash && (el < need || (d.E > max && !(say && el >= D.FIRE_MAX)))) { if (el >= D.GIVE_UP && !say && d.task) { if (this._giveUp(g, d, team, now)) return false; A.t0 = now - Math.max(D.FIRE_MIN, D.GIVE_UP - 12); } return false; }
         for (i = 0; i < A.men.length; i++) this._apSend(A.men[i], now);
         A.st = 'go'; A.goT = now; d.smokeN = Math.min(d.smokeN | 0, W.SMOKES - 2); g._close122 = (g._close122 || 0) + 1; return false;
       }
@@ -1226,7 +1231,7 @@
             else won = (el >= D.FIRE_MIN && quiet) || (el >= D.FIRE_MAX && (say || this._firing(g, foes, 6) <= 1));
           }
           if (NEW && !won && !say && el >= D.GIVE_UP && d.task) {
-            d.t = now - D.FIRE_MIN; if (this._giveUp(g, d, team, now)) return true;
+            d.t = now - Math.max(D.FIRE_MIN, D.GIVE_UP - 12); if (this._giveUp(g, d, team, now)) return true;
           }
           if (won) {
             var s = NEW ? d.told && live.filter(function (u) { return d.told.go.has(u); }).length >= 2 ? d.told : this._party(g, b, live) : this._split(g, live);
@@ -1442,7 +1447,7 @@
     /** Each doctrine tick: the men left in houses are nobody's to task, and those no longer needed go back to their section. */
     keepers: function (g, T, claimed) {
       for (var i = 0; i < g.units.length; i++) {
-        var u = g.units[i], k = u._keep122; if (u._jump122 != null && u.team === T) this._letGo(u, true); else if (u._gunSpot && u._gunSpot.s122 != null && u.team === T && g.time - u._gunSpot.s122 > 5) { u._gunSpot = null; if (u._strSpot == null) u.hold = false; } if (!k || u.team !== T) continue;
+        var u = g.units[i], k = u._keep122; if (u._post122 && u.team === T && g.time - u._post122.s > 5) { if (u._strSpot == null) this._unpost(u); else u._post122 = null; } if (u._jump122 != null && u.team === T) this._letGo(u, true); else if (u._gunSpot && u._gunSpot.s122 != null && u.team === T && g.time - u._gunSpot.s122 > 5) { u._gunSpot = null; if (u._strSpot == null) u.hold = false; } if (!k || u.team !== T) continue;
         if (!u.alive || u.downed || u._strSpot == null) { u._keep122 = null; continue; }
         if (g._knownFoeAt(T, k.x, k.z, this.KEEP.NEAR, 20)) k.seen = g.time;
         if (g.time - k.seen > this.KEEP.T || g.time - k.t > this.KEEP.MAX) { u._keep122 = null; u._strSpot = null; u.hold = false; continue; }
@@ -1477,7 +1482,7 @@
       var toast = function (t, bad) { if (mine && g.ui) g.ui.toast(t, bad); };
       var say = function (ph, n) {
         if (ph === 'fire') { if (me._foesIn(g, rec.team, b).length) toast('Fire on the windows first, then in'); }
-        else if (ph === 'rush') toast((n === 1 ? 'One man going' : n + ' men going') + ' in' + (d.cover && d.cover.size ? ', ' + d.cover.size + ' covering' : ''));
+        else if (ph === 'rush') toast((n === 1 ? 'One man going' : n + ' men going') + (d.ap && d.ap.hole ? ' in through the wall from next door' : ' in') + (d.cover && d.cover.size ? ', ' + d.cover.size + ' covering' : ''));
         else if (ph === 'in') toast('In the house: room by room');
         else if (ph === 'held') { rec.cleared = g.time; g._housesCleared119 = (g._housesCleared119 || 0) + 1; toast('House cleared: ' + (n === 1 ? 'one man' : n + ' men') + ' holding it'); if (g.effects) g.effects.marker(rec.x, rec.z, 0x80ff80); }
       };
