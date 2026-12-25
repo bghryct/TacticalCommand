@@ -1555,8 +1555,8 @@
    *  abreast with its headquarters behind them; the company headquarters and
    *  the support weapons go behind the centre, armour on the flanks and
    *  between, guns and vehicles last. */
-  var LANE = 11, ROW = 9, BACK2 = 20, FRONT = 46, SUPP = 26;
-  function lay(groups, lines, fwd, G) {
+  var LANE = 11, ROW = 9, BACK2 = 20, FRONT = 46, SUPP = 26, LONG = 100;
+  function lay(groups, lines, fwd, G, foe) {
     var px = -fwd.z, pz = fwd.x, zs = lines.map(function (z) { return { cx: z.cx, cz: z.cz, w: z.w || 1 }; });
     zs.sort(function (a, b) { return (a.cx * px + a.cz * pz) - (b.cx * px + b.cz * pz); });
     var nz = zs.length, mid = (nz - 1) >> 1, deep, out = [];
@@ -1574,6 +1574,12 @@
       var lat = zs.map(function (z) { return z.cx * px + z.cz * pz; }), dep = zs.map(function (z) { return z.cx * fwd.x + z.cz * fwd.z; }), sw = 0, sl = 0, sd = 0, bd = Infinity;
       zs.forEach(function (z, k) { sw += z.w; sl += z.w * lat[k]; sd += z.w * dep[k]; });
       zs.forEach(function (z, k) { var a = lat[k] - sl / sw, b = dep[k] - sd / sw, q = a * a + b * b; if (q < bd) { bd = q; mid = k; } });
+      // A LONG WAY OFF, THE FORWARD LINE. On Ponyri the line nearest the middle left a kilometre between the sides and a quarter of an hour before the first shot.
+      // Where the enemy (`foe`, his middle) is more than LONG cells from it, the force takes the line nearest to him among those not much further from the middle.
+      if (foe) {
+        var far = function (k) { var a = zs[k].cx - foe.cx, b = zs[k].cz - foe.cz; return Math.sqrt(a * a + b * b); }, best = far(mid), lim = Math.sqrt(bd) * 1.6 + 30;
+        if (best > LONG) zs.forEach(function (z, k) { var a = lat[k] - sl / sw, b = dep[k] - sd / sw; if (Math.sqrt(a * a + b * b) <= lim && far(k) < best - 8) { best = far(k); mid = k; } });
+      }
       var M = zs[mid], lo = lat[0], hi = lat[nz - 1], gap = nl > 1 ? (hi - lo) / (nl - 1) : 0, want = null;
       if (nl === 1) want = [Math.max(lo, lat[mid] - SUPP), lat[mid], Math.min(hi, lat[mid] + SUPP)].filter(function (v, k) { return k === 1 || Math.abs(v - lat[mid]) >= LANE; });
       else if (gap > FRONT || nl < nz) {

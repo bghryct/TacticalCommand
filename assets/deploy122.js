@@ -802,11 +802,35 @@
     var n = live.length;
     return { sq: sq, live: live, cx: cx / n, cz: cz / n, supp: supp / n, str: str, arm: g._squadArm(sq, live), mood: g._moodOf(live[0]), engaged: eng > 0, pinned: !!sq.locksOrders };
   }
+  /** WHEN A GROUP'S HOUR HAS COME. What it waits for is the event itself, or the place falling to anybody of ours; and it does not
+   *  wait for ever for a group that cannot bring it: broken off, gone, or taken off the plan by the player. (Pavlov's House fell to
+   *  the group beside Storm 1, and the two sections told to go "when Storm 1 takes its target" stood for the last 17 minutes.) */
   function started(g, P, a) {
     var s = a.start;
     if (s.at === 'T') return P.t >= s.sec;
-    if (s.at === 'phase') { var o = D.arrow(g, s.arrow), e = o && o._run && o._run.ev; return !o || !!(e && (e[s.event] != null || e.lost != null)); }   // …or when there is nobody left of the group it waited for
-    return true;
+    if (s.at !== 'phase') return true;
+    var o = D.arrow(g, s.arrow), q = o && o._run, e = q && q.ev, off;
+    if (!o) return true;
+    if (!q) return false;
+    if (e[s.event] != null) return true;
+    if (s.event === 'taken' && (won(g, o) || (!TAKES[o.kind] && !aimOf(g, o).flag && e.arrived != null))) return true;      // (a support group takes nothing: in position is what it can do)
+    if (s.event === 'contact' && q.state === 'done') return true;                                                         // it got there and met nobody
+    off = e.lost != null ? e.lost : e.mauled != null ? e.mauled : q.offT;
+    return off != null && P.t - off >= X.LATE_S;
+  }
+  var TAKES = { assault: 1, flank: 1, advance: 1, reserve: 1 };
+  /** IS THE PLACE AN ARROW IS AIMED AT IN OUR HANDS, whoever took it: the flag, or for a house that is no flag men of ours in it
+   *  and nobody of theirs known there. What was ours before the arrow went does not count: then the group itself has to get there. */
+  function won(g, a) {
+    var run = a._run, t = aimOf(g, a), B = window.Buildings122, b, n = 0, i, u;
+    if (!run) return false;
+    if (t.flag) { if (t.flag.owner !== a.team) run.not0 = true; return !!run.not0 && t.flag.owner === a.team; }
+    if (!TAKES[a.kind] || !B || !g.structures || !g.structures.any || !(b = B.buildingAt(t.x, t.z, 1)) || !b.id) return false;
+    for (i = 0; i < g.units.length; i++) { u = g.units[i]; if (u.alive && !u.downed && u.team === a.team && !u.def.vehicle && hy(u.pos.x - b.cx, u.pos.z - b.cz) < 30 && g._houseId119(worldToCell(u.pos.x), worldToCell(u.pos.z)) === b.id) n++; }
+    if (!n) run.not0 = true;
+    if (!run.not0 || n < 2 || g._knownFoeAt(a.team, b.cx, b.cz, 7, 14)) { run.wonT = null; return false; }
+    if (run.wonT == null) run.wonT = g.plan122.t;
+    return g.plan122.t - run.wonT >= X.TAKEN_S;
   }
   function event(g, a, run, name) {
     if (run.ev[name] != null) return;
@@ -837,11 +861,13 @@
       r = recOf(g, sq, T);
       if (r) recs.push(r);
     }
+    if (a.target != null) won(g, a);                                    // (whose the flag was when the plan began)
     if (!recs.length) {
+      if (!a.group.squads.some(function (id) { var q = D.squadOf(g, id); return q && !q._arrOff122 && menOf(q).length; })) { if (run.offT == null) run.offT = P.t; } else run.offT = null;      // the player has them all in hand
       if (run.ev.lost == null && !a.group.squads.some(function (id) { var q = D.squadOf(g, id); return q && menOf(q).length; })) { event(g, a, run, 'lost'); run.state = 'done'; }
       return;
     }
-    commander(g, T);
+    run.offT = null; commander(g, T);
     if (run.state === 'wait') {
       if (!started(g, P, a)) { for (i = 0; i < recs.length; i++) { var wt = a.kind === 'reserve' ? 'in reserve' : 'for the start'; if (!shelter(g, a, run, recs[i], wt)) stay(g, recs[i], wt); } return; }
       run.state = 'go'; run.sh = run.hs = null; run.t0 = P.t; run.str0 = strength(recs);
@@ -1050,39 +1076,49 @@
     var M = run.men || (run.men = new Map()), n = 0, B = window.Buildings122; unclaim(g, r);
     for (var i = 0; i < r.live.length; i++) {
       var u = r.live[i]; if (u._strSpot != null && seated(g, M, u) || n >= 2 || u.garrison || u.path.length && !u._assault || !B.canSeat(u) || u.ccState === 'routed' || u.ccState === 'broken' || (u.suppression || 0) > 0.6 || g.time < (M.get(u) || 0)) continue;
-      M.set(u, g.time + X.WINDOW_S); if (g._udOccupy119(u, h.x, h.z, X.HOUSE_R, { ax: dx, az: dz })) n++;
+      M.set(u, g.time + X.WINDOW_S); if (g._udOccupy119(u, h.x, h.z, X.HOUSE_R, { ax: dx, az: dz })) { n++; if (roomWith(g, u, u._strSpot)) toPost(g, u, windowOf(u._strSpot), true); }
     }
     return n;
   }
+  function windowOf(k) { var L = Math.floor(k / (GRID * GRID)), i = k - L * GRID * GRID; return { x: cellCenter(i % GRID), z: cellCenter(Math.floor(i / GRID)), L: L, key: k }; }
+  /** Is he inside the house this window belongs to? Then he goes up at a run: at the ordinary pace he stops to fight on every landing. */
+  function roomWith(g, u, k) {
+    if (!u._inRoom || !u._inRoom() || !g._houseId119) return false;
+    var w = windowOf(k), h = g._houseId119(worldToCell(w.x), worldToCell(w.z)); return !!h && h === g._houseId119(worldToCell(u.pos.x), worldToCell(u.pos.z));
+  }
   /** AT HIS WINDOW HE STAYS; ON HIS WAY HE IS LEFT ALONE. False: his walk was cut (a fight, a dash for cover) and he stands about
-   *  with a claim, so he gives it up and is asked again. Nobody else does that once he is in a room (`_entryTick119` lets
+   *  with a claim, so he is sent to it again, and after three times to another. Nobody else does that once he is in a room (`_entryTick119` lets
    *  go of him there), and of 21 men in a house they had taken none stood at a window eight minutes later. */
   function seated(g, M, u) {
     if (g._atStrSpot(u)) { if (!u.hold) { u.hold = true; if (u.posture !== 'ambush' && u.posture !== 'hide') u.posture = 'defend'; u.anchor.copy(u.pos); u.path = []; } return true; }
     if (u.path.length || u._stack || u._entryPend119 || g.time < (M.get(u) || 0)) return true;
+    var k = u._strSpot, n = u._cutN122 && u._cutN122[0] === k ? u._cutN122[1] : 0;
+    if (n < 3) { u._cutN122 = [k, n + 1]; M.set(u, g.time + X.WINDOW_S / 2); var w = windowOf(k); if (roomWith(g, u, k) && toPost(g, u, w, true) || toPost(g, u, w, false)) return true; }      // the same window, three times
     u._strSpot = null; u.hold = false; return false;
   }
   /** A window that has come down with its house, or burns, is nobody's: his claim on it kept a section "indoors" in the street. */
   function unclaim(g, r) { for (var i = 0; i < r.live.length; i++) { var u = r.live[i]; if (u._strSpot != null && !g._strSpotSound(u._strSpot)) { u._strSpot = null; u.hold = false; } } }
   /** The house a section holds: the nearest to (x, z) within `R` with windows for it that no other section has been given and
    *  no enemy is known to be in; null = there is none, looked for again every so often. */
-  function houseFor(g, a, run, r, x, z, R, ok) {
+  function houseFor(g, a, run, r, x, z, R, ok, own) {
     var B = window.Buildings122, S = g.structures, H = run.hs || (run.hs = {}), id = r.sq.uid, q = H[id];
     if ((ok ? g.shelter122 : g.occupy122) !== true || !B || !S || !S.any || planted(r)) return null;
     if (q && q.id && (g.time < q.t || B.buildingAt(q.x, q.z, 0))) { if (g.time >= q.t) q.t = g.time + 10; return q; }      // his while it stands
     if (q && !q.id && g.time < q.t) return null;
     var men = r.live.filter(function (u) { return B.canSeat(u); }).length, best = null, L = [];
-    if (men) B.inRect({ x0: x - R, x1: x + R, z0: z - R, z1: z + R }).forEach(function (h) {
-      var d = hy(h.cx - x, h.cz - z), room = h.spots; if (h.prop || d > R || room < 2) return;
+    var look = function (x, z, R, far) { B.inRect({ x0: x - R, x1: x + R, z0: z - R, z1: z + R }).forEach(function (h) {
+      var d = far + hy(h.cx - x, h.cz - z), room = h.spots; if (h.prop || d > R + far || room < 2) return;
       g.plan122.arrows.forEach(function (o) { var t = o._run && o._run.hs; if (o.team === a.team && t) for (var k in t) if (k !== id && t[k].id === h.id) room -= t[k].n; });
       if (room >= Math.min(4, men) && !g._knownFoeAt(a.team, h.cx, h.cz, 5, 15)) L.push([d, h]);
-    });
+    }); };
+    if (men) { look(x, z, R, 0); if (own && !L.length) look(r.cx, r.cz, X.VIEW_R, 100); }          // `own`: with no room left there, one it stands beside
     L.sort(function (p, q2) { return p[0] - q2[0] || p[1].id - q2[1].id; });
     for (var i = 0; i < L.length && i < 5 && !best; i++) if (!ok || ok(L[i][1])) best = L[i][1];
     if (!best) { H[id] = { id: 0, t: g.time + (ok ? 30 : 6) }; return null; }
     var c = inHouse(best); return (H[id] = { id: best.id, x: c.x, z: c.z, n: men, t: g.time + 10 });
   }
-  function holdHouse(g, run, r, h, dx, dz, label, quietly) { g._squadTask(r, 'hold', h.x, h.z, { r: 9, label: label, inPlace: true, stay122: false }); if (!quietly) r.sq._say122 = 'Holding the house'; garrison(g, run, r, h, dx, dz); }
+  /** (`_runSquadTasks` forgets a job after 240 s, and the next order takes every man off his window: the clock is kept running) */
+  function holdHouse(g, run, r, h, dx, dz, label, quietly) { g._squadTask(r, 'hold', h.x, h.z, { r: 9, label: label, inPlace: true, stay122: false, house122: h.id }); var k = r.sq._task; if (k && g.time - k.t > 200) k.t = g.time; if (!quietly) r.sq._say122 = 'Holding the house'; garrison(g, run, r, h, dx, dz); }
 
   // ---- out of his sight, and under cover (`game.shelter122`) --------------------------------
   // From one battle in Stalingrad: of thirty men one mortar killed, eleven lay in the open "Holding after a mauling", thirteen
@@ -1167,7 +1203,7 @@
     lanes(a, run, recs);
     var e = endOf(a), p = pathAt(a.pts, pathLen(a.pts)), dx = p.dx, dz = p.dz;
     for (var i = 0; i < recs.length; i++) {
-      var r = recs[i], L = run.lane[r.sq.uid], x = e.x - dz * L.off - dx * L.lag * 0.6, z = e.z + dx * L.off - dz * L.lag * 0.6, h = (at && houseFor(g, a, run, r, at.x, at.z, at.r + 4)) || (!at && houseFor(g, a, run, r, x, z, X.HOUSE_R + 2)) || null;
+      var r = recs[i], L = run.lane[r.sq.uid], x = e.x - dz * L.off - dx * L.lag * 0.6, z = e.z + dx * L.off - dz * L.lag * 0.6, h = (at ? houseFor(g, a, run, r, at.x, at.z, at.r + 4, null, a.kind === 'follow') : houseFor(g, a, run, r, x, z, X.HOUSE_R + 2)) || null;
       if (h) { L.set = true; holdHouse(g, run, r, h, dx, dz, label); continue; }
       if (hy(r.cx - x, r.cz - z) < X.ARRIVE + 3 || L.stay) L.set = true;
       if (L.set) stay(g, r, label); else g._squadTask(r, 'hold', x, z, { r: 9, label: label, inPlace: false, stay122: false });
@@ -1225,7 +1261,10 @@
       lanes(a, run, recs);
       var base = recs.filter(isBase), man = recs.filter(function (q) { return !isBase(q); });
       if (!man.length) { man = base; base = []; }
-      if (man.length > 2 && !base.length) base.push(man.splice(man.length - 1, 1)[0]);
+      if (e.flag ? e.flag.owner === a.team : won(g, a)) {                  // others have taken it: no more fire on our own men in it, everybody goes in
+        if (run.state === 'fire') { run.state = 'in'; run.inT = run.t; event(g, a, run, 'in'); }
+        man = man.concat(base.filter(function (q) { return !planted(q); })); base = base.filter(planted);
+      } else if (man.length > 2 && !base.length) base.push(man.splice(man.length - 1, 1)[0]);
       if (run.state === 'fire') {
         var down = downOn(g, a, e.x, e.z, e.r + 8), known = down != null || !!foeNear(g, a, e.x, e.z, e.r + 10, 20), sup = supportOf(g, a, e);
         // the guns told off to shoot them in are not up yet: it lies where it is, shooting at what it sees, and waits for them
@@ -1336,7 +1375,11 @@
         var tail = Infinity; o.group.squads.forEach(function (id) { var s = D.squadOf(g, id), c = s && D.centre([s]); if (c) tail = Math.min(tail, pathProj(a.pts, c.x, c.z).s); });
         lim = tail === Infinity ? null : Math.max(0, tail - X.GAP);
       } else if (o && !o._run) lim = 0;
-      if (run.state === 'done') { settle(g, a, run, recs, 'behind them', o && o._run && o._run.ev.taken != null ? aimOf(g, o) : null); return; }   // the place the others took: they come in too
+      var won = !!(o && o._run && o._run.ev.taken != null && o._run.state === 'done');
+      // the place is taken: it comes in, into the houses there or the ones it stands beside. It used to finish its march first, and
+      // in contact that is a fight in the street: twenty of thirty-three men while the others sat in the houses
+      if (won && g.occupy122 === true && run.state !== 'done' && run.state !== 'wait') { event(g, a, run, 'arrived'); run.state = 'done'; }
+      if (run.state === 'done') { settle(g, a, run, recs, 'behind them', won ? aimOf(g, o) : null); return; }
       if (lim != null && lim < run.s + 3 && !run.inC) { recs.forEach(function (r) { stay(g, r, 'behind them'); }); return; }
       if (march(g, a, run, recs, { end: lim == null ? undefined : lim }) && lim == null) { event(g, a, run, 'arrived'); run.state = 'done'; }
     },

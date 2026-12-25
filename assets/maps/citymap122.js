@@ -367,7 +367,7 @@
   CM.lay = function (c, key, opts) {
     var C = CM.open(key), S = c.STR; opts = opts || {};
     if (!C) { console.warn('city map "' + key + '": no data (assets/maps/' + key + '122.data.js, built by tools/citymap122)'); return; }
-    var off = Math.max(0, Math.floor((c.G - C.N) / 2)); CM.live = { key: key, C: C, off: off };
+    CM.THIN = opts.thin || 0; var off = Math.max(0, Math.floor((c.G - C.N) / 2)); CM.live = { key: key, C: C, off: off };
     CM.ground(c, C, off);
     if (S) {
       var r = rng(1945 + C.N), t = CM.times = {}, p0 = performance.now();
@@ -601,10 +601,47 @@
   /** The buildings' material on a city map: a face in the plain mode (a short normal) keeps its own colour, but the relief still
    *  drew the edge of the fallen render it does not show, a dashed outline on white plaster (ARNHEM). One term. And plaster by the eye
    *  has no grain, but it has been rained on and smoked for a winter: the streaks and stains stay, soft, without the grain. */
+  CM.on = { value: 0 };      // 1 while a city map stands: off it, a material patched here draws what it always drew
+  /** a new program key on a material, kept through a re-grade (`Grade.refresh` goes back to the key it first saw: `GroundSplat.apply`) */
+  function rekey(m, tag) {
+    var had = m._gradePrevKey !== undefined, base = had ? m._gradePrevKey : m.customProgramCacheKey, mine = function () { return (base ? base.call(this) : '') + tag(); };
+    if (had) { m._gradePrevKey = mine; m.customProgramCacheKey = function () { return mine.call(this) + '|g' + ((window.Grade && window.Grade._ver) || 0); }; } else m.customProgramCacheKey = mine;
+    m.needsUpdate = true;
+  }
+  /** FEWER SURFACES A PIXEL. A cell's ground is six parts its own surface and one part each neighbour's (`Terrain._splatCell`), and the shader reads
+   *  every surface a pixel has, seven pictures each. In a field that is one or two; in a city, where setts, gravel, rubble, ash and garden change from
+   *  cell to cell, four or five. The single parts are dropped here (`CM.THIN` of 255) and the rest made whole again: two cells still run into one
+   *  another over the six metres between their middles. By city (`lay`'s opts.thin; 0: as it was): Arnhem's setts and gardens cannot be told apart
+   *  side by side, Cologne's yards lose rubble you can miss. Drawing only: nothing in the battle reads the weights. */
+  CM.THIN = 0;
+  CM.thin = function (T) {
+    var P = T && Object.getPrototypeOf(T)._splatCell; if (!P || Object.prototype.hasOwnProperty.call(T, '_splatCell')) return;
+    T._splatCell = function (i, x, z, sl, sp, lay, TY) {
+      P.call(this, i, x, z, sl, sp, lay, TY); var o = i * 4, q = CM.THIN, a, j, v, s = 0; if (!q || !CM.on.value) return;
+      for (a = 0; a < 5; a++) for (j = 0; j < 4; j++) { v = sp[a][o + j] - q; if (v > 0) s += v; }
+      if (s > 0) for (a = 0; a < 5; a++) for (j = 0; j < 4; j++) { v = sp[a][o + j] - q; sp[a][o + j] = v > 0 ? (v * 255 / s + 0.5) | 0 : 0; }
+    };
+  };
+  /** WHAT THE WALLS' PROGRAM NEED NOT DO (0.55 ms of Cologne's frame at the playing camera, 0.44 in its streets): the relief beyond the range it
+   *  has faded out at (21 u; from the playing camera nothing is nearer), and, on a face in the plain mode, which shows its own colour, the noise
+   *  that would have laid it in fallen render, streaks and mottle. The picture is the same (the difference, pixel by pixel: tools/test_round122_cologne.js
+   *  and .claude/wip122/cityb/NOTES.md). `CM.thriftOn` false: the program as it was. */
+  CM.thriftOn = true;
+  CM.thrift = function (f) {
+    var D = window.Fabric && window.Fabric.defaults, n = 0; if (!D || !CM.thriftOn) return f;
+    function rep(a, b) { if (f.indexOf(a) < 0) { CM.thriftMissed = (CM.thriftMissed || 0) + 1; return; } f = f.replace(a, b); n++; }
+    rep('float fbL; vec2 fbUv;', 'float fbL; bool cwPl = length(vFabN) < 0.75; vec2 fbUv;');
+    rep('      float fbGn = fbNoise(', '      float fbGn = 0.0; if (fbLum > 0.66 && !cwPl) fbGn = fbNoise(');
+    rep('if (uFabRelief > 0.0 && uFabTexOn > 0.5 && !fbRoof) {', 'if (uFabRelief > 0.0 && uFabTexOn > 0.5 && !fbRoof && !fbCloth) {');
+    rep('diffuseColor.rgb *= 0.97 + fbNoise(', 'if (!fbCloth) diffuseColor.rgb *= 0.97 + fbNoise(');
+    rep('  if (uFabRelief > 0.0 && uFabTexOn > 0.5) {\n    float fbHt', '  if (uFabRelief > 0.0 && uFabTexOn > 0.5 && (!fbCloth || fbJoist > 0.0) && dot(vFabV, vFabV) < ' + (D.fadeFar * D.fadeFar).toFixed(2) + ') {\n    float fbHt');
+    CM.thriftN = n; return f;
+  };
   CM.plainFix = function (m) {
-    if (!m || m._city122 || !m.onBeforeCompile) return; m._city122 = true; var prev = m.onBeforeCompile, key = m.customProgramCacheKey, a = 'fbT = vec3(0.5, 0.0, 0.0); }', w = (window.Fabric && window.Fabric.defaults.weather) || 0.88, f4 = function (v) { return (+v).toFixed(4); };
-    m.onBeforeCompile = function (sh, r) { prev.call(this, sh, r); if (sh.fragmentShader.indexOf(a) >= 0) sh.fragmentShader = sh.fragmentShader.replace(a, ['fbT = vec3(0.5, 0.0, 0.0); fbGapM = 0.0;', '    float cwN = length(vFabN); if (!fbRoof && !fbBrick && !fbWood && (fbLum > 0.5 || (cwN > 0.57 && cwN < 0.67))) {', '      float cwS = fbNoise(vec3(vFabP.x * ' + f4(1 / (0.11 * w)) + ', vFabP.y * ' + f4(1 / (1.3 * w)) + ', vFabP.z * ' + f4(1 / (0.11 * w)) + ')), cwD = fbNoise(vFabP * ' + f4(1 / (0.55 * w)) + ' + 17.0);', '      diffuseColor.rgb *= (1.0 - 0.30 * smoothstep(0.40, 0.82, cwS)) * (1.0 - 0.34 * smoothstep(0.46, 0.84, cwD)) * 0.93;', '    } }'].join('\n')); else CM.plainMissed = true; };
-    m.customProgramCacheKey = function () { return (key ? key.call(this) : '') + '|city122'; }; m.needsUpdate = true;
+    if (!m || m._city122 || !m.onBeforeCompile) return; m._city122 = true; var prev = m.onBeforeCompile, a = 'fbT = vec3(0.5, 0.0, 0.0); }', w = (window.Fabric && window.Fabric.defaults.weather) || 0.88, f4 = function (v) { return (+v).toFixed(4); };
+    m.onBeforeCompile = function (sh, r) { prev.call(this, sh, r); if (sh.fragmentShader.indexOf(a) >= 0) sh.fragmentShader = sh.fragmentShader.replace(a, ['fbT = vec3(0.5, 0.0, 0.0); if (uCityOn > 0.5) fbGapM = 0.0;', '    float cwN = length(vFabN); if (uCityOn > 0.5 && !fbRoof && !fbBrick && !fbWood && (fbLum > 0.5 || (cwN > 0.57 && cwN < 0.67))) {', '      float cwS = fbNoise(vec3(vFabP.x * ' + f4(1 / (0.11 * w)) + ', vFabP.y * ' + f4(1 / (1.3 * w)) + ', vFabP.z * ' + f4(1 / (0.11 * w)) + ')), cwD = fbNoise(vFabP * ' + f4(1 / (0.55 * w)) + ' + 17.0);', '      diffuseColor.rgb *= (1.0 - 0.30 * smoothstep(0.40, 0.82, cwS)) * (1.0 - 0.34 * smoothstep(0.46, 0.84, cwD)) * 0.93;', '    } }'].join('\n')); else CM.plainMissed = true;
+      sh.uniforms.uCityOn = CM.on; sh.fragmentShader = 'uniform float uCityOn;\n' + CM.thrift(sh.fragmentShader); };
+    rekey(m, function () { return '|city122' + (CM.thriftOn ? 't' : ''); });
   };
 
   /** One chunk's far mesh. The same rule as `_rebuildChunk` for which cell draws a shared wall. */
@@ -872,7 +909,7 @@
   /** Levels by distance from the eye. R: full detail inside it (world units); a chunk goes back past R + HYST. */
   var LOD = CM.lod = { R: 92, HYST: 16, CLOSE: 46, FPV_R: 72, ALL: 30, PAD: 10, CAST: true, CAST_R: 30, MS: 3.5, BOOT_MS: 700, FOV: 50, every: 4, TILE: 4 };
   LOD.arm = function (S) {
-    LOD.wrap(Object.getPrototypeOf(S)); LOD.wrapShadow(); CM.plainFix(S.mat);
+    LOD.wrap(Object.getPrototypeOf(S)); LOD.wrapShadow(); CM.plainFix(S.mat); CM.on.value = 1; CM.thin(S.terrain);
     S.lod122 = { near: new Uint8Array(S.NC * S.NC), boot: true, n: 0, q: [], tiles: {}, cast: [], stat: { up: 0, down: 0, far: 0, tiles: 0, ms: 0, maxMs: 0 } };
   };
   LOD.wrap = function (P) {
@@ -891,7 +928,7 @@
     P.update = function (dt, ms) { if (this.lod122) LOD.tick(this); return update.call(this, dt, ms); };
     P.clear = function () {
       var L = this.lod122; if (L) { L.job = null; for (var i = 0; i < this.chunks.length; i++) { var c = this.chunks[i]; if (c) { c.debOn = false; LOD.dropTops(this, c); LOD.dropDebris(this, c); } } for (var t in L.tiles) LOD.dropTile(this, L.tiles[t]); if (L.rw) { this.group.remove(L.rw); L.rw.geometry.dispose(); } }
-      this.lod122 = null; return clear.call(this);
+      this.lod122 = null; CM.on.value = 0; return clear.call(this);
     };
   };
   LOD.dropDebris = function (S, c) { if (c.deb) { S.group.remove(c.deb); c.deb.geometry.dispose(); c.deb = null; } if (c.debOn && c.mesh) CM._plain(S, c, false); c.debOn = false; };

@@ -1493,6 +1493,8 @@
     if (!window.Squads) throw new Error('Campaign needs assets/squads.js');
     patchGame(api.Game);
     patchBattle(api.Game);
+    // (round 122) the operations with a map of their own (assets/oplive122.js), behind `game.op122`
+    if (window.OpLive122) window.OpLive122.install(api);
     addTopBarButton(api.game);
     injectStyles();
     api.game.campaign = null;
@@ -2404,6 +2406,7 @@
     b.title = 'Seven operations — Normandy and the Westheer, Market Garden, the Eastern Front '
             + 'from either side, North Africa into Italy, and France 1940';
     b.onclick = function () {
+      if (game.campaign && game.campaign.op122) { window.OpLive122.button(); return; }     // (round 122)
       if (game.campaign) { game.showBriefing(); return; }
       showCampaignPicker(game);
     };
@@ -2444,6 +2447,8 @@
           : 'The campaign economy is on: you fight the next battle with what this one leaves you.')
       + '</span></div>';
     html += '</div>';
+    var op122 = !!(window.OpLive122 && window.OpLive122.on());     // (round 122) the day-by-day operations come first
+    if (op122) html += window.OpLive122.row();
     for (var i = 0; i < CAMPAIGNS.length; i++) {
       var C = CAMPAIGNS[i], saved = null;
       try {
@@ -2452,7 +2457,7 @@
         if (st && st.id === C.id && st.v === 2 && st.force) saved = st;
       } catch (e) { saved = null; }
       html += '<div class="cp-row" data-id="' + C.id + '" data-resume="0">'
-        + '<b>' + esc(C.name) + '</b><i>' + esc(C.subtitle) + '</i>'
+        + '<b>' + esc(op122 && C.id === 'market44' ? 'Market Garden, the short campaign' : C.name) + '</b><i>' + esc(C.subtitle) + '</i>'
         + '<span class="cp-side">' + esc(C.side) + '</span>'
         + '<p>' + esc(C.blurb) + '</p>'
         + (saved ? '<button class="cp-go" data-id="' + C.id + '" data-resume="1">Resume — battle '
@@ -2466,6 +2471,7 @@
     document.body.appendChild(el);
     el.addEventListener('mousedown', function (e) {
       if (e.target.classList.contains('cp-cancel') || e.target === el) { el.remove(); return; }
+      if (op122 && window.OpLive122.pick(e, { diff: pendingDiff, unlimited: pendingUnlimited, close: function () { el.remove(); }, redraw: function () { el.remove(); showCampaignPicker(game); } })) return;
       var ub = e.target.closest ? e.target.closest('.cp-u') : null;
       if (ub) {
         pendingUnlimited = !pendingUnlimited;
@@ -2515,7 +2521,8 @@
   }
 
   var PICKER_CSS = [
-    '#campPick{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;',
+    // (round 122) the list is taller than a screen, and centred without a scroll its top (the title, the difficulty) was out of reach
+    '#campPick{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:52px 0 20px;box-sizing:border-box;',
     '  background:rgba(8,10,12,.72);backdrop-filter:blur(3px);font:13px/1.5 system-ui,sans-serif;color:#dfe4ea}',
     '#campPick .cp-box{background:#161a1f;border:1px solid #2c333c;border-radius:8px;padding:20px 22px;max-width:640px;width:92%}',
     '#campPick h3{margin:0 0 14px;font-size:16px;letter-spacing:.04em;text-transform:uppercase;color:#c8cfd8}',

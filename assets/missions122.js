@@ -1224,6 +1224,16 @@
     });
   }
 
+  /** NOBODY IS BEATEN BY HIS OWN LOSSES ALONE, while there is hardly anybody left to beat him. Every verdict that counts what a side has left
+   *  asks this too (Stalingrad, the storm groups, seed 7: thirty men in the house they came for, one German left, and the battle ended "the
+   *  attack is spent" because thirty of seventy-seven is under two fifths). An attack is as good as unopposed at two to one; a defence,
+   *  which only has to stay, when it is the stronger. (With those of his who are off the field and away.) */
+  function unopposed(game, m, T) { var E = T === 1 ? 2 : 1, own = power(game, T) + ((m.st && m.st.out && m.st.out[T]) || 0), his = power(game, E); return own > 0 && (T === m.at ? own >= 2 * his : own > his); }
+  /** Does the attack hold what it came for: the key objective, or most of those that were his? */
+  function hasGround(game, m) {
+    var L = m.objectives.filter(function (o) { return o.kind === 'flag' && o.own === m.dt && game.victoryPoints[o.i]; }), got = L.filter(function (o) { return game.victoryPoints[o.i].owner === m.at; });
+    return got.length * 2 > L.length || got.some(function (o) { return o.key || o === m.objectives[0]; });
+  }
   // --- the verdicts: each returns null while the battle goes on, else { team, how, text }
   function timeUp(game) { return game.battleDuration > 0 && (game.battleClock || 0) >= game.battleDuration; }
   function flagsOf(game, m, f) { var n = 0; m.objectives.forEach(function (o) { if (o.kind !== 'flag') return; var v = game.victoryPoints[o.i]; if (v && f(o, v)) n++; }); return n; }
@@ -1248,6 +1258,7 @@
     },
     exit: function (game, m, st) {
       var a = m.at, need = m.rules.exitN || Math.ceil(st.str0[a] * m.rules.frac), left = power(game, a) + st.out[a];
+      if (left < need && unopposed(game, m, a)) need = Math.max(1, Math.floor(left * 0.8));      // too few for the order, and nobody to stop them
       if (st.out[a] >= need) return { team: a, how: 'away', text: m.type === 'breakout' ? st.outN[a] + ' got out. The ring did not hold them.' : 'Through. ' + st.outN[a] + ' men and vehicles are off the field and going.' };
       if (left < need) return { team: m.dt, how: 'stopped', text: m.type === 'breakout' ? 'The breakout is finished. ' + st.outN[a] + ' got away.' : 'The attack has nothing left to go through the hole with.' };
       if (timeUp(game)) return { team: m.dt, how: 'held', text: 'Time. ' + st.outN[a] + ' of them got through. Not enough.' };
@@ -1256,9 +1267,10 @@
     column: function (game, m, st) {
       var a = m.at, d = m.dt, need = Math.ceil(st.str0[a] * m.rules.frac), left = power(game, a) + st.out[a], own = power(game, d) + st.out[d];
       if (st.out[a] >= need) return { team: a, how: 'through', text: 'The column is through. ' + st.outN[a] + ' men and vehicles made it off the road.' };
+      if (left < need && unopposed(game, m, a)) need = Math.max(1, Math.floor(left * 0.8));
       if (left < need && !st.broken) { st.broken = game.battleClock || 0; note(m, game, 'column stopped', { left: left }); say(game, d, '✹ The column is stopped. Get away from the road.'); }
       var want = st.str0[d] * m.rules.away, off = 0;
-      if (own < want) return { team: st.broken ? 0 : a, how: 'costly', text: st.broken ? 'The column is stopped, but the ambush stayed too long to get away.' : 'The ambush is broken up on the road it was laid along.' };
+      if (own < want && !(unopposed(game, m, d) && power(game, a) > 0)) return { team: st.broken ? 0 : a, how: 'costly', text: st.broken ? 'The column is stopped, but the ambush stayed too long to get away.' : 'The ambush is broken up on the road it was laid along.' };
       if (st.broken) game.units.forEach(function (u) { if (u.team === d && fit(u) && routeIdx(m, u.pos.x, u.pos.z).d > 55) off += wt(u); });
       if ((st.broken && off >= want) || timeUp(game)) return { team: d, how: 'ambush', text: st.broken ? 'The column is stopped on the road, and the men who stopped it are away.' : 'Time. The column never got through.' };
       return null;
@@ -1273,7 +1285,7 @@
         m.cur = c0;
       }
       st.past = past >= Math.max(4, st.str0[a] * 0.2) ? st.past + dt : 0;
-      if (own < st.str0[d] * m.rules.away && heads(game, d) + st.outN[d] < (st.heads0 || {})[d] * m.rules.away) return { team: a, how: 'caught', text: 'The rearguard was caught. Less than half of it is still a force.' };
+      if (own < st.str0[d] * m.rules.away && heads(game, d) + st.outN[d] < (st.heads0 || {})[d] * m.rules.away && !unopposed(game, m, d)) return { team: a, how: 'caught', text: 'The rearguard was caught. Less than half of it is still a force.' };
       if (st.past >= 20) return { team: a, how: 'overrun', text: 'The last position is overrun ahead of time. The road is open.' };
       if (timeUp(game)) return { team: d, how: 'delayed', text: 'Time bought, and ' + Math.round(own / Math.max(1, st.str0[d]) * 100) + '% of the force to fight with tomorrow.' };
       return null;
@@ -1307,8 +1319,8 @@
       if (!left && !st.blown) { st.blown = true; note(m, game, 'target'); say(game, a, '✹ That is what we came for. Get out.'); say(game, m.dt, '⚠ They have destroyed ' + m.rules.target.label + '. Do not let them home.'); }
       game.units.forEach(function (u) { if (u.team === a && fit(u) && inZone(a, u.pos.x, u.pos.z)) home += wt(u); });
       st.home = home;
-      if (own < st.str0[a] * m.rules.back) return left ? { team: m.dt, how: 'beaten', text: 'The raid is broken up and ' + m.rules.target.label + ' still stands.' } : { team: 0, how: 'costly', text: 'They destroyed what they came for and paid for it with the raiding party.' };
-      if (!left && home >= st.str0[a] * m.rules.back) return { team: a, how: 'raided', text: 'Destroyed, and home again.' };
+      if (own < st.str0[a] * m.rules.back && !unopposed(game, m, a)) return left ? { team: m.dt, how: 'beaten', text: 'The raid is broken up and ' + m.rules.target.label + ' still stands.' } : { team: 0, how: 'costly', text: 'They destroyed what they came for and paid for it with the raiding party.' };
+      if (!left && home >= Math.min(st.str0[a] * m.rules.back, Math.max(1, own * 0.8))) return { team: a, how: 'raided', text: 'Destroyed, and home again.' };
       if (timeUp(game)) return left ? { team: m.dt, how: 'guarded', text: 'Time. ' + m.rules.target.label.charAt(0).toUpperCase() + m.rules.target.label.slice(1) + ' still stands.' } : { team: 0, how: 'costly', text: 'Destroyed, but the raiders are still out there.' };
       return null;
     },
@@ -1318,7 +1330,7 @@
       var lost = {};
       [1, 2].forEach(function (T) { lost[T] = 1 - v[T] / Math.max(1, st.veh0[T]); });
       st.lost = lost;
-      for (var T = 1; T <= 2; T++) { var F = T === 1 ? 2 : 1; if (lost[F] >= m.rules.frac && lost[F] > lost[T]) return { team: T, how: 'armour', text: Math.round(lost[F] * 100) + '% of their armour is burning. They will not come again today.' }; }
+      for (var T = 1; T <= 2; T++) { var F = T === 1 ? 2 : 1; if (lost[F] >= m.rules.frac && lost[F] > lost[T] && v[F] <= v[T]) return { team: T, how: 'armour', text: Math.round(lost[F] * 100) + '% of their armour is burning. They will not come again today.' }; }
       if (timeUp(game)) { var g = lost[2] - lost[1]; return Math.abs(g) < 0.1 ? { team: 0, how: 'even', text: 'Time. Both sides have burned about the same.' } : { team: g > 0 ? 1 : 2, how: 'armour', text: 'Time. The other side has lost more of its tanks.' }; }
       return null;
     },
@@ -1353,11 +1365,11 @@
     var r = JUDGE[kind](game, m, st, dt);
     // A SPENT ATTACK IS OVER (Stalingrad: 149 men down to 24, nothing taken, and forty-five empty minutes to come). Below two
     // fifths of what it started with, a computer's attack stops and digs in where it is (`doctrine`); with nothing taken it breaks
-    // off after a minute, with something taken it is judged after four, unless it is holding what it came for. The player's own
-    // goes on for as long as he likes: he has more men to call.
+    // off after a minute, with something taken it is judged after four. It is not spent while it holds the key or most of what it was sent
+    // for, nor while hardly anybody is left to stop it. The player's own goes on for as long as he likes: he has more men to call.
     if (!r && (kind === 'take' || kind === 'keep' || kind === 'link') && st.str0[m.at] > 0) {
       var got9 = m.objectives.filter(function (o) { var v = o.kind === 'flag' && game.victoryPoints[o.i]; return v && o.own === m.dt && v.owner === m.at; }).length;
-      if ((power(game, m.at) + st.out[m.at]) / st.str0[m.at] >= 0.4) st.spent = 0; else if (!st.spent) { st.spent = now || 0.01; note(m, game, 'attack spent', { got: got9 }); }
+      if ((power(game, m.at) + st.out[m.at]) / st.str0[m.at] >= 0.4 || unopposed(game, m, m.at) || hasGround(game, m)) st.spent = 0; else if (!st.spent) { st.spent = now || 0.01; note(m, game, 'attack spent', { got: got9 }); }
       if (st.spent && m.at !== game.playerTeam && !st.hold && !st.link && now - st.spent > (got9 ? 240 : 60)) r = { team: m.dt, how: 'broken off', text: got9 ? 'The attack is spent. It has ' + got9 + ' of the objectives it was sent for and cannot go on.' : 'The attack has broken off. It took nothing.' };
     }
     // a force destroyed to the last man ends any battle

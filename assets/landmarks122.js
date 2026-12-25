@@ -247,9 +247,11 @@
   const edgeOf = (r, e) => (e + r.rot) & 3;
 
   /** What a room is, off the definition's `rooms`: 'F3' three storeys with floors; 'H4' a hall four storeys high; 'O' a yard. */
+  const ROOM_OF = new WeakMap();                                                  // read a few million times while a big one is laid: each letter of a plan once
   function roomOf(D, c) {
-    if (!c || c === '.' || c === ' ') return null; const s = (D.rooms && D.rooms[c]) || D.defRoom || 'F2', k = s[0], n = +s.slice(1) || 1;
-    return { c, k, n: Math.min(4, n), yard: k === 'O' };
+    if (!c || c === '.' || c === ' ') return null; let m = ROOM_OF.get(D); if (!m) ROOM_OF.set(D, m = new Map()); let q = m.get(c); if (q) return q;
+    const s = (D.rooms && D.rooms[c]) || D.defRoom || 'F2', k = s[0], n = +s.slice(1) || 1;
+    m.set(c, q = { c, k, n: Math.min(4, n), yard: k === 'O' }); return q;
   }
   const at = (D, u, v) => v < 0 || v >= D.plan.length || u < 0 || u >= D.plan[v].length ? '.' : D.plan[v][u];
   /** Does cell (u, v) hold anything at storey L? */

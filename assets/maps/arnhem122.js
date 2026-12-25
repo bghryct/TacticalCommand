@@ -170,7 +170,7 @@
     CM._roof = function (S, cells, on, f, style, gone, r) { return style === 'flat' || gone > 0.1 ? was._roof(S, cells, on, f, style, gone, r) : roof(S, cells, on, f); };
     // on Monday morning only the house above the School and the huts by the pillbox had burnt
     var all = C.houses; if (DAY < 19) C.houses = all.map(function (h) { return h.st && !(h.x === 130 && h.z === 80) ? Object.assign({}, h, { st: 0 }) : h; });
-    try { CM.lay(c, 'arnhem'); } finally { C.houses = all; for (var k in was) CM[k] = was[k]; }
+    try { CM.lay(c, 'arnhem', { thin: 34 }); } finally { C.houses = all; for (var k in was) CM[k] = was[k]; }
     if (window.document) { C.main = straight(C); var mk = function () { quay(c.STR, C, CM.live.off); }; if (window.cosmeticScope) window.cosmeticScope(mk); else mk(); }
   }
 
@@ -178,7 +178,7 @@
   // Sources: en.wikipedia "Battle of Arnhem"; pegasusarchive.org; marktstraat1944.nl (the houses round the bridge one by one,
   // after Boeree's drawing); historynet.com on the School; warfarehistorynetwork.com. See .claude/wip122/arnhem/NOTES.md.
   (window.CITY_MAPS122 = window.CITY_MAPS122 || []).push({
-    name: 'Arnhem 1944 — to scale', era: 'Market Garden', seed: 17944, relief: 0, fold: 0, grid: N, city122: 'arnhem', fixedSize: true, air122: 0.45, ready: false,
+    name: 'Arnhem 1944 — to scale', serves122: ['market122:arnhem'], era: 'Market Garden', seed: 17944, relief: 0, fold: 0, grid: N, city122: 'arnhem', fixedSize: true, air122: 0.45, ready: false,
     wrecks122: ['sdkfz222', 'stummel', 'puma', 'stummel', 'opelblitz', 'sdkfz222', 'stummel'],            // what burnt on the ramp: Graebner's armoured cars, half-tracks and lorries
     credits: '© OpenStreetMap contributors (ODbL) · laid on RAF air photographs of September 1944 (Nationaal Archief) and the German Army plan of Arnhem (Rijksmuseum)',
     brief: {

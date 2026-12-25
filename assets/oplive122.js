@@ -1,0 +1,322 @@
+/* Round 122, CAMPAIGN: the link between the campaign (`Op122`, `OpScreens122`) and the game.
+ *
+ *   OpLive122.install({ game, Game, UI, MAPS, UNIT_DEFS, cellCenter }) called by assets/campaign.js when it is installed
+ *   OpLive122.open(id | null, { player, diff, unlimited, weather })   a new campaign (id), or the saved one (null, or `resume(id)`)
+ *   OpLive122.fight(st, battle)                                 the battle on its map; its result comes back by itself
+ *   OpLive122.row(o), OpLive122.pick(event, o)                  the picker's entry and its clicks
+ *
+ * SWITCH: `game.op122` (default OFF). Off: the picker does not offer it, and nothing here runs.
+ *
+ * A MAP SERVES A BATTLEFIELD when its definition says `serves122: ['<campaign>:<battlefield>']` and it is in MAPS; the battlefield's own
+ * `maps: [name | { name, att, from, day: [a, b] }]` come after that, or choose between two maps of one place. No map: the staff decides
+ * the battle by the rules, and the screen says so.
+ *
+ * THE BATTLE: the map's own men stay away (`campaignDeploy`), the mission is set as the campaign has it, the battlegroups go on the ground
+ * platoon by platoon at the strength they have, the deployment phase opens, and the mission's verdict ends it. Every man carries the name
+ * of his squad (`u.op122`), because sections merge during a battle and a count by section would lose the men who changed theirs.
+ */
+(function () {
+  'use strict';
+  var W = window, L = { G: null, on: null, was: null }, ARM = { rifle: 'infantry', command: 'hq', mg: 'weapons', mortar: 'weapons', at: 'at', atgun: 'at', arty: 'artillery', armour: 'armour', recon: 'recon', transport: 'transport', engineer: 'engineers', engineers: 'engineers', sniper: 'weapons' };
+  function A() { return W.Op122; }
+  function game() { return L.G && L.G.game; }
+  function on() { var g = game(); return !!(g && g.op122 === true && A() && W.OpScreens122 && A().list().length); }
+
+  // ---------------------------------------------------------------------------
+  // THE SAVE
+  // ---------------------------------------------------------------------------
+  function keyOf(id) { var X = A().get(id); return (X && X.D.saveKey) || 'tc_op122_' + id; }
+  function save(st) { try { W.localStorage.setItem(keyOf(st.op), JSON.stringify(st)); return true; } catch (e) { return false; } }
+  function load(id) {
+    try { var raw = W.localStorage.getItem(keyOf(id)), st = raw ? JSON.parse(raw) : null; return st ? A().revive(st) || null : null; } catch (e) { return null; }
+  }
+
+  // ---------------------------------------------------------------------------
+  // WHICH MAP
+  // ---------------------------------------------------------------------------
+  function mapIndex(name) { var M = L.G ? L.G.MAPS : []; for (var i = 0; i < M.length; i++) if (M[i].name === name) return i + 1; return 0; }
+  /** `Op122.maps`: the map for a battle, or null. */
+  function mapFor(own, place, b) {
+    var M = L.G ? L.G.MAPS : [], c = [], rule = {};
+    own.forEach(function (o) { rule[o.name || o] = o.name ? o : {}; });
+    M.forEach(function (m) { if (m && m.name && ((m.serves122 || []).indexOf(place) >= 0 || rule[m.name])) c.push(m); });
+    c = c.map(function (m) {
+      var r = rule[m.name] || {}, k = 0, ok = true;
+      if (r.att != null) { if (r.att === b.att) k += 2; else ok = false; }
+      if (r.from != null) { if (b.att && b.from[b.lead[b.att]] === r.from) k += 4; else ok = false; }
+      if (r.day) { if (b.day >= r.day[0] && b.day <= r.day[1]) k += 3; else ok = false; }
+      if (m.hist122 && m.hist122.attacker === b.att) k += 1;
+      return { m: m, k: k, ok: ok };
+    }).filter(function (q) { return q.ok; }).sort(function (a, d) { return d.k - a.k; });
+    return c.length ? c[0].m.name : null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE BATTLE
+  // ---------------------------------------------------------------------------
+  function cat(t) { var x = W.Squads.TEMPLATES[t]; return x ? x.cat : 'rifle'; }
+  function hull(t) { var d = L.G.UNIT_DEFS[t]; return !!(d && (d.vehicle || d.towed)); }
+  /** A side's battlegroups as `Toe122.lay` takes them: platoons by arm, the supporting battlegroups as the second wave. */
+  function groupsFor(st, b, s) {
+    var O = A(), X = O.get(st.op), F = O.field(st, b, s), out = [];
+    b.sides[s].slice(0, O.ACTIVE).forEach(function (gid, gi) {
+      var f = st.groups[gid].force;
+      f.platoons.forEach(function (p, pi) {
+        var by = {}, keys = [];
+        p.slots.forEach(function (u) {
+          var q = u && f.squads[u], k;
+          if (!q || !q.men || !F[gid] || !F[gid][u]) return;
+          k = p.add || p.arm === 'other' ? ARM[cat(q.t)] || 'infantry' : p.arm;
+          if (!by[k]) { by[k] = []; keys.push(k); }
+          var men = O.unpack(q.men);
+          by[k].push({ key: gid + ':' + u, t: q.t, men: men, full: O.count(q.est), name: q.name, vet: q.vet, veh: men.every(hull), on: true, gid: gid, uid: u, lead: q.lead });
+        });
+        keys.forEach(function (k) { out.push({ key: gid + pi + k, name: p.name, arm: k, squads: by[k], wave: gi > 0, off: false, formation: X.G[gid].name }); });
+      });
+    });
+    return out;
+  }
+  /** Cells along a side of the loaded field, from the game's own cell to world. */
+  function gridN() { var c = L.G.cellCenter, t = c(1) - c(0); return Math.round(1 - 2 * c(0) / t); }
+  function mid(rs) { var x = 0, z = 0; rs.forEach(function (r) { x += r.cx != null ? r.cx : (r.x0 + r.x1) / 2; z += r.cz != null ? r.cz : (r.z0 + r.z1) / 2; }); return { x: x / rs.length, z: z / rs.length }; }
+  function inside(rs, x, z) { return rs.some(function (r) { return x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1; }); }
+  /** Both sides on the ground, in their mission's zones. Returns the squads placed by side. */
+  function deploy(g, st, b) {
+    var BS = W.BattleSetup, T1 = W.Toe122, N = gridN(), zones = BS.harvestZones(g.mapDef, N), rects = {}, cen = {}, n = { 1: 0, 2: 0 };
+    [1, 2].forEach(function (s) {
+      rects[s] = BS.zoneCells(g, s, N); if (rects[s] && !rects[s].length) rects[s] = null;
+      if (!zones[s] || !zones[s].length) zones[s] = [{ cx: N / 2, cz: s === 1 ? N * 0.85 : N * 0.15, w: 1 }];
+      cen[s] = mid(rects[s] || zones[s]);
+    });
+    [1, 2].forEach(function (s) {
+      var fwd = BS.facing(cen[s], cen[s === 1 ? 2 : 1], s), gr = groupsFor(st, b, s), R = rects[s];
+      if (R) zones[s] = BS.zoneLines(R, fwd);
+      if (!gr.length) return;
+      var spots = T1.lay(gr, zones[s], fwd, N);
+      spots.forEach(function (p) { p.hull = p.s.men.some(hull); });
+      BS.settle(g, spots, R, N, fwd);
+      var at = function (p) { return gr.indexOf(p.g) * 1000 + p.g.squads.indexOf(p.s); };
+      spots.sort(function (p, q) { return at(p) - at(q); });
+      spots.forEach(function (p) {
+        var q = p.s, sq = g.spawnSquad(q.t, s, p.x, p.z, {
+          spacing: q.veh ? 6 : 2, men: q.men, vet: q.vet, name: q.name, initial: q.full, platoon: gr.indexOf(p.g), platoonName: p.g.name, uid: q.key,
+          clear: function (x, z, type, tight) { return x > 1 && z > 1 && x < N - 2 && z < N - 2 && (!R || inside(R, x, z)) && (!hull(type) || BS.hullRoom(g, x, z, N, tight, fwd)); },
+        });
+        if (!sq) return;
+        sq.campaignUid = q.key; sq.formationName = p.g.formation; sq.arm122 = p.g.arm; sq.leader122 = q.lead || '';
+        sq.members.forEach(function (u) { u.op122 = q.key; });
+        (L.on.sent[q.gid] || (L.on.sent[q.gid] = {}))[q.uid] = sq.members.map(function (u) { return u.type; });
+        n[s]++;
+      });
+    });
+    return n;
+  }
+
+  /** WHOSE EACH OBJECTIVE IS WHEN A FIGHT GOES ON FROM YESTERDAY: as many for each side as the campaign says it held at nightfall, the ones
+   *  nearest its own lines. `F`: [{x, z, own, key}], `Z`: { 1: [rect], 2: [rect] } in the same units. On the first day of a battlefield, and in
+   *  an ambush, the mission's own answer stands. Returns the side the objectives are to be taken from, or 0 when nothing was changed. */
+  function share(b, F, Z, type) {
+    if (!b.was || type === 'ambush' || !F.length) return 0;
+    var d = b.att ? (b.att === 1 ? 2 : 1) : 0, n1 = Math.round((b.g0[0] | 0) * F.length / A().OBJ);
+    var far = function (rs, o) { var m = 1e9; (rs || []).forEach(function (r) { var dx = Math.max(r.x0 - o.x, 0, o.x - r.x1), dz = Math.max(r.z0 - o.z, 0, o.z - r.z1); m = Math.min(m, Math.sqrt(dx * dx + dz * dz)); }); return m; };
+    if (d) n1 = Math.max(d === 1 ? 1 : 0, Math.min(d === 2 ? F.length - 1 : F.length, n1));      // the side attacked has at least one, or there is nothing to attack
+    var L = F.map(function (o, i) { return { o: o, i: i, k: far(Z[1], o) - far(Z[2], o) - (d && o.key ? (d === 1 ? 1e6 : -1e6) : 0) }; }).sort(function (p, q) { return p.k - q.k || p.i - q.i; });
+    L.forEach(function (q, i) { q.o.own = i < n1 ? 1 : 2; });
+    return d;
+  }
+  /** …and nobody starts in a house he lost yesterday: a start zone with only the other side's objectives in it is the other side's today, as long
+   *  as he who gives it up has ground left. `Z` is changed in place, in the units of `F`; `near` is how far outside a zone its objective may lie. */
+  function yields(F, Z, near) {
+    var inside = function (r, o) { return o.x >= r.x0 - near && o.x <= r.x1 + near && o.z >= r.z0 - near && o.z <= r.z1 + near; }, n = 0;
+    [1, 2].forEach(function (s) {
+      var foe = s === 1 ? 2 : 1;
+      (Z[s] || []).slice().forEach(function (r) {
+        var I = F.filter(function (o) { return inside(r, o); });
+        if (!I.length || Z[s].length < 2 || !I.every(function (o) { return o.own === foe; })) return;
+        Z[s].splice(Z[s].indexOf(r), 1); Z[foe].push(Object.assign({}, r, { prep: false, part: 'main' })); n++;
+      });
+    });
+    return n;
+  }
+  /** THE GROUND BEFORE ANYBODY IS ON IT, for the briefing's plan: { n: cells across, city, name, F: [{tag, name, x, z, own}], Z: { 1: [rect],
+   *  2: [rect] } or null }, in cells of the map. The start zones are known here only for the battle the map was made for (`hist122`); in any other
+   *  the mission works them out on the ground, and the plan leaves them off and says so. Null without a map. */
+  function plan(st, b) {
+    var i = mapIndex(b.map), M = i && L.G.MAPS[i - 1], n = M && M.grid, H = M && (turned(st, b, M) || M).hist122, a = b.att, d = a === 1 ? 2 : 1, F = [], Z = null, type;
+    if (!M || !n || !M.city122) return null;
+    if (!W.CityMap122 || !W.CityMap122.open(M.city122)) return null;
+    try { M.objectives({ G: n, gx: function (f) { return f * n; }, flag: function (x, z, name, o) { F.push({ tag: (o && o.tag) || String.fromCharCode(65 + F.length), name: name, x: x * n, z: z * n, own: 0, key: !!(H && H.key && String(name).toLowerCase() === String(H.key).toLowerCase()) }); } }); } catch (e) { return null; }
+    if (H && H.zones && a && H.attacker === a) {
+      Z = {}; type = H.type;
+      [1, 2].forEach(function (s) { Z[s] = (H.zones[s] || []).map(function (r) {
+        var f = r.cells ? function (v) { return v; } : Math.max(r.x0, r.z0, r.x1, r.z1) <= 1 ? function (v) { return v * n; } : function (v) { return v / 1.5 + n / 2; }, q = [f(r.x0), f(r.x1), f(r.z0), f(r.z1)];
+        return { x0: Math.min(q[0], q[1]), x1: Math.max(q[0], q[1]), z0: Math.min(q[2], q[3]), z1: Math.max(q[2], q[3]) };
+      }); });
+      var far = function (rs, o) { var m = 1e9; rs.forEach(function (r) { var dx = Math.max(r.x0 - o.x, 0, o.x - r.x1), dz = Math.max(r.z0 - o.z, 0, o.z - r.z1); m = Math.min(m, Math.sqrt(dx * dx + dz * dz) * 1.5); }); return m; };
+      if (type !== 'ambush') F.forEach(function (o) { var dd = far(Z[d], o), da = far(Z[a], o); o.own = type === 'laststand' ? (dd < 4 ? d : a) : dd < 1 || dd < da * 0.8 ? d : 0; });      // as `Missions122` has it
+      if (share(b, F, Z, type)) yields(F, Z, 1);
+    } else if (a) F.forEach(function (o) { o.own = d; });
+    return { n: n, city: M.city122, name: M.name, F: F, Z: Z };
+  }
+  /** AN ATTACK THE MAP WAS NOT MADE FOR. Its own start zones are for its own battle; where the campaign knows better than a guess where the two
+   *  sides start (`starts` of the battlefield: { side that attacks: { 1: [[x0, z0, x1, z1]], 2: [...] } }, in fractions of the field), the mission
+   *  is set as if the map had been made for that. The map's definition with that put in, or null. */
+  function turned(st, b, M) {
+    var q = b.att && (A().get(st.op).N[b.node].starts || {})[b.att], H = M.hist122, Z = {};
+    if (!q || (H && H.attacker === b.att) || (q.map && q.map !== M.name)) return null;
+    [1, 2].forEach(function (s) { Z[s] = q[s].map(function (r) { return { x0: r[0], z0: r[1], x1: r[2], z1: r[3] }; }); });
+    return Object.assign({}, M, { brief: null, hist122: { type: b.type, attacker: b.att, zones: Z },
+      deploy: function (o) { [1, 2].forEach(function (s) { Z[s].forEach(function (r) { o.deploy(o.gx((r.x0 + r.x1) / 2), o.gx((r.z0 + r.z1) / 2), s, ['x']); }); }); } });
+  }
+  /** …put on the mission that has just been set. */
+  function lines(g, b) {
+    var m = g.mission122; if (!m) return;
+    var F = m.objectives.filter(function (o) { return o.kind === 'flag'; }), was = F.map(function (o) { return o.own; }), d = share(b, F, m.zones, m.type), left;
+    if (!F.some(function (o, i) { return o.own !== was[i]; })) return;
+    yields(F, m.zones, 1.5);
+    left = F.filter(function (o) { return o.own === d; });
+    if (d && m.rules.kind === 'take') m.rules.need = Math.max(1, Math.min(left.length, Math.ceil(left.length * (m.rules.share || 0.6))));
+  }
+
+  /** The armies' own guns (`Op122.GUNS`) stand in the game's table only while one of these battles lasts: the panel, the computer's fire
+   *  plan and the shells read their names and weights there, and the battle setup, which sells from the same table, never sees them. */
+  function guns(yes) { var T = W.FIRE_SUPPORT_TABLE, M = A().GUNS, k; if (T) for (k in M) if (yes) T[k] = M[k]; else delete T[k]; }
+
+  /** Into battle `b` of campaign `st`. False when it cannot be fought here (the staff has it then). */
+  function fight(st, b) {
+    var g = game(), mi = mapIndex(b.map), M = mi && L.G.MAPS[mi - 1], H = M && M.hist122, own = H && b.att && H.attacker === b.att, p = st.player, s, k;
+    if (!g || !M || b.done) return false;
+    W.OpScreens122.close();
+    L.on = { st: st, id: b.id, sent: {}, live: false };
+    g.campaign = { op122: st.op };
+    g.playerTeam = p;
+    g.campaignDeploy = function () {};                         // the map's own men stay away
+    try { g.loadMap(mi); } finally { g.campaignDeploy = null; }
+    g.weatherAuto = false;
+    if (g.setWeather) g.setWeather(b.wx || 'overcast');
+    if (g.setTimeOfDay) g.setTimeOfDay(b.hour / 60);
+    var T = turned(st, b, M);
+    if (T) g.mapDef = T;
+    try { W.Missions122.setup(g, { type: own ? H.type : b.type, attacker: b.att }); } finally { if (T) g.mapDef = M; }
+    if (T && g.mission122) g.mission122.hist = false;
+    lines(g, b);
+    var n = deploy(g, st, b);
+    if (!n[p]) { W.Missions122.clear(g); stop(g); return false; }
+    g.support = { 1: {}, 2: {}, 3: {}, 4: {} };
+    guns(true);
+    for (s = 1; s <= 2; s++) for (k in b.support[s]) if (b.support[s][k] > 0) g.grantSupport(s, k, b.support[s][k], true);
+    g._setupVictoryPoints(); g._prepareDefence(); if (g._activateRoutes) g._activateRoutes();
+    g.battleOver = false; g.battleActive = false; g.battleClock = 0; g.battleResult = null;
+    L.on.live = true; g._campaignLive = true;
+    W.document.body.classList.add('campaign-battle');
+    if (g.mode !== 'play') g.setMode('play');
+    g.battleSnapshot = g.serialize();
+    g.paused = true;
+    var X = A().get(st.op), line = X.N[b.node].title || X.N[b.node].name, go = function () { g.battleSnapshot = g.serialize(); g.paused = false; };
+    if (g.deploy122 === true && W.Deploy122) W.Deploy122.begin(g, { reason: 'campaign', onBegin: go });
+    else { g.paused = false; g.beginDeployment(p, null, { title: line, sub: 'Place your squads inside the marked ground. Enter begins.' }); }
+    if (g.ui && g.ui.toast) g.ui.toast(line);
+    return true;
+  }
+  /** The field is not a campaign's any more. */
+  function stop(g) {
+    guns(false);
+    L.on = null; g.campaign = null; g._campaignLive = false; g.playerTeam = 1;
+    W.document.body.classList.remove('campaign-battle');
+  }
+
+  /** What the battle did, in the campaign's terms: {won, g, left, kills, how, mins}. */
+  function tally(g, kind) {
+    var st = L.on.st, b = A().battle(st, L.on.id), r = g.battleResult || {}, p = st.player, foe = p === 1 ? 2 : 1, O = A().OBJ, left = {}, kills = {}, n = { 0: 0, 1: 0, 2: 0 }, gid, uid;
+    var won = r.team != null ? r.team : kind === 'win' ? p : kind === 'lose' ? foe : 0;
+    for (gid in L.on.sent) { left[gid] = {}; kills[gid] = {}; for (uid in L.on.sent[gid]) left[gid][uid] = []; }
+    g.units.forEach(function (u) {
+      if (!u.op122) return;
+      var i = u.op122.indexOf(':'), G = u.op122.slice(0, i), U = u.op122.slice(i + 1);
+      if (!left[G] || !left[G][U]) return;
+      kills[G][U] = (kills[G][U] | 0) + (u.kills | 0);
+      if (u.alive && !u.downed && !u.surrendered && !u.captured) left[G][U].push(u.type);
+    });
+    // the ground: whose flag flies where; what nobody holds is still the defender's
+    var att = b.att || b.first, def = att === 1 ? 2 : 1;
+    (g.victoryPoints || []).forEach(function (v) { n[v.owner === 1 || v.owner === 2 ? v.owner : 0]++; });
+    n[def] += n[0];
+    var all = n[1] + n[2], share = all ? Math.round(O * n[1] / all) : won === 1 ? O : won === 2 ? 0 : Math.round(O / 2), ground = [share, O - share];
+    if (won === att && ground[att - 1] < A().TAKE) { ground[att - 1] = A().TAKE; ground[def - 1] = O - A().TAKE; }
+    if (won === def && ground[att - 1] >= A().TAKE) { ground[att - 1] = A().TAKE - 1; ground[def - 1] = O - A().TAKE + 1; }
+    return { won: won, g: ground, left: left, kills: kills, how: r.how || '', mins: Math.max(1, Math.round((r.clock || g.battleClock || 0) / 60)) };
+  }
+  /** The battle is over: the campaign takes it from here. */
+  function result(kind) {
+    var g = game(), q = L.on;
+    if (!q || !q.live) return;
+    q.live = false;
+    var st = q.st, r = tally(g, kind);
+    A().report(st, q.id, r);
+    save(st);
+    g.paused = true;
+    if (g.ui && g.ui.hideBanner) g.ui.hideBanner();
+    stop(g); g.campaign = { op122: st.op };
+    screens(st, { tab: 'all', page: { k: 'debrief', id: q.id } });
+  }
+
+  // ---------------------------------------------------------------------------
+  // THE SCREENS AND THE WAY IN
+  // ---------------------------------------------------------------------------
+  function screens(st, ui) {
+    var g = game();
+    if (!L.was) L.was = { paused: !!g.paused, team: g.playerTeam };
+    g.campaign = { op122: st.op }; g.paused = true;
+    W.OpScreens122.open(st, {
+      save: save,
+      fight: function (s, b) { if (fight(s, b) === false && g.ui) { g.ui.toast('This battle cannot be fought here: the staff takes it'); A().resolve(s, b.id); save(s); screens(s, { tab: 'all' }); } },
+      leave: function () { var w = L.was; L.was = null; g.campaign = null; g._campaignLive = false; g.playerTeam = w ? w.team : 1; g.paused = w ? w.paused : false; if (g.ui && g.ui.toast) g.ui.toast('The campaign is saved'); },
+    }, ui);
+  }
+  function open(id, o) {
+    var st = id ? A().fresh(id, Object.assign({}, o)) : null;
+    if (!st) return false;
+    A().staff(st, st.player); save(st); screens(st);
+    return true;
+  }
+  function resume(id) { var st = load(id); if (!st) return false; screens(st, { tab: 'all' }); return true; }
+  /** The Campaign button while one of these is open. */
+  function button() { var g = game(); if (L.on && L.on.live) { if (g.ui) g.ui.toast('The campaign goes on when this battle is decided'); return; } var id = g.campaign && g.campaign.op122; if (id) resume(id); }
+
+  var pend = { player: 1, weather: 'history' };
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  /** The picker's entry for each of these campaigns. */
+  function row() {
+    if (!on()) return '';
+    return A().list().map(function (D) {
+      var id = D.id, st = load(id), day = st && A().date(D, st.day);
+      return '<div class="cp-row op9" data-op="' + esc(id) + '"><b>' + esc(D.name) + '</b><i>' + esc(D.subtitle || '') + '</i><p>' + esc(D.blurb || '') + '</p>' +
+        (st ? '<button data-op-do="resume">' + (st.phase === 'over' ? 'See how it ended' : 'Go on, ' + esc(day.short || day.text)) + '</button>' : '') +
+        '<div class="cp-drow op9-o">' + [1, 2].map(function (s) { return '<button class="cp-d' + (pend.player === s ? ' sel' : '') + '" data-op-side="' + s + '">' + esc(D.sides[s].name) + '</button>'; }).join('') +
+        [['history', 'Weather as it was'], ['uncertain', 'Weather uncertain']].map(function (w) { return '<button class="cp-d' + (pend.weather === w[0] ? ' sel' : '') + '" data-op-wx="' + w[0] + '">' + w[1] + '</button>'; }).join('') +
+        '<button data-op-do="new">' + (st ? 'Start over' : 'Begin') + '</button></div></div>';
+    }).join('');
+  }
+  /** A click in the picker: true when it was ours. `o`: { diff, unlimited, close(), redraw() }. */
+  function pick(ev, o) {
+    var t = ev.target, b = t && t.closest ? t.closest('[data-op-do],[data-op-side],[data-op-wx]') : null, r = b && b.closest('[data-op]');
+    if (!r) return false;
+    var id = r.getAttribute('data-op'), k = b.getAttribute('data-op-do');
+    if (b.getAttribute('data-op-side')) { pend.player = +b.getAttribute('data-op-side'); o.redraw(); return true; }
+    if (b.getAttribute('data-op-wx')) { pend.weather = b.getAttribute('data-op-wx'); o.redraw(); return true; }
+    o.close();
+    if (k === 'resume') resume(id); else open(id, { player: pend.player, weather: pend.weather, diff: o.diff, unlimited: !!o.unlimited });
+    return true;
+  }
+
+  function install(api) {
+    L.G = api;
+    if (!A()) return false;
+    A().maps = mapFor;
+    var P = api.Game.prototype, was = P.campaignResult;
+    if (was && !was.op122) { P.campaignResult = function (kind) { if (L.on) return result(kind); return was.apply(this, arguments); }; P.campaignResult.op122 = true; }
+    return true;
+  }
+
+  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
+})();

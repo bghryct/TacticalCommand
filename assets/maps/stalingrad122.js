@@ -38,29 +38,30 @@
     for (z = 0; z < G; z++) for (x = 0; x < G; x++) {
       var cx = Math.max(0, Math.min(N - 1, x - off)), cz = Math.max(0, Math.min(N - 1, z - off)), k; i = cz * N + cx; g = z * G + x; k = K[i]; T.h[g] = C.h[i];
       if (cx !== x - off || cz !== z - off) { T.type[g] = k === WATER ? Y.water : Y.dirttrack; continue; }
-      u = hsh(x, z, 1); n = clump(x, z, 5, 2); w = clump(x, z, 2.4, 3);
+      u = hsh(x, z, 1); n = clump(x, z, 13, 2); w = clump(x, z, 2.4, 3);
       if (k === WATER) T.type[g] = Y.water;
-      else if (k === STREET) T.type[g] = C.main[i] ? (u < 0.05 && CM._edge(K, N, cx, cz) ? Y.cityrubble : cz < 78 ? Y.dirttrack : n < 0.80 ? Y.cobble : Y.gravel) : (u < 0.05 ? Y.cityrubble : n < 0.72 ? Y.dirttrack : Y.gravel);
-      else if (k === SQUARE) T.type[g] = cx > 240 ? (n < 0.40 ? Y.dirttrack : n < 0.62 ? Y.gravel : n < 0.74 ? Y.mud : u < 0.12 ? Y.cityrubble : u < 0.5 ? Y.heath : Y.dirttrack) : (u < 0.05 ? Y.cityrubble : Y.cobble);
-      else if (k === PARK) T.type[g] = n < 0.50 ? Y.heath : n < 0.70 ? Y.mud : Y.dirttrack;
-      else if (k === RAIL) T.type[g] = n < 0.72 || u < 0.6 ? Y.gravel : Y.ash;
+      else if (k === STREET) T.type[g] = C.main[i] ? (u < 0.05 && CM._edge(K, N, cx, cz) ? Y.cityrubble : cz < 78 ? Y.dirttrack : n < 0.74 ? Y.cobble : Y.gravel) : (u < 0.05 ? Y.cityrubble : n < 0.62 ? Y.dirttrack : Y.gravel);
+      else if (k === SQUARE) T.type[g] = cx > 240 ? (n < 0.34 ? Y.gravel : n < 0.66 ? Y.dirttrack : u < 0.08 ? Y.cityrubble : u < 0.42 ? Y.heath : Y.dirttrack) : (u < 0.05 ? Y.cityrubble : Y.cobble);
+      else if (k === PARK) T.type[g] = n < 0.30 ? Y.heath : n < 0.60 ? (u < 0.45 ? Y.heath : Y.dirttrack) : Y.dirttrack;
+      else if (k === RAIL) T.type[g] = u < 0.95 ? Y.gravel : Y.cityrubble;
       else if (k === LANDMARK || k === PUBLIC) T.type[g] = Y.cityrubble;
-      // (ash is nearly black: a quarter of every yard in it, in patches of thirty metres, read from above as stains. It lies where a house
-      // burnt, broken up with its rubble, and thinly over whole quarters that burnt together; the yards are earth)
-      else if (C.plot[i]) T.type[g] = u < 0.26 ? Y.ash : u < 0.66 ? Y.cityrubble : u < 0.86 ? Y.gravel : Y.rubble;
-      else if (clump(x, z, 15, 8) < 0.24 && u < 0.5) T.type[g] = u < 0.14 ? Y.ash : u < 0.34 ? Y.gravel : Y.cityrubble;
-      else T.type[g] = n < 0.22 ? (u < 0.5 ? Y.cityrubble : Y.gravel) : n < 0.64 ? Y.dirttrack : n < 0.72 ? Y.mud : u < 0.62 ? Y.heath : u < 0.86 ? Y.dirttrack : Y.gravel;
+      // (`ash` and `mud` are the game's two near-black grounds, and a cell of either among light ones reads from above as a stain; it is
+      // also not what the photographs show. The city from the air in the autumn of 1942 is PALE: bare dusty earth, a burnt plot a light
+      // rectangle of wood ash and brick with its chimney on it. So: broad patches of eighty metres, light, and ash only as grey gravel)
+      else if (C.plot[i]) T.type[g] = u < 0.46 ? Y.gravel : u < 0.86 ? Y.cityrubble : Y.rubble;
+      else if (clump(x, z, 15, 8) < 0.24 && u < 0.5) T.type[g] = u < 0.30 ? Y.gravel : Y.cityrubble;
+      else T.type[g] = u < 0.03 ? Y.cityrubble : n < 0.36 ? Y.gravel : n < 0.68 ? Y.dirttrack : u < 0.42 ? Y.heath : Y.dirttrack;
       if (k === YARD && !CM._beside(K, N, cx, cz)) T.h[g] += (u * 0.05 + Math.max(0, w - 0.55) * 0.34);
     }
     C.areas.forEach(function (a) {
       if (!a.surf) return;
       for (var q = 0; q < N * N; q++) {
         if (!a.m[q] || (K[q] !== YARD && K[q] !== PARK)) continue;
-        var ax = q % N, az = (q / N) | 0, gi = (az + off) * G + ax + off, v = clump(ax, az, 5, 5), e = hsh(ax, az, 6);
-        T.type[gi] = a.surf === 'bluff' ? (v < 0.42 ? Y.dirttrack : v < 0.60 ? Y.heath : v < 0.74 ? Y.mud : Y.gravel) : a.surf === 'shore' ? (v < 0.50 ? Y.sand : v < 0.74 ? Y.gravel : v < 0.90 ? Y.dirttrack : Y.cityrubble)
-          : a.surf === 'railyard' ? (v < 0.44 ? Y.gravel : v < 0.72 ? (e < 0.4 ? Y.ash : Y.gravel) : v < 0.88 ? Y.dirttrack : Y.cityrubble) : a.surf === 'setts' ? (v < 0.42 ? Y.cobble : v < 0.60 ? Y.cityrubble : v < 0.80 ? (e < 0.3 ? Y.ash : Y.gravel) : Y.dirttrack)
-          : a.surf === 'park' ? (v < 0.40 ? Y.heath : v < 0.66 ? Y.mud : e < 0.15 ? Y.cityrubble : Y.dirttrack) : a.surf === 'sport' ? (v < 0.5 ? Y.heath : Y.dirttrack) : a.surf === 'ravine' ? (v < 0.5 ? Y.heath : v < 0.8 ? Y.mud : Y.gravel)
-          : (v < 0.30 ? Y.cityrubble : v < 0.50 ? Y.dirttrack : v < 0.66 ? Y.gravel : v < 0.80 ? Y.mud : Y.heath);
+        var ax = q % N, az = (q / N) | 0, gi = (az + off) * G + ax + off, v = clump(ax, az, 9, 5), e = hsh(ax, az, 6);
+        T.type[gi] = a.surf === 'bluff' ? (v < 0.44 ? Y.dirttrack : v < 0.68 ? (e < 0.5 ? Y.heath : Y.dirttrack) : Y.gravel) : a.surf === 'shore' ? (v < 0.50 ? Y.sand : v < 0.74 ? Y.gravel : v < 0.90 ? Y.dirttrack : Y.cityrubble)
+          : a.surf === 'railyard' ? (v < 0.62 ? Y.gravel : e < 0.12 ? Y.cityrubble : Y.dirttrack) : a.surf === 'setts' ? (v < 0.50 ? Y.cobble : v < 0.62 ? Y.cityrubble : v < 0.76 ? Y.gravel : Y.dirttrack)
+          : a.surf === 'park' ? (v < 0.30 ? Y.heath : v < 0.60 ? (e < 0.45 ? Y.heath : Y.dirttrack) : e < 0.10 ? Y.cityrubble : Y.dirttrack) : a.surf === 'sport' ? (v < 0.5 && e < 0.6 ? Y.heath : Y.dirttrack) : a.surf === 'ravine' ? (v < 0.36 ? Y.heath : v < 0.66 ? (e < 0.5 ? Y.heath : Y.dirttrack) : Y.dirttrack)
+          : (e < 0.12 ? Y.cityrubble : v < 0.36 ? Y.gravel : v < 0.70 || e > 0.55 ? Y.dirttrack : Y.heath);
       }
     });
     T._levelLock = { y: C.D.water * HSCALE, of: window.game && window.game.mapDef };
@@ -123,7 +124,7 @@
     for (var i = 0; i < n * 24 && done < n; i++) {
       var x = 5 + Math.floor(hsh(i, 1, 140) * (N - 10)), z = 5 + Math.floor(hsh(i, 2, 140) * (N - 10)), ok = true, k0 = K[z * N + x], a, b; if (!(k0 === PARK || (k0 === YARD && C.open[z * N + x]) || (k0 === SQUARE && hsh(i, 3, 140) < 0.6))) continue;
       for (b = -3; b <= 3 && ok; b++) for (a = -3; a <= 3; a++) { var k = K[(z + b) * N + x + a]; if (k === STREET || k === RAIL || k === WATER || k === LANDMARK || k === PUBLIC || (S && S.mask[(z + b + off) * c.G + x + a + off])) { ok = false; break; } }
-      if (!ok) continue; var u = hsh(i, 4, 140), R = 9.5 + 4 * u, rc = R / 6; c.crater(x + off, z + off, R, 2.6 + 1.4 * u, TYPE.mud, TYPE.gravel); done++;
+      if (!ok) continue; var u = hsh(i, 4, 140), R = 9.5 + 4 * u, rc = R / 6; c.crater(x + off, z + off, R, 2.6 + 1.4 * u, TYPE.dirttrack, TYPE.sand); done++;
       for (b = -4; b <= 4; b++) for (a = -4; a <= 4; a++) { var d = Math.hypot(a, b) - rc; if (d > 0.15 && d < 1.5) T.h[(z + b + off) * c.G + x + a + off] += 0.30 * (1 - Math.abs(d - 0.6) / 1.1) * (0.6 + 0.7 * hsh(x + a, z + b, 141)); }
     }
     return done;
@@ -135,8 +136,8 @@
    *  the river's side the water goes on. Drawing only: nobody walks there and nothing is hit there. */
   function beyond(S) {
     var L = S.lod122, T = S.terrain, m = T && T.mesh, A = m && m.geometry && m.geometry.attributes; if (!L || !L.rw || L.rw._beyond || !window.THREE || !A || !A.color) return;
-    var G = GRID, e = G - 1, far = [84, 70, 56, 44, 34, 25, 17, 10, 5, 2], ax = far.map(function (d) { return -d; }).concat([1]), i, j, k;
-    for (i = 6; i < e - 5; i += 5) ax.push(i); ax.push(e - 1); for (i = far.length - 1; i >= 0; i--) ax.push(e + far[i]);
+    var G = GRID, e = G - 1, far = [84, 73, 63, 54, 46, 39, 33, 28, 23, 19, 15, 12, 9, 7, 5, 3, 2, 1], ax = far.map(function (d) { return -d; }).concat([1]), i, j, k;
+    for (i = 3; i < e - 2; i += 2) ax.push(i); ax.push(e - 1); for (i = far.length - 1; i >= 0; i--) ax.push(e + far[i]);
     var n = ax.length, id = new Int32Array(n * n).fill(-1), from = [], P = [], I = [], back = function (g) { return g < 0 ? -g : g > e ? 2 * e - g : g; };
     var inn = function (a) { return ax[a] >= 1 && ax[a + 1] <= e - 1; };
     var at = function (a, b) { var q = b * n + a; if (id[q] < 0) { id[q] = from.length; from.push([ax[a], ax[b]]); } return id[q]; };
@@ -156,9 +157,23 @@
     [[x0, z0, xa, z1], [xb, z0, x1, z1], [xa, ze, xb, z1]].forEach(function (r) { var q = wp.length / 3; wp.push(r[0], y, r[1], r[2], y, r[1], r[2], y, r[3], r[0], y, r[3]); wi.push(q, q + 2, q + 1, q, q + 3, q + 2); });
     W.setAttribute('position', new THREE.Float32BufferAttribute(wp, 3)); W.setAttribute('normal', new THREE.Float32BufferAttribute(wp.map(function (v, q) { return q % 3 === 1 ? 1 : 0; }), 3)); W.setIndex(wi); W.computeBoundingSphere();
     var wm = T.backdrop && T.backdrop.material.clone(); if (wm) { wm.color.setRGB(WATERC[0], WATERC[1], WATERC[2]); var R = new THREE.Mesh(W, wm); R.receiveShadow = false; R.matrixAutoUpdate = false; R.updateMatrix(); rw.add(R); }
-    var gone = function () { rw.geometry.removeEventListener('dispose', gone); g.dispose(); W.dispose(); if (wm) wm.dispose(); }; rw.geometry.addEventListener('dispose', gone);
+    // THE HAZE IT ENDS IN: the horizon's own colour (what the fog mixes toward, and nothing else), none of it over the houses along the edge and all of it at the rim, where the backdrop lies behind in the same haze
+    var hm = T.backdrop && new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), HG = new THREE.BufferGeometry();
+    if (hm) {
+      var hp = [], hc = [], hi = [], hv = {}, top = A.position.array, out = function (v) { return v < 0 ? -v : v > e ? v - e : 0; };
+      var hz = function (gx, gz) { var q = gx + ' ' + gz; if (hv[q] === undefined) { hv[q] = hp.length / 3; var d0 = 32 - 28 * Math.max(0, Math.min(1, (gz - e + 45) / 40)), u = Math.max(0, Math.min(1, (Math.max(out(gx), out(gz)) - d0) / (80 - d0)));   // over the river from the bank on
+        hp.push(cellCenter(gx), (gz > e ? T.waterY : Math.max(T.waterY, top[(back(gz) * G + back(gx)) * 3 + 1])) + 0.5, cellCenter(gz)); hc.push(1, 1, 1, u * u * (3 - 2 * u)); } return hv[q]; };
+      var hq = function (x0, x1, z0, z1) { var a = hz(x0, z0), b = hz(x1, z0), c = hz(x1, z1), d = hz(x0, z1); if (hc[a * 4 + 3] || hc[b * 4 + 3] || hc[c * 4 + 3] || hc[d * 4 + 3]) hi.push(a, d, b, b, d, c); };
+      var bx = ax.filter(function (v) { return v < 2 || v > e - 2; });
+      for (j = 0; j + 1 < n; j++) if (ax[j + 1] <= e) { for (i = 0; i + 1 < n; i++) if (!inn(i) || !inn(j)) hq(ax[i], ax[i + 1], ax[j], ax[j + 1]); } else for (i = 0; i + 1 < bx.length; i++) hq(bx[i], bx[i + 1], ax[j], ax[j + 1]);
+      HG.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3)); HG.setAttribute('normal', new THREE.Float32BufferAttribute(hp.map(function (v, q) { return q % 3 === 1 ? 1 : 0; }), 3)); HG.setAttribute('color', new THREE.Float32BufferAttribute(hc, 4)); HG.setIndex(hi); HG.computeBoundingSphere();
+      hm.onBeforeCompile = function (sh) { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replace(/float fogFactor = [^;]+;/g, 'float fogFactor = 1.0;')); };
+      hm.customProgramCacheKey = function () { return 'haze122'; };
+      var HM = rw._haze = new THREE.Mesh(HG, hm); HM.receiveShadow = false; HM.renderOrder = 1; HM.matrixAutoUpdate = false; HM.updateMatrix(); rw.add(HM);
+    }
+    var gone = function () { rw.geometry.removeEventListener('dispose', gone); g.dispose(); W.dispose(); HG.dispose(); if (wm) wm.dispose(); if (hm) hm.dispose(); }; rw.geometry.addEventListener('dispose', gone);
   }
-  var WATERC = [0.045, 0.075, 0.085];
+  var WATERC = [0.047, 0.066, 0.047];                                            // as the live river reads from the playing camera: a dark olive
   /** the houses along the three landward edges once more behind them, mirrored with their ground: the far level's own tiles */
   function mirror(S, t, c) {
     if (!t.mesh || !t.full || !CM.live || CM.live.key !== 'stalingrad') return; var LOD = CM.lod, n = Math.ceil(S.NC / LOD.TILE), a = (c.cx / LOD.TILE) | 0, b = (c.cz / LOD.TILE) | 0, lo = cellCenter(0) * 2, hi = cellCenter(GRID - 1) * 2, E = [];
@@ -283,7 +298,7 @@
         d(1040, -504, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28']); d(760, -560, 1, ['sovofficer', 'sovsanin', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'maxim']);
         // (the game makes a detachment of rifles up to a section: three of them are the few men the history has round the square)
         d(868, -310, 2, ['germp40', 'gergren', 'gergren', 'mg34']); d(712, -230, 2, ['gerofficer', 'gersani', 'gergren', 'gergren', 'mg34']); d(900, -110, 2, ['germp40', 'gergren', 'gergren', 'mg34']);
-        d(620, -130, 2, ['gerpak38']);
+        d(620, -130, 2, ['gerpak38']); d(700, 20, 2, ['germp40', 'gergren', 'gergren', 'mg34']);                       // in reserve north of the square, for the counter-attack
       },
     }));
     // ---- and the third: October, the siege of the house

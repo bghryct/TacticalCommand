@@ -565,12 +565,12 @@
      * from most of them (`_screen`). An empty house nobody looks at is walked into. `rush = 'old'` is the first drill's rule:
      * five seconds of silence from the target, or FIRE_MAX. */
     rush: 'new',
-    WAY: { R: 45, STEP: 1.6, MAX: 8, OPEN: 0.3, LATE: 0.7, PATIENT: 25, FOES: 12, HAND: 9, HAND_R: 4.6, TUBE_R: 11, KEEP: 5, SMOKES: 4, ABOUT: 60 },
+    WAY: { R: 45, STEP: 1.6, MAX: 8, FULL: 6, OPEN: 0.3, RISE: 0.03, TOP: 1.5, FOES: 12, HAND: 9, HAND_R: 4.6, TUBE_R: 11, KEEP: 5, SMOKES: 4, ABOUT: 60 },
     /** The way from the middle of the men outside to the house, as the pathfinder walks it: points a STEP apart up to its wall. */
     _lane: function (g, d, out, now) {
       var b = d.b, mx = 0, mz = 0, i; for (i = 0; i < out.length; i++) { mx += out[i].pos.x / out.length; mz += out[i].pos.z / out.length; }
       var A = d.lane; if (A && A.id === b.id && now >= A.t && now - A.t < 4 && hyp(A.mx - mx, A.mz - mz) < 3) return A;
-      if (d.phase === 'close' && d.ap && d.ap.P && d.ap.P.length) { var Q = d.ap.P, ux = 0, uz = 0; for (i = 0; i < Q.length; i++) { ux += Q[i].x / Q.length; uz += Q[i].z / Q.length; } return d.lane = { t: now + 60, id: b.id, mx: mx, mz: mz, P: Q, len: 0, cx: ux, cz: uz, vis: A && A.P === Q ? A.vis : new Map() }; }
+      if (d.phase === 'close' && d.ap && d.ap.P && d.ap.P.length) { var Q = d.ap.P, ux = 0, uz = 0; for (i = 0; i < Q.length; i++) { ux += Q[i].x / Q.length; uz += Q[i].z / Q.length; } return d.lane = { t: now + 60, id: b.id, mx: mx, mz: mz, P: Q, len: 0, step: this.WAY.STEP, cx: ux, cz: uz, vis: A && A.P === Q ? A.vis : new Map() }; }
       var who = out[0], bd = Infinity; for (i = 0; i < out.length; i++) { var q = hyp(out[i].pos.x - mx, out[i].pos.z - mz); if (q < bd) { bd = q; who = out[i]; } }
       if (!b._in) { bd = Infinity; for (i = 0; i < b.cells.length; i++) { var c = b.cells[i], e = hyp(cellCenter(c.x) - b.cx, cellCenter(c.z) - b.cz); if (e < bd && this._stands(g, c.x, c.z, 0)) { bd = e; b._in = c; } } }
       var P = b._in ? g.pathfinder.find(worldToCell(who.pos.x), worldToCell(who.pos.z), b._in.x, b._in.z, false, climbOf(who.def)) : null, pts = [], px = who.pos.x, pz = who.pos.z, acc = 0, len = 0, done = false;
@@ -585,7 +585,7 @@
       }
       while (pts.length > this.WAY.MAX) { var keep = []; for (i = 0; i < pts.length; i++) if (i % 2 === (pts.length & 1 ? 0 : 1)) keep.push(pts[i]); pts = keep; }
       var cx = 0, cz = 0; for (i = 0; i < pts.length; i++) { cx += pts[i].x / pts.length; cz += pts[i].z / pts.length; } if (!pts.length) { cx = mx; cz = mz; }
-      return d.lane = { t: now, id: b.id, mx: mx, mz: mz, P: pts, len: len, cx: cx, cz: cz, vis: A && A.id === b.id && hyp(A.mx - mx, A.mz - mz) < 1.5 && A.P.length === pts.length ? A.vis : new Map() };
+      return d.lane = { t: now, id: b.id, mx: mx, mz: mz, P: pts, len: len, step: pts.length ? Math.max(this.WAY.STEP, len / pts.length) : 1, cx: cx, cz: cz, vis: A && A.id === b.id && hyp(A.mx - mx, A.mz - mz) < 1.5 && A.P.length === pts.length ? A.vis : new Map() };
     },
     /** The opening a man known at (x, z) on storey L would fire at (tx, tz) from: {x, y, z, cx, cz, L, e, nx, nz}, or null (he is not in a house). */
     _winOf: function (g, o, x, z, L, tx, tz) {
@@ -599,21 +599,21 @@
       }
       return best;
     },
-    /** Every enemy the side knows of who can see some of the way: {o, w (weight), see (the share of it), open (…and with no smoke
-     *  between), win, hot (0..1: how far his window is beaten), veh, k (a key for the men laid on him)}. Once a second. */
+    /** Every enemy the side knows of who can see some of the way: {o, w (weight), see (how much: 1 = FULL u of it, a quarter of a minute at a run), open (…and
+     *  with no smoke between), win, hot (0..1: how far his window is beaten), veh, k (a key for the men laid on him)}. Once a second. */
     _threats: function (g, team, d, lane, now) {
       if (d.thr && d.thrId === lane.id && now >= d.thrT && now - d.thrT < 0.9) return d.thr;
-      var F = g._foesKnown119(team, lane.cx, lane.cz, this.WAY.R, this.DR.KNOW_S, 40), out = [], n = lane.P.length, smoke = g.smoke && g.smoke.clouds.length ? g.smoke : null;
+      var F = g._foesKnown119(team, lane.cx, lane.cz, this.WAY.R, this.DR.KNOW_S, 40), out = [], n = lane.P.length, len1 = function (q) { return (q.l || lane.step || 1.6) / FULL; }, FULL = this.WAY.FULL, smoke = g.smoke && g.smoke.clouds.length ? g.smoke : null;
       F.sort(function (p, q) { return p.d2 - q.d2; });
       for (var i = 0; i < F.length && i < this.WAY.FOES; i++) {
         var f = F[i], o = f.o, L = o.lvl | 0, vk = (worldToCell(f.z) * GRID + worldToCell(f.x)) * 4 + L, m = lane.vis.get(vk), j, p, see = 0, open = 0, at = null;
         if (m == null) { m = 0; for (j = 0; j < n; j++) { p = lane.P[j]; if (g.sightClear(f.x, f.y, f.z, p.x, p.y, p.z, null, true)) m |= 1 << j; } lane.vis.set(vk, m); }
         if (!m) continue;
-        for (j = 0; j < n; j++) if ((m >> j) & 1) { p = lane.P[j]; at = at || p; see++; if (!smoke || smoke.occlusion({ x: f.x, y: f.y, z: f.z }, p) < smokeBlock()) open++; }
+        for (j = 0; j < n; j++) if ((m >> j) & 1) { p = lane.P[j]; at = at || p; see += len1(p); if (!smoke || smoke.occlusion({ x: f.x, y: f.y, z: f.z }, p) < smokeBlock()) open += len1(p); }
         var df = o.def, veh = !!df.vehicle, mg = df.kind === 'hmg' || df.heavyMg || df.autoRifle, win = veh ? null : this._winOf(g, o, f.x, f.z, L, at.x, at.z);
         var hot = veh ? 0 : win ? Math.min(1, this.heatAt(g, team, win) / this.WF.DOWN) : Math.min(1, (o.suppression || 0) / 0.5);
         if (hot > 0.5 && o._winT != null && now - o._winT < 2.5) hot = 0.5;                          // (he has just fired: he is not down)
-        out.push({ o: o, w: veh ? 2 : mg ? 2.2 : this._role(g, o) === 'close' ? 0.8 : 1, see: see / n, open: open / n, win: win || { x: f.x, y: f.y, z: f.z, out: true }, hot: hot, veh: veh, k: vk });
+        out.push({ o: o, w: veh ? 2 : mg ? 2.2 : this._role(g, o) === 'close' ? 0.8 : 1, see: Math.min(1, see), open: Math.min(1, open), win: win || { x: f.x, y: f.y, z: f.z, out: true }, hot: hot, veh: veh, k: vk });
       }
       // …AND THE WINDOWS HE MAY BE AT (`_apSuspect`), when he is about and few of him have shown themselves: fired on and smoked like
       // the others, at half a man each. Nobody near for two minutes: the town is empty, and they walk in. A window that has been fired
@@ -624,9 +624,9 @@
         var ey = Math.max(s.y0 + 0.06, g.groundYAt(s.px, s.pz, s.L) + EYE_H), sk = -1 - ((s.z * GRID + s.x) * 4 + s.L), sm = lane.vis.get(sk), sn = 0, so = 0;
         if (sm == null) { sm = 0; for (j = 0; j < n; j++) { p = lane.P[j]; if (g.sightClear(s.px, ey, s.pz, p.x, p.y, p.z, null, true)) sm |= 1 << j; } lane.vis.set(sk, sm); }
         if (!sm) continue;
-        for (j = 0; j < n; j++) if ((sm >> j) & 1) { p = lane.P[j]; sn++; if (!smoke || smoke.occlusion({ x: s.px, y: ey, z: s.pz }, p) < smokeBlock()) so++; }
+        for (j = 0; j < n; j++) if ((sm >> j) & 1) { p = lane.P[j]; sn += len1(p); if (!smoke || smoke.occlusion({ x: s.px, y: ey, z: s.pz }, p) < smokeBlock()) so += len1(p); }
         var sw = { x: s.ox, y: s.oy, z: s.oz, cx: s.x, cz: s.z, L: s.L, e: s.e, nx: EDGE_D[s.e][0], nz: EDGE_D[s.e][1] };
-        out.push({ o: null, w: A.foes[i].w * fade, see: sn / n, open: so / n, win: sw, hot: Math.min(1, this.heatAt(g, team, sw) / this.WF.DOWN), veh: false, k: sk, sus: true });
+        out.push({ o: null, w: A.foes[i].w * fade, see: Math.min(1, sn), open: Math.min(1, so), win: sw, hot: Math.min(1, this.heatAt(g, team, sw) / this.WF.DOWN), veh: false, k: sk, sus: true });
       }
       var E = 0; for (i = 0; i < out.length; i++) E += out[i].w * out[i].open * (1 - out[i].hot);
       out.id122 = d.b.id; d.thr = out; d.thrT = now; d.thrId = lane.id; d.E = E; return out;
@@ -637,6 +637,18 @@
     _sees: function (g, u, t) {
       var c = u._see122, w = t.win; if (!c || g.time < c.t || g.time - c.t > 4 || hyp(c.x - u.pos.x, c.z - u.pos.z) > 0.5) c = u._see122 = { x: u.pos.x, z: u.pos.z, t: g.time, m: new Map() };
       var v = c.m.get(t.k); if (v == null) { v = g.sightClear(u.pos.x, u.pos.y + 0.2, u.pos.z, w.x + (w.nx || 0) * 0.4, w.y, w.z + (w.nz || 0) * 0.4, null, true); c.m.set(t.k, v); } return v;
+    },
+    /** Where he fires from, or is going to fire from, is his while the drill has him (`_squadCloseUp` and the formation leave a claim alone): `s122` is
+     *  when it was last wanted, and `keepers` lets it go 5 s later. The player's own men are his to place. */
+    _claim: function (u, x, z, now) { if (u._strSpot != null || !u._underAI()) return; var s = u._gunSpot; if (s && s.s122 == null) return; if (s) { s.x = x; s.z = z; s.s122 = now; } else u._gunSpot = { x: x, z: z, s122: now }; },
+    /** While the drill has them they are nobody else's: each man keeps the place he is at or was sent to, and a leg that is not the drill's is dropped. */
+    _ours: function (men, now) {
+      for (var i = 0; i < men.length; i++) {
+        var u = men[i], s = u._gunSpot; if (u._strSpot != null || u._stack || u._assault || u._cel122 || u.explicit || !u._underAI()) continue;
+        if (s && s.s122 != null) { s.s122 = now; continue; } if (s) continue;
+        if (u.path.length && u._shG122 == null) { u.path = []; if (u.state === 'advance' || u.state === 'move' || u.state === 'return') u.state = 'idle'; }
+        this._claim(u, u.pos.x, u.pos.z, now);
+      }
     },
     /** THE BASE OF FIRE: each man still outside with a line to one of those windows on one of them, the worst first, TWO RIFLES OR A MACHINE GUN TO A
      *  WINDOW before the next one is begun (one rifle keeps nobody's head down), and he stays on it KEEP s. A man on a leg left over from something else
@@ -649,7 +661,7 @@
         var u = can[i], ga = u.groundAtk, cur = null; u._lay122 = null;
         // (a target he cannot see is no target: he held it for the rest of the fight and neither fired at it nor laid fire on anything)
         for (j = 0; j < T.length; j++) if (u.target ? u.target === T[j].o && g.hasLOS(u, u.target) : ga && ga.k122 === T[j].k && now - ga.t122 < this.WAY.KEEP) cur = T[j];
-        if (cur && this._sees(g, u, cur)) { u._lay122 = cur; add(cur.k, u); if (ga) ga._chkT = now; }
+        if (cur && this._sees(g, u, cur)) { u._lay122 = cur; add(cur.k, u); if (ga) ga._chkT = now; this._claim(u, u.pos.x, u.pos.z, now); }
       }
       for (i = 0; i < can.length; i++) {
         u = can[i]; if (u._lay122 || (u.target && !u.path.length && g.hasLOS(u, u.target))) continue;      // (an enemy he can see is his to shoot)
@@ -659,7 +671,7 @@
           var ld = load.get(t.k) || 0, s = t.w * (0.35 + t.open) * (1.3 - t.hot) * (ld === 0 ? 1 : ld < 2 ? 1.7 : 0.8 / ld) / (1 + dd / 70); if (s > bs && this._sees(g, u, t)) { bs = s; best = t; }
         }
         if (!best) { if (!u.path.length) blind.push(u); continue; }
-        add(best.k, u); u._lay122 = best; u.target = null; u.hold = false; u.path = []; u.state = 'attack';
+        add(best.k, u); u._lay122 = best; u.target = null; u.hold = false; u.path = []; u.state = 'attack'; this._claim(u, u.pos.x, u.pos.z, now);
         u.groundAtk = { x: best.win.x, z: best.win.z, fired: false, w122: best.win.out ? null : best.win, k122: best.k, t122: now, _chkT: now };
       }
       return blind;
@@ -674,6 +686,22 @@
       if (sq._layT122 != null && now >= sq._layT122 && now - sq._layT122 < 0.45) return true;
       sq._layT122 = now; this._dash(men, now); this._shift(g, this._lay(g, men, d.thr, now), d.thr, now); return true;
     },
+    /** THE NEIGHBOURS FIRE HIM IN: the computer's sections near the house with nothing else to do (in reserve, or told to fire on it; two at most, the
+     *  nearest) take the drill's windows as its own covering party does. The player's other sections are his to order. */
+    HELP: 45,
+    _help: function (g, d, sq, now) {
+      if (!d.task || !d.thr || !d.thr.length) return; var L = [], i, me = this, b = d.b;
+      for (i = 0; i < g.squads.length; i++) {
+        var q = g.squads[i], t = q._task, m = q.members; if (q === sq || !t || !m || !m.length || m[0].team !== d.team || (t.kind !== 'reserve' && !(t.kind === 'fire' && hyp(t.x - b.cx, t.z - b.cz) < 25)) || (q._dr122 && !q._dr122.over && q._dr122.phase) || (q._hlp122 && q._hlp122.d !== d && now - q._hlp122.t < 3 && now >= q._hlp122.t)) continue;
+        var men = m.filter(function (u) { return u.alive && !u.downed && !u.surrendered && !u.def.vehicle && !u.def.towed && !u.garrison && !u.embarkedIn && u.ccState !== 'routed' && u.ccState !== 'broken'; }); if (!men.length || !men[0]._underAI()) continue;
+        var x = 0, z = 0; for (var j = 0; j < men.length; j++) { x += men[j].pos.x / men.length; z += men[j].pos.z / men.length; } var dd = me._rectD(b, x, z); if (dd < me.HELP) L.push({ q: q, men: men, d: dd });
+      }
+      L.sort(function (p, r) { return p.d - r.d || p.q.uid - r.q.uid; });
+      for (i = 0; i < L.length && i < 2; i++) {
+        var s = L[i].q; s._hlp122 = { d: d, t: now }; if (s._layT122 != null && now >= s._layT122 && now - s._layT122 < 0.45) continue;
+        s._layT122 = now; this._dash(L[i].men, now); this._ours(L[i].men, now); this._shift(g, this._lay(g, L[i].men, d.thr, now), d.thr, now);
+      }
+    },
     /** The section stands and fires: the bound that brought it here is over, and a man lying in the open street with a window
      *  looking at him goes to cover he can fire from. */
     _halt: function (g, live) { for (var i = 0; i < live.length; i++) { var u = live[i]; if (u._assault) { u._assault = null; if (!u._stack && !u._inRoom()) { u.path = []; u.state = 'idle'; } u.hold = false; } } },
@@ -681,7 +709,7 @@
     /** On his feet and running, short of being pinned: a man sent somewhere by the drill does not crawl there. */
     _up: function (u) { if (u.suppState === 'Pinned') return; if (u.posture !== 'normal') u.posture = 'normal'; u._proneReflex = false; u._downNoCover = false; if (u.moveMode !== 'fast' && u.moveMode !== 'sneak') u.moveMode = 'fast'; },
     /** Those on their way to a firing place are kept running; who is there is no longer on his way. */
-    _dash: function (men, now) { for (var i = 0; i < men.length; i++) { var u = men[i]; if (u._shG122 == null) continue; if (!u.path.length || now - u._shG122 > 40) u._shG122 = null; else this._up(u); } },
+    _dash: function (men, now) { for (var i = 0; i < men.length; i++) { var u = men[i]; if (u._shG122 == null) continue; if (!u.path.length || now - u._shG122 > 40) u._shG122 = null; else { this._up(u); if (u._gunSpot) this._claim(u, u._gunSpot.x, u._gunSpot.z, now); } } },
     /** HIS OWN WINDOW TO KEEP SHUT (`_lay` gave him `groundAtk.w122`; from `Unit._updateGroundAttack`): aimed at that window, a round spent when it is
      *  fired. The beaten zone's rules held most of a section's fire: a corridor five metres wide had to be clear of our own, asked AFTER the round was taken
      *  from the clip, eight times a second. Here the way is asked in three dimensions (`clearTo`); with one of ours in it, a window over him. */
@@ -711,7 +739,7 @@
         var c = C[i], wx = cellCenter(c.x), wz = cellCenter(c.z), y = g.groundYAt(wx, wz, 0) + 0.25;
         if (!T.some(function (t) { return g.sightClear(wx, y, wz, t.win.x + (t.win.nx || 0) * 0.4, t.win.y, t.win.z + (t.win.nz || 0) * 0.4, null, true); })) continue;
         u.target = null; u.groundAtk = null; u.hold = false; u._setPathTo(wx, wz); if (!u.path.length || u._pathPartial) { u.path = []; continue; }
-        u.state = 'advance'; u.explicit = false; u.moveMode = 'fast'; u._shG122 = now; u._shN122 = (u._shN122 | 0) + 1; this._up(u); if (u._commitMove) u._commitMove(10); g._shift122 = (g._shift122 || 0) + 1; return u;
+        u.state = 'advance'; u.explicit = false; u.moveMode = 'fast'; u._shG122 = now; u._shN122 = (u._shN122 | 0) + 1; this._claim(u, wx, wz, now); this._up(u); if (u._commitMove) u._commitMove(10); g._shift122 = (g._shift122 || 0) + 1; return u;
       }
       return null;
     },
@@ -751,7 +779,7 @@
      * sight if there is one: a room across the street, a corner, a yard. Each man walks his own way there, at a run where he can
      * be seen. The fire, the smoke and the rush are then about one short leg, and few windows look at it. No enemy known, no
      * way in, or nowhere to go: straight to the fire, as before. */
-    CU: { FAR: 45, LAST: 9, PAD: 6, LOOK: 70, FOES: 8, SEE: 3, ROOM: 0.35, HID: 0.25, T: 25, PACE: 0.4, TMAX: 170, MAX: 64, SUSF: 6, SUS: 0.5, AGAIN: 3 },
+    CU: { FAR: 45, LAST: 9, PAD: 6, LOOK: 70, FOES: 8, SEE: 3, ROOM: 0.35, HID: 0.25, T: 15, PACE: 0.4, TMAX: 170, LAG: 10, MAX: 64, SUSF: 6, SUS: 0.5, AGAIN: 3, LEGS: 6, LEG: 10, REST: 0.45, RESTS: 12 },
     _apNew: function (g, d, out, team, now) {
       var b = d.b, C = this.CU, i, x0 = worldToCell(b.x0 + 0.1) - C.PAD, x1 = worldToCell(b.x1 - 0.1) + C.PAD, z0 = worldToCell(b.z0 + 0.1) - C.PAD, z1 = worldToCell(b.z1 - 0.1) + C.PAD;
       for (i = 0; i < out.length; i++) { var gx = worldToCell(out[i].pos.x), gz = worldToCell(out[i].pos.z); x0 = Math.min(x0, gx - 3); x1 = Math.max(x1, gx + 3); z0 = Math.min(z0, gz - 3); z1 = Math.max(z1, gz + 3); }
@@ -821,7 +849,22 @@
       for (i = W0.length - 1, s = 0; i >= 0; i--) { if (A.V[W0[i]] > C.HID) { s0 = i; s = 0; } else if (s0 >= 0 && ++s > 2) break; }
       A.sight = s0 >= 0; if (s0 >= 0) J = W0[Math.max(0, s0 - 1)];
       if (In.l[J] * TILE > C.LAST) { var Me = this._apFlow(g, A, [who], b.id), bs = Infinity, J2 = -1; for (i = 0; i < A.V.length; i++) { if (!A.ok[i] || A.V[i] > C.HID || In.l[i] * TILE > C.LAST || !(Me.c[i] < Infinity)) continue; s = Me.c[i] + 2 * In.c[i]; if (s < bs) { bs = s; J2 = i; } } if (J2 >= 0) J = J2; }
-      var To = this._apFlow(g, A, [J], b.id), idx = []; for (i = 0; i < A.V.length; i++) if (To.c[i] < Infinity && To.l[i] <= 5.2) idx.push(i);
+      var To = this._apFlow(g, A, [J], b.id), idx = [], Jend = J, k;
+      // ONE STREET AT A TIME: of the way there, as far as the last place out of sight before the NEXT stretch in sight; in sight for more than
+      // LEG cells on end, the best cover of them. (The next leg is planned from there, on what is known by then.) From the open, off it at once
+      A.final = true; A.dash = false;
+      if (C.LEGS && (d.legs | 0) < C.LEGS) {
+        var R = [who], at0 = who, seen0 = -1, hid = 0, stop = -1, cut = false; while (at0 !== J && To.p[at0] >= 0 && R.length < 400) { at0 = To.p[at0]; R.push(at0); }
+        for (i = 0; i < R.length && !cut; i++) {
+          if (A.V[R[i]] > C.HID) {
+            if (stop > 3) { cut = true; break; } if (seen0 < 0) seen0 = i; hid = 0; stop = -1;
+            if (i - seen0 >= C.LEG && R.length - i > 4) { var bc = 0.45, bi = -1; for (k = seen0 + 4; k <= i; k++) { var cv = g._coverAtCell(A.x0 + R[k] % A.w, A.z0 + (R[k] / A.w | 0)) - 0.12 * A.V[R[k]]; if (cv > bc) { bc = cv; bi = k; } } if (bi >= 0) { stop = bi; cut = true; } else seen0 = i - 5; }
+          } else if (seen0 >= 0 && ++hid >= 2) stop = i;
+        }
+        if (cut && stop > 0) { J = R[stop]; A.final = false; To = this._apFlow(g, A, [J], b.id); }
+        var n1 = 0; for (i = 0; i < R.length && R[i] !== J; i++) if (A.V[R[i]] > C.HID) n1++; A.dash = A.V[who] > C.HID && n1 <= 6;      // (thirty-odd metres of it)
+      }
+      for (i = 0; i < A.V.length; i++) if (To.c[i] < Infinity && To.l[i] <= 5.2) idx.push(i);
       idx.sort(function (p2, q2) { return (To.l[p2] + 12 * A.V[p2]) - (To.l[q2] + 12 * A.V[q2]) || p2 - q2; });
       var men = out.filter(function (u) { return !KIND_EMPLACED.has(u.def.kind) && u.suppState !== 'Pinned' && u._cc().rank < 3; }).map(function (u) { return { u: u, q: at(worldToCell(u.pos.x), worldToCell(u.pos.z)) }; }).filter(function (m) { return m.q >= 0 && To.c[m.q] < Infinity; }); men.sort(function (p3, q3) { return To.c[p3.q] - To.c[q3.q] || p3.u.id - q3.u.id; });
       if (men.length < 2) return; A.T = Math.min(C.TMAX, C.T + To.l[men[men.length - 1].q] * TILE / C.PACE);
@@ -834,14 +877,16 @@
       }
       A.st = 'go'; A.goT = now; A.J = { x: cellCenter(A.x0 + J % A.w), z: cellCenter(A.z0 + (J / A.w | 0)), v: A.V[J], last: In.l[J] * TILE }; A.men = men.map(function (m) { return m.u; });
       // the way as the fire is to think of it: the middle man's, and the last leg
-      var W = [], w = who; for (k = 0; k < 400 && w !== J && To.p[w] >= 0; k++) { W.push(w); w = To.p[w]; } for (w = J, k = 0; k < 40 && In.p[w] >= 0; k++) { W.push(w); w = In.p[w]; } W.push(w);
-      var st = Math.max(1, Math.floor(W.length / this.WAY.MAX)); A.P = []; for (k = 0; k < W.length && A.P.length < this.WAY.MAX; k += st) { var wx = cellCenter(A.x0 + W[k] % A.w), wz = cellCenter(A.z0 + (W[k] / A.w | 0)); if (!this._hid(g, worldToCell(wx), worldToCell(wz))) A.P.push({ x: wx, z: wz, y: g.terrain.heightAt(wx, wz) + MARK_H }); }
+      var W = [], w = who; for (k = 0; k < 400 && w !== J && To.p[w] >= 0; k++) { W.push(w); w = To.p[w]; } if (A.final) for (w = J, k = 0; k < 40 && In.p[w] >= 0; k++) { W.push(w); w = In.p[w]; } W.push(w);
+      // (its stretches in sight first, six points of them, then the rest: each stands for `l` u of it)
+      A.P = []; var pick = function (Q, most) { var n = Math.min(most, Q.length); for (var a = 0; a < n; a++) { var c0 = Q[Math.floor((a + 0.5) * Q.length / n)], wx = cellCenter(A.x0 + c0 % A.w), wz = cellCenter(A.z0 + (c0 / A.w | 0)); if (!me._hid(g, worldToCell(wx), worldToCell(wz))) A.P.push({ x: wx, z: wz, y: g.terrain.heightAt(wx, wz) + MARK_H, l: Q.length * TILE / n }); } };
+      pick(W.filter(function (c1) { return A.V[c1] > C.HID; }), 6); pick(W.filter(function (c1) { return !(A.V[c1] > C.HID); }), this.WAY.MAX - A.P.length);
     },
     /** Off with him, on his own way (or on again: something emptied it). */
     _apSend: function (u, now) {
       var a = u._ap122, near = 0, bd = Infinity, i; if (!a || !a.pts.length) return;
       for (i = 0; i < a.pts.length; i++) { var q = hyp(a.pts[i].x - u.pos.x, a.pts[i].z - u.pos.z); if (q < bd) { bd = q; near = i; } }
-      u._assault = null; u._stack = null; u.target = null; u.groundAtk = null; u.hold = false; u._strSpot = null; u._bound = null; u.queue = []; u._gunSpot = { x: a.x, z: a.z }; u.explicit = false; u._proneReflex = false; if (u.posture !== 'normal') u.posture = 'normal';
+      u._assault = null; u._stack = null; u.target = null; u.groundAtk = null; u.hold = false; u._strSpot = null; u._bound = null; u._jump122 = null; u.queue = []; u._gunSpot = { x: a.x, z: a.z, s122: now }; u.explicit = false; u._proneReflex = false; if (u.posture !== 'normal') u.posture = 'normal';
       u.anchor.set(a.x, 0, a.z); u._anchorL = { x: a.x, z: a.z, L: 0 }; a.n++;
       if ((u.lvl | 0) > 0) u._setPathTo(a.x, a.z, 0); else { u.path = a.pts.slice(a.n > 1 ? near : 0).map(function (p) { return { x: p.x, z: p.z, lvl: 0 }; }); u.pathIdx = 0; }
       u.state = 'move'; u.moveMode = 'fast'; u._close122 = now; u._rush122 = now; if (u._commitMove) u._commitMove(12);
@@ -860,38 +905,47 @@
       if (A.st === 'look') { if (this._apLook(g, A, say ? 5 : 1)) A.st = 'plan'; return false; }                    // (the player's drill has two looks a second)
       if (A.st === 'plan') {
         // who goes and who fires, for the whole of it; a man off the map of it (far behind) is not picked to go
-        var on = live.filter(function (u) { var x = worldToCell(u.pos.x), z = worldToCell(u.pos.z); return x >= A.x0 && z >= A.z0 && x < A.x0 + A.w && z < A.z0 + A.h; }); d.told = this._split(g, on.length >= 3 ? on : live); d.told.t = now; live.forEach(function (u) { if (!d.told.go.has(u)) d.told.cover.add(u); });
-        this._apPlan(g, d, A, out.filter(function (u) { return d.told.go.has(u); }), now); if (A.st === 'go') { A.st = 'wait'; A.t0 = now; } return A.st === 'none';
+        var on = live.filter(function (u) { var x = worldToCell(u.pos.x), z = worldToCell(u.pos.z); return x >= A.x0 && z >= A.z0 && x < A.x0 + A.w && z < A.z0 + A.h; }); if (!(d.legs && d.told && live.filter(function (u) { return d.told.go.has(u); }).length >= 2)) { d.told = this._split(g, on.length >= 3 ? on : live); d.told.t = now; } live.forEach(function (u) { if (!d.told.go.has(u)) d.told.cover.add(u); });
+        this._apPlan(g, d, A, out.filter(function (u) { return d.told.go.has(u); }), now); if (A.st === 'go') { A.st = 'wait'; A.t0 = now; d.thr = null; d.lane = null; } return A.st === 'none';
       }
       if (A.st === 'none') return true;
       if (d.wonT != null && now >= d.wonT && now - d.wonT < 0.45) return false; d.wonT = now;
       // more of him has shown himself than the way was chosen for: look again
       if (now - (A.goT || A.t0) > 6 && (d.re | 0) < this.CU.AGAIN && g._foesKnown119(team, d.b.cx, d.b.cz, this.CU.FAR, this.DR.KNOW_S, 40).length > A.known + 1) { d.re = (d.re | 0) + 1; d.ap = null; g._replan122 = (g._replan122 || 0) + 1; return false; }
-      var D = this.DR, W = this.WAY, lane = this._lane(g, d, out, now), thr = this._threats(g, team, d, lane, now), cov = out.filter(function (u) { return !d.told.go.has(u); }), blind;
-      this._drill(g, d, team, live[0].squad, now); this._dash(cov, now);
+      var D = this.DR, W = this.WAY, C = this.CU, lane = this._lane(g, d, out, now), thr = this._threats(g, team, d, lane, now), cov = out.filter(function (u) { return !d.told.go.has(u); }), blind;
+      d.team = team; this._drill(g, d, team, live[0].squad, now); this._dash(cov, now); this._ours(A.st === 'wait' ? out : cov, now); this._help(g, d, live[0].squad, now);
       // FIRE FIRST: the whole section, till the windows that see the way are down or behind smoke. Then the party goes; the rest fire on
       if (A.st === 'wait') {
-        blind = this._lay(g, out, thr, now); var el = now - A.t0, max = el > W.PATIENT ? W.LATE : W.OPEN, need = !thr.length ? 0 : thr.every(function (t) { return t.sus; }) ? 3 : D.FIRE_MIN;
+        blind = this._lay(g, out, thr, now); var el = now - A.t0, max = this._most(el), need = !thr.length ? 0 : thr.every(function (t) { return t.sus; }) || d.legs ? 3 : D.FIRE_MIN, blown = 0;
         if (blind.length) this._shift(g, blind.filter(function (u) { return cov.indexOf(u) >= 0; }), thr, now);
         if (thr.length && el < 20) this._shift(g, this._bare(g, cov, thr), thr, now);
         if (d.E > max && el >= 2) this._screen(g, d, live, thr, lane, now);
         d.why = 'waiting E ' + d.E.toFixed(2) + ' of ' + thr.length + ' blind ' + blind.length;
-        if (el < need || (d.E > max && !(say && el >= D.FIRE_MAX))) { if (el >= D.GIVE_UP && !say && d.task) { if (this._giveUp(g, d, team, now)) return false; A.t0 = now - D.FIRE_MIN; } return false; }
+        // (out of breath, out of sight: they rest first)
+        for (i = 0; i < A.men.length; i++) blown += (A.men[i].fatigue || 0) / A.men.length; if (blown > C.REST && el < C.RESTS && !A.dash) return false;
+        if (!A.dash && (el < need || (d.E > max && !(say && el >= D.FIRE_MAX)))) { if (el >= D.GIVE_UP && !say && d.task) { if (this._giveUp(g, d, team, now)) return false; A.t0 = now - D.FIRE_MIN; } return false; }
         for (i = 0; i < A.men.length; i++) this._apSend(A.men[i], now);
         A.st = 'go'; A.goT = now; d.smokeN = Math.min(d.smokeN | 0, W.SMOKES - 2); g._close122 = (g._close122 || 0) + 1; return false;
       }
       blind = this._lay(g, cov, thr, now); if (blind.length) this._shift(g, blind, thr, now);
-      if (d.E > W.LATE) this._screen(g, d, live, thr, lane, now);
+      if (d.E > 0.7) this._screen(g, d, live, thr, lane, now);
       var n = 0, there = 0;
       for (i = 0; i < A.men.length; i++) {
         var u = A.men[i], a = u._ap122; if (!u.alive || u.downed || live.indexOf(u) < 0 || !a || a.id !== d.b.id || u._cc().rank >= 3) continue; n++;
         var l = hyp(u.pos.x - a.x, u.pos.z - a.z); if (l < 1.7 && (l < 0.6 || !u.path.length || u.pathIdx >= u.path.length - 1)) { there++; if (u.path.length && l < 0.6) u.path = []; if (!u.path.length) { u._close122 = null; u.hold = true; u._jump122 = now; if (u.state === 'move') u.state = 'idle'; if (u.posture === 'normal') u.posture = 'defend'; } continue; }
-        if (u.path.length) { u._rush122 = now; var q = (worldToCell(u.pos.z) - A.z0) * A.w + worldToCell(u.pos.x) - A.x0, v = A.V[q] || 0, m = v > 0.15 || !((u.fatigue || 0) > 0.8) ? 'fast' : 'normal'; if (u.moveMode !== m && u.moveMode !== 'sneak') u.moveMode = m; if (u.posture !== 'normal' && u.suppState !== 'Pinned') { u.posture = 'normal'; u._proneReflex = false; } }
+        if (u._gunSpot && u._gunSpot.s122 != null) u._gunSpot.s122 = now;
+        if (u.path.length) { u._rush122 = now; var q = (worldToCell(u.pos.z) - A.z0) * A.w + worldToCell(u.pos.x) - A.x0, v = A.V[q] || 0, ft = u.fatigue || 0, m = ft < (v > 0.15 ? 0.94 : 0.7) ? 'fast' : 'normal';      // (a run and ten seconds' rest are half the time of a walk)
+         if (u.moveMode !== m && u.moveMode !== 'sneak') u.moveMode = m; if (u.posture !== 'normal' && u.suppState !== 'Pinned') { u.posture = 'normal'; u._proneReflex = false; } }
         else if (u.suppState !== 'Pinned' && a.n < 4) this._apSend(u, now); else there += 0.5;
       }
       d.why = 'closing ' + there + ' of ' + n + ' to ' + A.J.last.toFixed(0) + ' u, E ' + d.E.toFixed(2) + ' of ' + thr.length;
-      if (n && there < n * 0.75 && now - A.goT < A.T) return false;
-      for (i = 0; i < A.men.length; i++) A.men[i]._close122 = null; return true;
+      if (n < 2 && live.length >= 4 && !say && (d.tries = (d.tries | 0) + 1) < D.TRIES) { d.told = null; d.legs = 0; d.ap = null; return false; }      // (another party)
+      // (half of them there: the others have LAG s more; all but one of three or more is all)
+      if (there >= n / 2 && n > 1) { if (A.half == null) A.half = now; } else A.half = null;
+      if (n && there < n * 0.75 && !(there >= 2 && there >= n - 1) && !(A.half != null && now - A.half > C.LAG) && now - A.goT < A.T) return false;
+      for (i = 0; i < A.men.length; i++) A.men[i]._close122 = null;
+      if (!A.final && n >= 2) { d.legs = (d.legs | 0) + 1; d.ap = null; g._legs122 = (g._legs122 || 0) + 1; return false; }
+      return true;
     },
 
     // ---- THE HOUSE DRILL (`game.drill122`) -------------------------------------
@@ -915,7 +969,7 @@
      *   held   nobody known in it for HOLD_S s and every storey walked: each man to a window. If the enemy holds another
      *          house of the objective, that one is next. When the section is sent on, a pair stays (`leave`).
      * Beaten back (the party down to one, or nobody in after RUSH_MAX s) it goes back to the fire, TRIES times. */
-    DR: { NEAR: 24, FIRE_MIN: 7, FIRE_MAX: 25, QUIET: 5, BEATEN: 0.3, WARY: 5, GIVE_UP: 45, RUSH_MAX: 45, JOIN: 4, HOLD_S: 5, SWEEP_MAX: 25, TRIES: 3, KNOW_S: 40 },
+    DR: { NEAR: 24, FIRE_MIN: 7, FIRE_MAX: 25, QUIET: 5, BEATEN: 0.3, WARY: 5, GIVE_UP: 60, RUSH_MAX: 45, JOIN: 4, HOLD_S: 5, SWEEP_MAX: 25, TRIES: 3, KNOW_S: 40 },
     /** The house a side should take at (x, z): the one within `r` it knows most of the enemy in, else the nearest. */
     houseFor: function (g, team, x, z, r, not) {
       var S = g.structures; if (!S || !S.any) return null;
@@ -985,7 +1039,7 @@
     step: function (g, d, live, team, cmd, say) {
       var now = g.time, me = this, D = this.DR, b = d.b, inH = live.filter(function (u) { return me.inHouse(g, u, b.id); });
       var out = live.filter(function (u) { return inH.indexOf(u) < 0; }), foes = this._foesIn(g, team, b);
-      if (!d.phase) { d.phase = this.rush !== 'old' && g.window122 === true ? 'close' : 'fire'; d.t = now; d.tries = 0; d.smokeN = 0; d.ap = null; d.re = 0; if (this.rush !== 'old') this._halt(g, live); if (say) say('fire', live.length); }
+      if (!d.phase) { d.phase = this.rush !== 'old' && g.window122 === true ? 'close' : 'fire'; d.t = now; d.tries = 0; d.smokeN = 0; d.ap = null; d.re = 0; d.legs = 0; if (this.rush !== 'old') this._halt(g, live); if (say) say('fire', live.length); }
       if (d.phase === 'close') {
         if (inH.length < 2 && !this._closeUp(g, d, out, live, team, foes, now, say)) return true;
         // no way there by cover, and too far off to fire on the windows: nearer first, the old way, and look again from there
@@ -1007,7 +1061,10 @@
             d.t = now - D.FIRE_MIN; if (this._giveUp(g, d, team, now)) return true;
           }
           if (won) {
-            var s = NEW ? d.told && live.filter(function (u) { return d.told.go.has(u); }).length >= 2 ? d.told : this._party(g, b, live) : this._split(g, live); d.cover = s.cover; d.go = s.go;
+            var s = NEW ? d.told && live.filter(function (u) { return d.told.go.has(u); }).length >= 2 ? d.told : this._party(g, b, live) : this._split(g, live);
+            // (nobody runs from further off than UP while there is a way to come up under cover)
+            if (NEW && !say && d.ap && d.ap.st !== 'none' && !inH.length) { var fr = 0; s.go.forEach(function (u) { fr += me._rectD(b, u.pos.x, u.pos.z) / s.go.size; }); if (fr > this.UP && (d.far = (d.far | 0) + 1) < D.TRIES) { d.phase = null; d.told = null; return true; } }
+            d.cover = s.cover; d.go = s.go;
             if (!NEW && cmd && now - (d.smokeT || -99) > 30) { d.smokeT = now; g._aiAssaultSmoke(cmd, live, b.cx, b.cz); }
             var n = this._go(g, Array.from(d.go), b, now);
             if (!n) { d.phase = null; d.over = true; return false; }          // no way into it: the old drill's business
@@ -1027,7 +1084,7 @@
           else if (!me._in(g, u, b) && !u.path.length && !u._stack && now - (u._rush122 || 0) > 3 && now - (d.again || -9) >= 1 && !me._atHole(g, u)) { d.again = now; if (!me._go(g, [u], b, now)) u._rush122 = now; }
         }
         var cov = out.filter(function (u) { return d.cover.has(u); });
-        if (this.rush !== 'old' && g.window122 === true && cov.length) { if (!(now - d.wonT < 0.45)) { d.wonT = now; var th = this._threats(g, team, d, this._lane(g, d, go.filter(function (u) { return !me._in(g, u, b); }).concat(cov.slice(0, 1)), now), now); this._lay(g, cov, th, now); if (!th.length && foes.length) g._squadFire(cov, b.cx, b.cz, false, true); } }
+        if (this.rush !== 'old' && g.window122 === true && cov.length) { if (!(now - d.wonT < 0.45)) { d.wonT = now; var th = this._threats(g, team, d, this._lane(g, d, go.filter(function (u) { return !me._in(g, u, b); }).concat(cov.slice(0, 1)), now), now); this._dash(cov, now); this._ours(cov, now); this._lay(g, cov, th, now); d.team = team; this._help(g, d, live[0].squad, now); if (!th.length && foes.length) g._squadFire(cov, b.cx, b.cz, false, true); } }
         else if (foes.length) g._squadFire(cov, b.cx, b.cz, false, true);
         if (inH.length) { d.phase = 'in'; d.t = now; if (say) say('in', inH.length); }
         else if (go.length < 2 && live.length >= 4 || !go.length || now - d.t > D.RUSH_MAX) {
@@ -1057,24 +1114,26 @@
     _giveUp: function (g, d, team, now) {
       (d.gave || (d.gave = {}))[d.b.id] = now; var not = new Set(); for (var q in d.gave) if (now - d.gave[q] < 120) not.add(+q);
       var other = this.houseFor(g, team, d.task.x, d.task.z, (d.task.r || 10) + 8, not); g._gaveUp122 = (g._gaveUp122 || 0) + 1; d.smokeN = 0;
-      if (!other) return false; d.b = other; d.phase = null; d.ap = null; d.told = null; return true;
+      if (!other) return false; d.b = other; d.phase = null; d.ap = null; d.told = null; d.legs = 0; return true;
     },
     /** The drills going on, for the sections that fire them in (`fireFor`). */
     _drill: function (g, d, team, sq, now) { var L = (g._drs122 || []).filter(function (q) { return q.d !== d && now - q.d.thrT < 10 && now >= q.d.thrT; }); L.push({ d: d, team: team, sq: sq }); g._drs122 = L; },
+    /** What may be left open of the way after `el` s of fighting for it. */
+    _most: function (el) { var W = this.WAY; return Math.min(W.TOP, W.OPEN + Math.max(0, el - 8) * W.RISE); },
     /** Is the way across open? Lays the fire and the smoke that open it. Twice a second at most; the answer holds between. */
     _won: function (g, d, out, live, foes, team, el, now, say) {
       var D = this.DR, W = this.WAY; if (d.wonT != null && now >= d.wonT && now - d.wonT < 0.45) return false; d.wonT = now;
       if (!out.length) return true;
       var up = d.ap && d.ap.st === 'go' && d.told ? out.filter(function (u) { return d.told.go.has(u); }) : [];
       var lane = this._lane(g, d, up.length ? up : out, now), thr = this._threats(g, team, d, lane, now), blind = this._lay(g, out, thr, now), n = thr.length;
-      this._drill(g, d, team, live[0].squad, now); this._dash(out, now);
+      d.team = team; this._drill(g, d, team, live[0].squad, now); this._dash(out, now); this._ours(out, now); this._help(g, d, live[0].squad, now);
       // THE PARTY STAYS WHERE IT IS, out of sight, till it goes; the covering party looks for places it can fire from
       if (!d.told || (up.length < 2 && now - d.told.t > 15)) { d.told = this._party(g, d.b, live); d.told.t = now; }
       var cov = function (u) { return d.told.cover.has(u); };
       if (blind.length) this._shift(g, blind.filter(cov), thr, now);
       if (n && el < 20) this._shift(g, this._bare(g, out.filter(cov), thr), thr, now);
       if (foes.length && !n) g._squadFire(out, d.b.cx, d.b.cz, false, true);                   // known in the house, and nobody of theirs sees the way: the front itself
-      var need = foes.length ? up.length ? 3 : D.FIRE_MIN : n ? 3 : g._knownFoeAt(team, d.b.cx, d.b.cz, 30, 60) ? D.WARY : 1, max = el > W.PATIENT ? W.LATE : W.OPEN;
+      var need = foes.length ? up.length ? 3 : D.FIRE_MIN : n ? 3 : g._knownFoeAt(team, d.b.cx, d.b.cz, 30, 60) ? D.WARY : 1, max = this._most(el);
       if (d.E > max && el >= 2) this._screen(g, d, live, thr, lane, now);
       d.why = 'E ' + d.E.toFixed(2) + ' of ' + n + ' len ' + lane.len.toFixed(0) + ' blind ' + blind.length;
       if (el < need) return false;
@@ -1203,7 +1262,7 @@
     /** Each doctrine tick: the men left in houses are nobody's to task, and those no longer needed go back to their section. */
     keepers: function (g, T, claimed) {
       for (var i = 0; i < g.units.length; i++) {
-        var u = g.units[i], k = u._keep122; if (u._jump122 != null && u.team === T) this._letGo(u, true); if (!k || u.team !== T) continue;
+        var u = g.units[i], k = u._keep122; if (u._jump122 != null && u.team === T) this._letGo(u, true); else if (u._gunSpot && u._gunSpot.s122 != null && u.team === T && g.time - u._gunSpot.s122 > 5) { u._gunSpot = null; if (u._strSpot == null) u.hold = false; } if (!k || u.team !== T) continue;
         if (!u.alive || u.downed || u._strSpot == null) { u._keep122 = null; continue; }
         if (g._knownFoeAt(T, k.x, k.z, this.KEEP.NEAR, 20)) k.seen = g.time;
         if (g.time - k.seen > this.KEEP.T || g.time - k.t > this.KEEP.MAX) { u._keep122 = null; u._strSpot = null; u.hold = false; continue; }
@@ -1269,7 +1328,7 @@
     /** A new battle: nothing of the last one's (`Game._resetBattleCounters`). */
     reset: function (g) {
       g._shell122 = null; g._celT122 = 0; g._cellar122 = 0; g._steps122 = 0; g._gave122 = 0; if (g._inCel122) g._inCel122.clear(); this._cels = null;
-      g._late122 = null; g._drs122 = null; g._close122 = 0; g._shift122 = 0; g._screen122 = 0; g._rush122 = 0; g._held122 = 0; g._rushFail122 = 0; g._gaveUp122 = 0; this._fronts = null; g._kept122 = 0; g._wDownN122 = 0; g._backblast122 = 0;
+      g._late122 = null; g._drs122 = null; g._close122 = 0; g._shift122 = 0; g._legs122 = 0; g._screen122 = 0; g._rush122 = 0; g._held122 = 0; g._rushFail122 = 0; g._gaveUp122 = 0; this._fronts = null; g._kept122 = 0; g._wDownN122 = 0; g._backblast122 = 0;
       this._marks = null;
       if (g.shell122 === true && g.structures) g.structures._hid119 = null;                 // the houses are numbered when the map is finished, not while it is being laid
     },

@@ -588,11 +588,14 @@
    *  company and a name an order can remember (`uid`), at the strength and
    *  quality chosen. Returns how many squads stood up; 0 leaves the side alone. */
   function layFormation(g, s, T, lines, fwd, rects, G, plan) {
+    // where the enemy stands, in cells: a standard battle only, a mission has its zones
+    var fx = 0, fz = 0, fn = 0;
+    if (!g.mission122) (g.units || []).forEach(function (u) { if (u.alive && u.team > 0 && u.team !== T && u.pos) { fx += u.pos.x; fz += u.pos.z; fn++; } });
     var X = window.Toe122, when = plan.when || X.whenOf(g.mapDef), c = X.clean(s.toe, when, plan.all), all = TPL();
     if (!c) return 0;
     var groups = X.build(c, when, plan.all).filter(function (gr) { return gr.squads.some(function (q) { return q.on; }); });
     if (!groups.length) return 0;
-    var spots = X.lay(groups, lines, fwd, G), clear = clearFor(g, rects, G, fwd);
+    var spots = X.lay(groups, lines, fwd, G, fn ? { cx: A.worldToCell(fx / fn), cz: A.worldToCell(fz / fn) } : null), clear = clearFor(g, rects, G, fwd);
     spots.forEach(function (p) { p.hull = p.s.men.some(isHull); });
     settle(g, spots, rects, G, fwd);
     var co = X.companyName(X.FORMATIONS[c.id], c), n = 0;
