@@ -571,6 +571,37 @@
     p.look = now + POST.LOOK_S * 4;
     return false;
   }
+  /** THE COMPUTER'S MAN IN A HOUSE CHANGES WINDOWS IN HIS HOUSE (main; `game.ownWin122`, asked by `Game._windowShuffle`). Round 110 sent a
+   *  man with an enemy known within 160 m to the nearest opening within 18 m that looked roughly that way, of whichever house: 40 times
+   *  in ten minutes of Cologne, 15 of them across the street into another house, and 2 of the 40 saw the enemy afterwards (CITY-B); five
+   *  men of an outpost left their windows before they had fired. As for the player's posted men (`atWindow`): a window of HIS house, by
+   *  its stairs, that SEES the enemy, or he stays. A man in a room without an opening takes any free one of the house, the enemy's side
+   *  first. Of three or more of a section in a house a quarter, one at least, keep the sides where no enemy is known. True: he goes. */
+  D.side = function (g, u, foe, claimed) {
+    var B = window.Buildings122, L = u.lvl | 0, id = B ? B._hid(g, worldToCell(u.pos.x), worldToCell(u.pos.z)) : 0, now = g.time;
+    if (!id || (u.path && u.path.length)) return false;
+    var cell = function (o) { return ((o.lvl | 0) * GRID + worldToCell(o.pos.z)) * GRID + worldToCell(o.pos.x); }, C = g.side122 || (g.side122 = new Map()), c = C.get(id);
+    if (!c || now - c.t > 8 || now < c.t) { var b = B.buildingAt(u.pos.x, u.pos.z, 0); C.set(id, c = { t: now, P: b && !b.prop && b.id === id ? B._spots(g, b) : [] }); }
+    var fx = foe.pos ? foe.pos.x : foe.x, fz = foe.pos ? foe.pos.z : foe.z, fy = Math.max(foe.y || -Infinity, g.terrain.heightAt(fx, fz)) + MARK_H;
+    // what a man on cell `key` has: 0 no opening, 1 one that does not see the enemy, 2 one that does
+    var has = function (key) { var o = 0; for (var i = 0; i < c.P.length; i++) if (c.P[i].key === key) { o = 1; if (outOf(g, c.P[i], fx, fy, fz)) return 2; } return o; };
+    var here = has(cell(u)), mates = (u.squad && u.squad.members || []).filter(function (o) { return o !== u && o.alive && !o.downed && B.inHouse(g, o, id); }), busy = new Set();
+    if (here === 2) return false;
+    if (here === 1 && mates.length >= 2) {
+      var guards = mates.filter(function (o) { return !(o.path && o.path.length) && has(cell(o)) === 1; }).length;
+      if (guards < Math.max(1, Math.floor((mates.length + 1) / 4))) return false;
+    }
+    mates.forEach(function (o) { if (!(o.path && o.path.length)) busy.add(cell(o)); });
+    var W = c.P.filter(function (s) { return s.key !== cell(u) && !claimed.has(s.key) && !busy.has(s.key); }), alt = null;
+    W.forEach(function (s) { s._c = hy(s.px - u.pos.x, s.pz - u.pos.z) + 5 * Math.abs(s.L - L) + (s.kind === 'door' ? 2 : 0); });
+    W.sort(function (m, n) { return m._c - n._c || m.key - n.key || m.e - n.e; });
+    var go = function (s) { return toPost(g, u, { x: cellCenter(s.x), z: cellCenter(s.z), L: s.L, key: s.key }, true); };
+    for (var tried = 0, ways = 0; tried < W.length && tried < POST.TRY && ways < 2; tried++) {
+      var s = W[tried]; if (outOf(g, s, fx, fy, fz)) { ways++; if (go(s)) return true; continue; }
+      if (!here && !(alt && alt.f)) { var d = EDGE[s.e], f = ((fx - s.ox) * d[0] + (fz - s.oz) * d[1]) / (hy(fx - s.ox, fz - s.oz) || 1) > 0.3; if (f || !alt) alt = { s: s, f: f }; }
+    }
+    return !!alt && go(alt.s);
+  };
   /** The covered place of his patch nearest (x, z), if it is worth `gain` more than where he is; else null. */
   function coverIn(g, u, p, x, z, gain) {
     var d = hy(x - p.x, z - p.z), f = d > POST.PATCH * 0.7 ? POST.PATCH * 0.7 / d : 1, b = g._coverSnap118(u, p.x + (x - p.x) * f, p.z + (z - p.z) * f, POST.SNAP);

@@ -1158,17 +1158,19 @@
      *   held   nobody known in it for HOLD_S s and every storey walked: each man to a window. If the enemy holds another
      *          house of the objective, that one is next. When the section is sent on, a pair stays (`leave`).
      * Beaten back (the party down to one, or nobody in after RUSH_MAX s) it goes back to the fire, TRIES times. */
-    DR: { NEAR: 24, FIRE_MIN: 7, FIRE_MAX: 25, QUIET: 5, BEATEN: 0.3, WARY: 5, GIVE_UP: 60, RUSH_MAX: 45, JOIN: 4, HOLD_S: 5, SWEEP_MAX: 25, COVH: 0.5, FOLLOW: 1, LOW: 0, TRIES: 3, KNOW_S: 40, HELD_S: 8, SHUT: 0.6, SHUT_S: 30, ON: 0.5, PARTY: 5, VOLS: 6, HOLEN: 1, UPR: 1, STOREY: 1, MATE: 2.2, OUT_S: 6 },
+    DR: { NEAR: 24, FIRE_MIN: 7, FIRE_MAX: 25, QUIET: 5, BEATEN: 0.3, WARY: 5, GIVE_UP: 60, RUSH_MAX: 45, JOIN: 4, HOLD_S: 5, SWEEP_MAX: 25, COVH: 0.5, FOLLOW: 1, LOW: 0, TRIES: 3, KNOW_S: 40, HELD_S: 8, SHUT: 0.6, SHUT_S: 30, ON: 0.5, PARTY: 5, VOLS: 6, HOLEN: 1, UPR: 1, STOREY: 1, MATE: 2.2, OUT_S: 6, BOUND: 1, POSTS: 1 },
     /* THE TANKS FIRST (main's decision, 25 Dec; `Tanks122.laidOn`, `Tanks122.shells`). With a tank laid on the house, or on its way to a
      * place from where it can be, the storm party comes no nearer than OFF u (30 m) till the house has had SHELLS shells or S s have gone. It waits out of
      * sight (`_apPlan`: the start line; BACK u of way to one behind it at most), and the section fires on the windows meanwhile. Nothing of the sort about:
      * no wait. The player's order goes at once: he said so. */
     TK: { OFF: 7.5, SHELLS: 5, S: 60, BACK: 6 },
+    /** A point that is in house `b`: the cell of it nearest its middle, which for an L-shaped house lies in the yard. */
+    _pt: function (b) { var p = b._pt122, bd = Infinity, i, l, c; if (!p) { for (i = 0; i < b.cells.length; i++) { c = b.cells[i]; l = hyp(cellCenter(c.x) - b.cx, cellCenter(c.z) - b.cz); if (l < bd) { bd = l; p = { x: cellCenter(c.x), z: cellCenter(c.z) }; } } b._pt122 = p; } return p || { x: b.cx, z: b.cz }; },
     _tkWait: function (g, d, team, now) {
       var T = window.Tanks122, K = this.TK, k = d.tk, L; if (!K.S || !d.task || !T || !T.laidOn || (k && k.over != null)) return false;
-      if (k && now - k.q < 0.9) return true; L = T.laidOn(g, team, d.b.cx, d.b.cz); L = L ? L.on + L.coming : 0;
+      if (k && now - k.q < 0.9) return true; L = T.laidOn(g, team, this._pt(d.b).x, this._pt(d.b).z); L = L ? L.on + L.coming : 0;
       if (!k) { if (!(L > 0)) return false; k = d.tk = { q: now, seen: now, t: null, over: null, n: 0 }; g._tkWait122 = (g._tkWait122 || 0) + 1; }
-      k.q = now; if (L > 0) k.seen = now; k.n = T.shells(g, team, d.b.cx, d.b.cz, d.t0);
+      k.q = now; if (L > 0) k.seen = now; k.n = T.shells(g, team, this._pt(d.b).x, this._pt(d.b).z, d.t0);
       k.why = k.n >= K.SHELLS ? 'shelled' : now - k.seen > 2 ? 'no tank' : k.t != null && now - k.t >= K.S ? 'time' : null; if (!k.why) return true;
       k.over = now; g._tkOver122 = g._tkOver122 || {}; g._tkOver122[k.why] = (g._tkOver122[k.why] || 0) + 1; return false;
     },
@@ -1337,14 +1339,7 @@
       }
       if (d.phase === 'rush') {
         var go = Array.from(d.go).filter(function (u) { return u.alive && !u.downed && live.indexOf(u) >= 0; });
-        for (var i = 0; i < go.length; i++) {
-          var u = go[i]; if (u._fol122) continue;
-          // nobody lies down in the street he is crossing, short of being pinned in it
-          if (!me._in(g, u, b) && u.path.length && u.suppState !== 'Pinned' && !(u._stack && u._stack.at >= 0)) { if (u.posture !== 'normal') u.posture = 'normal'; u._proneReflex = false; if (u.moveMode !== 'fast' && u.moveMode !== 'sneak') u.moveMode = 'fast'; }
-          // …and a man whose walk has gone is sent again, with a claim or without one: sent from inside another house he
-          // counted as indoors to everybody who asks again (`_entryTick119`), and stood there with his claim for the whole rush
-          else if (!me._in(g, u, b) && !u.path.length && !u._stack && now - (u._rush122 || 0) > 3 && now - (d.again || -9) >= 1 && !me._atHole(g, u)) { d.again = now; if (!me._go(g, [u], b, now)) u._rush122 = now; }
-        }
+        this._press(g, d, go, b, now);
         if (D.FOLLOW) this._folTick(g, d, go, b, now);
         var cov = out.filter(function (u) { return d.cover.has(u); });
         if (this.rush !== 'old' && g.window122 === true && cov.length) { if (!(now - d.wonT < 0.45)) { d.wonT = now; if (d.fp && d.fp.st === 'go') this._fpStep(g, d, live[0].squad, [], now); var th = this._threats(g, team, d, this._lane(g, d, go.filter(function (u) { return !me._in(g, u, b); }).concat(cov.slice(0, 1)), now), now); this._dash(cov, now); this._ours(cov, now); this._lay(g, cov, th, now); d.team = team; this._help(g, d, live[0].squad, now); if (!th.length && foes.length) g._squadFire(cov, b.cx, b.cz, false, true); } }
@@ -1358,7 +1353,7 @@
       if (d.phase === 'in') {
         if (inH.length) d.inT = now; else if (this._stepOut(g, d, live, b, now)) return true;
         if (!inH.length) { if (++d.tries >= D.TRIES) { d.phase = null; d.over = true; return false; } this._again(g, d, live, b, now); return true; }
-        this._inUp(inH); var m = g._roomStep119(inH.filter(function (q) { return q._strSpot != null && !q._stack; }), foes);
+        this._inUp(inH); if (D.BOUND && d.go) this._press(g, d, out.filter(function (q) { return d.go.has(q); }), b, now); var m = g._roomStep119(inH.filter(function (q) { return q._strSpot != null && !q._stack; }), foes);
         if (m) g._clearRoom119(m, b.cx, b.cz, 18);
         if (!d.joined && out.length && now - d.t >= D.JOIN && (inH.length >= 2 || !foes.length)) { d.joined = now; this._fpFree(out); this._follow(g, d, out.filter(function (q) { return !KIND_EMPLACED.has(q.def.kind) && q._strSpot == null; }), b, now); }
         else if (!d.joined && foes.length) g._squadFire(out.filter(function (q) { return q._strSpot == null; }), b.cx, b.cz, false, true);
@@ -1368,10 +1363,10 @@
       } else if (d.phase === 'held') {
         if (inH.length) d.inT = now; else if (this._stepOut(g, d, live, b, now)) return true;
         if (!inH.length) { d.joined = null; this._again(g, d, live, b, now); return true; }
-        if (foes.length) { d.phase = 'in'; d.t = now; d.quiet = now; return true; } this._inUp(inH);
-        var lw = D.LOW ? (d.team = team, this._low(g, d, inH, now)) : false, w = lw ? null : g._roomStep119(inH.filter(function (q) { return q._strSpot != null && !q._stack; }), []);
+        if (foes.length) { d.phase = 'in'; d.t = now; d.quiet = now; return true; } this._inUp(inH); if (D.BOUND && d.go) this._press(g, d, out.filter(function (q) { return d.go.has(q); }), b, now); this._watch(g, d, inH, now);
+        var lw = D.LOW ? (d.team = team, this._low(g, d, inH, now)) : false, w = lw ? null : g._roomStep119(inH.filter(function (q) { return q._strSpot != null && !q._stack && !(q._watch122 && q._strSpot === q._watch122.key); }), []);
         if (w) g._clearRoom119(w, b.cx, b.cz, 18);
-        for (var j = 0; j < inH.length; j++) { var h = inH[j]; if (h._strSpot == null && !h.path.length && !h._stack) { g._clearRoom119(h, b.cx, b.cz, 18); break; } if (g._atStrSpot(h) && !h.hold) { h.hold = true; h.posture = 'defend'; h.anchor.copy(h.pos); h.path = []; } }
+        for (var j = 0; j < inH.length; j++) { var h = inH[j]; if (h._strSpot == null && !h.path.length && !h._stack) { g._clearRoom119(h, b.cx, b.cz, 18); break; } if (g._atStrSpot(h) && !h.hold) { h.hold = true; h.posture = 'defend'; h.anchor.copy(h.pos); h.path = []; if (h._watch122 && h._watch122.key === h._strSpot) h.targetFace = Math.atan2(h._watch122.fx - h.pos.x, h._watch122.fz - h.pos.z); } }
         if (D.FOLLOW) this._folTick(g, d, out, b, now); if (now - (d.late || 0) > 4) { d.late = now; this._fpFree(out); this._follow(g, d, out.filter(function (q) { return !KIND_EMPLACED.has(q.def.kind) && !q.path.length && q._strSpot == null; }), b, now); }
       }
       return true;
@@ -1475,9 +1470,9 @@
     /** Out of the house, or never into it. With two men still within 25 m of its wall they go again now, the rest covering;
      *  else the section starts over with its fire. */
     _again: function (g, d, live, b, now) {
-      var me = this, near = live.filter(function (u) { return u.suppState !== 'Pinned' && u._cc().rank < 3 && !KIND_EMPLACED.has(u.def.kind) && me._rectD(b, u.pos.x, u.pos.z) < 6; });
+      var me = this, ours = this.DR.BOUND && d.held != null && live.length && !this._foesIn(g, live[0].team, b).length ? 15 : 6, near = live.filter(function (u) { return u.suppState !== 'Pinned' && u._cc().rank < 3 && !KIND_EMPLACED.has(u.def.kind) && me._rectD(b, u.pos.x, u.pos.z) < ours; });
       d.t = now; d.quiet = null; d.joined = null;
-      if (near.length >= 2 && this._go(g, near, b, now)) { d.go = new Set(near); d.cover = new Set(live.filter(function (u) { return near.indexOf(u) < 0; })); d.phase = 'rush'; }
+      if (near.length >= (ours > 6 ? 1 : 2) && this._go(g, near, b, now)) { d.go = new Set(near); d.cover = new Set(live.filter(function (u) { return near.indexOf(u) < 0; })); d.phase = 'rush'; }
       else if (this.rush !== 'old' && g.window122 === true) { d.phase = 'close'; d.ap = null; d.told = null; d.smokeN = 0; } else d.phase = 'fire';
     },
     /** THE LAST LEG IS A SPRINT: 4.5 m/s on a street, 2.5 over rubble (Move Fast is the 3.4 and 1.9 a man with kit keeps up for minutes), and it tires as one. */
@@ -1524,6 +1519,41 @@
       if (L < 0) L = S && S.any && inGrid(x, z) && S.has(x, z) ? S.levelOf(x, z, from.y) : -1;
       if (L < 1 || !inGrid(x, z) || !S.floorMat(x, z, L)) return null;
       return S.floorY(x, z, L);
+    },
+    /** HE IS THE HOUSE'S. From the rush till it is held the storm party, whoever follows it and whoever stands in the house have one thing to do. (46 houses fought again: at the moment one was
+     *  taken, 21 of the 84 men of the storm parties were in it, 19 houses of 23 with one man or none. The phase was no longer `rush` once the first was in, and the others, at the wall,
+     *  backed away from the nearest enemy, marched to the last alarm or went back where they had come from; those inside walked out by the same rules. The enemy came back into one of the 23.) */
+    bound: function (u) {
+      if (!this.DR.BOUND) return false; var d = this._drOf(u); if (!d || !d.b || d.over || !this._his(u, d) || u._keep122) return false;
+      if (d.phase !== 'rush' && d.phase !== 'in' && d.phase !== 'held') return false; return !!(d.go && d.go.has(u)) || !!u._fol122 || this.inHouse(u.game, u, d.b.id);
+    },
+    /** Those of the party who are still outside: on their feet and running while they have a way; whose walk has gone is sent again, one a second. */
+    _press: function (g, d, go, b, now) {
+      for (var i = 0; i < go.length; i++) {
+        var u = go[i]; if (u._fol122) continue;
+        // nobody lies down in the street he is crossing, short of being pinned in it
+        if (!this._in(g, u, b) && u.path.length && u.suppState !== 'Pinned' && !(u._stack && u._stack.at >= 0)) { if (u.posture !== 'normal') u.posture = 'normal'; u._proneReflex = false; if (u.moveMode !== 'fast' && u.moveMode !== 'sneak') u.moveMode = 'fast'; }
+        // …and a man whose walk has gone is sent again, with a claim or without one: sent from inside another house he
+        // counted as indoors to everybody who asks again (`_entryTick119`), and stood there with his claim for the whole rush
+        else if (!this._in(g, u, b) && !u.path.length && !u._stack && now - (u._rush122 || 0) > 3 && now - (d.again || -9) >= 1 && !this._atHole(g, u)) { d.again = now; if (!this._go(g, [u], b, now)) u._rush122 = now; }
+      }
+    },
+    /** The ways a man on foot can come into house `b` by on the ground floor, two cells apart at least: {x, z} inside, e the side, nb the house beyond it (0: the street). */
+    _waysIn: function (g, b) {
+      if (b._ways122 && g.time >= b._waysT && g.time - b._waysT < 8) return b._ways122; var S = g.structures, W = [], i, e, c;
+      for (i = 0; i < b.cells.length; i++) { c = b.cells[i]; if (!this._stands(g, c.x, c.z, 0)) continue; for (e = 0; e < 4; e++) { var ox = c.x + EDGE_D[e][0], oz = c.z + EDGE_D[e][1]; if (!inGrid(ox, oz) || this._hid(g, ox, oz) === b.id || !S.canCross(ox, oz, 0, -EDGE_D[e][0], -EDGE_D[e][1])) continue; if (!W.some(function (w) { return Math.abs(w.x - c.x) <= 1 && Math.abs(w.z - c.z) <= 1; })) W.push({ x: c.x, z: c.z, e: e, nb: this._hid(g, ox, oz) }); break; } }
+      W.sort(function (p, q) { return (p.nb ? 1 : 0) - (q.nb ? 1 : 0) || p.z - q.z || p.x - q.x; }); b._waysT = g.time; return b._ways122 = W;
+    },
+    /** A HOUSE TAKEN IS HELD AT ONCE: one man beside each way in, the street's before the next house's, one at the head of the stairs; half the men at most, the rest to the windows as before. One is told off a look. */
+    _watch: function (g, d, inH, now) {
+      if (!this.DR.POSTS || inH.length < 2 || now - (d.watchT == null ? -9 : d.watchT) < 0.9) return; d.watchT = now;
+      var me = this, b = d.b, S = g.structures, i, k, w, W = d.watch = (d.watch || []).filter(function (p) { return p.u.alive && !p.u.downed && inH.indexOf(p.u) >= 0 && p.u._strSpot === p.key && p.u._watch122 === p; }); if (W.length >= inH.length >> 1) return;
+      var ways = this._waysIn(g, b), want = null, side = function (x, z, dx, dz) { return inGrid(x + dx, z + dz) && me._hid(g, x + dx, z + dz) === b.id && me._stands(g, x + dx, z + dz, 0) && S.canCross(x, z, 0, dx, dz); };
+      for (i = 0; i < ways.length && !want; i++) { w = ways[i]; k = 'w' + w.x + ',' + w.z; if ((d.noWay && d.noWay[k]) || W.some(function (p) { return p.k === k; })) continue; var E0 = EDGE_D[w.e], C = [[E0[1], E0[0]], [-E0[1], -E0[0]], [-E0[0], -E0[1]]], at = null; for (var j = 0; j < 3 && !at; j++) if (side(w.x, w.z, C[j][0], C[j][1])) at = { x: w.x + C[j][0], z: w.z + C[j][1] }; at = at || w; want = { k: k, x: at.x, z: at.z, L: 0, fx: cellCenter(w.x) + E0[0] * TILE * 0.5, fz: cellCenter(w.z) + E0[1] * TILE * 0.5 }; }
+      if (!want && !(d.noWay && d.noWay.s) && !W.some(function (p) { return p.k === 's'; })) for (i = 0; i < b.cells.length && !want; i++) { var c = b.cells[i]; if (S.featAt(c.x, c.z, 0)) for (var e = 0; e < 4 && !want; e++) { var x = c.x + EDGE_D[e][0], z = c.z + EDGE_D[e][1]; if (inGrid(x, z) && this._hid(g, x, z) === b.id && this._stands(g, x, z, 1) && !S.featAt(x, z, 1)) want = { k: 's', x: x, z: z, L: 1, fx: cellCenter(c.x), fz: cellCenter(c.z) }; } }
+      if (!want) return; var X = cellCenter(want.x), Z = cellCenter(want.z), F = inH.filter(function (u) { return !(u._watch122 && u._strSpot === u._watch122.key) && !u._stack && !u._keep122 && u.suppState !== 'Pinned' && !KIND_EMPLACED.has(u.def.kind); }).sort(function (p, q) { return hyp(p.pos.x - X, p.pos.z - Z) + Math.abs((p.lvl | 0) - want.L) * 5 - hyp(q.pos.x - X, q.pos.z - Z) - Math.abs((q.lvl | 0) - want.L) * 5 || p.id - q.id; }), u = F[0]; if (!u) return;
+      var old = u._strSpot, key = (want.L * GRID + want.z) * GRID + want.x; u.target = null; u.groundAtk = null; u.hold = false; u._strSpot = null; u.orderMove(X, Z, false, 'fast', want.L); if (u._pathPartial) { u.path = []; u.state = 'idle'; u._strSpot = old; (d.noWay || (d.noWay = {}))[want.k] = 1; return; }
+      u._strSpot = key; u.explicit = false; want.key = key; want.u = u; u._watch122 = want; d.watch.push(want); g._watch122 = (g._watch122 || 0) + 1;
     },
     /** Is he one of a section taking a house now (rushing it, in it, or just come to hold it)? */
     assaulting: function (u) {
@@ -1639,7 +1669,7 @@
     reset: function (g) {
       g._shell122 = null; g._celT122 = 0; g._cellar122 = 0; g._steps122 = 0; g._gave122 = 0; if (g._inCel122) g._inCel122.clear(); this._cels = null;
       g._late122 = null; g._drs122 = null; g._close122 = 0; g._shift122 = 0; g._legs122 = 0; g._screen122 = 0; g._rush122 = 0; g._held122 = 0; g._rushFail122 = 0; g._gaveUp122 = 0; this._fronts = null; g._kept122 = 0; g._wDownN122 = 0; g._backblast122 = 0;
-      this._marks = null; g._tkWait122 = 0; g._tkOver122 = null; g._next122 = 0; g._vols122 = 0; g._late122n = 0; g._holeNades122 = 0; g._stepOut122 = 0;
+      this._marks = null; g._tkWait122 = 0; g._tkOver122 = null; g._next122 = 0; g._vols122 = 0; g._late122n = 0; g._holeNades122 = 0; g._stepOut122 = 0; g._watch122 = 0;
       if (g.shell122 === true && g.structures) g.structures._hid119 = null;                 // the houses are numbered when the map is finished, not while it is being laid
     },
     /** The computer's assault onto a house: from `Game._squadRun`'s 'assault' case. False: no house, or not near it yet. */

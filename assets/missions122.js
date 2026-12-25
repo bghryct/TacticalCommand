@@ -548,7 +548,7 @@
       if (r.cells) for (k in o) o[k] = o[k] / G * W - H;
       else if (Math.max(r.x0, r.z0, r.x1, r.z1) <= 1 && Math.min(r.x0, r.z0, r.x1, r.z1) >= 0) for (k in o) o[k] = o[k] * W - H;
       var x0 = Math.min(o.x0, o.x1), x1 = Math.max(o.x0, o.x1), z0 = Math.min(o.z0, o.z1), z1 = Math.max(o.z0, o.z1);
-      return { x0: clamp(x0, -H + 4, H - 4), z0: clamp(z0, -H + 4, H - 4), x1: clamp(x1, -H + 4, H - 4), z1: clamp(z1, -H + 4, H - 4), part: r.part || 'main', prep: !!r.prep };
+      return { x0: clamp(x0, -H + 4, H - 4), z0: clamp(z0, -H + 4, H - 4), x1: clamp(x1, -H + 4, H - 4), z1: clamp(z1, -H + 4, H - 4), part: r.part || 'main', prep: !!r.prep, who: r.who || null, face: r.face == null ? null : r.face };
     });
   }
 
@@ -726,6 +726,8 @@
     if (!both && type.id !== 'ambush') M.moved = relocate(game, M, fr, type.id === 'laststand' ? 1 : 3);
     var ranked = rankFlags(game, type, fr, M.keep);
     M.rules = winRules(type, M, ranked.length);
+    // an ambush laid from houses that must be kept (`hist122.stay`: the bridge at Arnhem, 18 September) does not leave them when it is over
+    if (type.id === 'ambush' && hist && h122 && h122.stay) M.rules.stay = true;
     ranked.forEach(function (o2) {
       M.objectives.push({ kind: 'flag', i: o2.i, name: o2.v.name, label: o2.v.label || null, x: o2.v.x, z: o2.v.z, r: o2.v.r, s: o2.s, own: ownerOf(M, fr, o2), key: false });
     });
@@ -979,7 +981,7 @@
       case 'keep': return a ? 'You win by taking ' + k + ' and holding it for ' + r.holdS + ' seconds inside ' + c + '.' : 'You win if ' + k + ' is still yours when ' + c + ' are up.';
       case 'exit': return a ? 'You win by getting ' + Math.round(r.frac * 100) + '% of your force off the ' + dirName(m, m.at) + ' edge inside ' + c + '.'
         : 'You win if fewer than ' + Math.round(r.frac * 100) + '% of them get off the ' + dirName(m, m.at) + ' edge in ' + c + '.';
-      case 'column': return a ? 'You win by getting half the column off the ' + dirName(m, m.at) + ' edge.' : 'You win by stopping more than half the column and getting ' + Math.round(r.away * 100) + '% of your own men away.';
+      case 'column': return a ? 'You win by getting half the column off the ' + dirName(m, m.at) + ' edge.' : 'You win by stopping more than half the column' + (r.stay ? ' from the houses you hold. Stay in them: nobody leaves when it is over.' : ' and getting ' + Math.round(r.away * 100) + '% of your own men away.');
       case 'delay': return a ? 'You win by reaching their last position inside ' + c + ', or by catching half their force before it gets away.'
         : 'You win if they have not reached your last position when ' + c + ' are up, with at least half your force still in being.';
       case 'recon': return a ? 'You win by finding two fifths of their position and bringing it back over your own start line inside ' + c + ', with half your force still in being. A vehicle or a headquarters has a wireless and reports from where it is.'
@@ -1273,8 +1275,18 @@
       var a = m.at, d = m.dt, need = Math.ceil(st.str0[a] * m.rules.frac), left = power(game, a) + st.out[a], own = power(game, d) + st.out[d];
       if (st.out[a] >= need) return { team: a, how: 'through', text: 'The column is through. ' + st.outN[a] + ' men and vehicles made it off the road.' };
       if (left < need && unopposed(game, m, a)) need = Math.max(1, Math.floor(left * 0.8));
-      if (left < need && !st.broken) { st.broken = game.battleClock || 0; note(m, game, 'column stopped', { left: left }); say(game, d, '✹ The column is stopped. Get away from the road.'); }
-      var want = st.str0[d] * m.rules.away, off = 0;
+      // …AND A COLUMN THAT STANDS IS STOPPED, whatever is left of it: the computer's, sprung, nobody in it moving or with a target for ninety seconds
+      if (st.sprung && !st.broken && a !== game.playerTeam) {
+        var cx = 0, cz = 0, cn = 0, busy = false, tn = game.battleClock || 0;
+        game.units.forEach(function (u) { if (u.team !== a || !fit(u)) return; cx += u.pos.x; cz += u.pos.z; cn++; if (u.target && u.target.alive) busy = true; });
+        cx /= cn || 1; cz /= cn || 1;
+        if (!st.halt || busy || hyp(cx - st.halt.x, cz - st.halt.z) > 5) st.halt = { x: cx, z: cz, t: tn };
+        else if (cn && tn - st.halt.t > 90) need = left + 1;
+      }
+      var stay = !!m.rules.stay;
+      if (left < need && !st.broken) { st.broken = game.battleClock || 0; note(m, game, 'column stopped', { left: left }); say(game, d, stay ? '✹ The column is stopped. Stay in the houses.' : '✹ The column is stopped. Get away from the road.'); }
+      if (stay && st.broken && (game.battleClock || 0) - st.broken > 30) return { team: d, how: 'ambush', text: 'The column is stopped on the road, and the houses are still ours.' };
+      var want = st.str0[d] * (stay ? 0.3 : m.rules.away), off = 0;
       if (own < want && !(unopposed(game, m, d) && power(game, a) > 0)) return { team: st.broken ? 0 : a, how: 'costly', text: st.broken ? 'The column is stopped, but the ambush stayed too long to get away.' : 'The ambush is broken up on the road it was laid along.' };
       if (st.broken) game.units.forEach(function (u) { if (u.team === d && fit(u) && routeIdx(m, u.pos.x, u.pos.z).d > 55) off += wt(u); });
       if ((st.broken && off >= want) || timeUp(game)) return { team: d, how: 'ambush', text: st.broken ? 'The column is stopped on the road, and the men who stopped it are away.' : 'Time. The column never got through.' };
@@ -2129,6 +2141,7 @@
       if (j.job) return;
       var z = rectsHave(m.zones[C.T] || [], r.cx, r.cz);
       j.job = z && z.part === 'outpost' ? 'outpost' : 'main'; j.str = r.str;
+      if (z && z.who && j.job === 'outpost') j.post = true;
     });
     if (!m.resPicked) {
       m.resPicked = true;
@@ -2156,7 +2169,11 @@
       if (j.job === 'outpost') {
         if (r.arm === 'indirect') return;
         var close = near(K, r.cx, r.cz, 40), wide = near(K, r.cx, r.cz, 65);
-        if (!j.back && (close >= Math.max(2, r.str * 0.75) || (r.supp > 0.35 && wide > 1) || (r.str < j.str * 0.7 && wide > 0))) {
+        // A POST THE MAP NAMES has its own reason to be there: three men known a hundred and sixty metres off are none to leave it. It comes in
+        // when it has done its work: ten seconds after its first shot, at once when it is shot at, or when one of them is within sixty metres
+        if (j.post && j.shotT == null && r.live.some(function (u) { return u._lastShotT != null && now - u._lastShotT < 5; })) j.shotT = now;
+        var due = j.post ? near(K, r.cx, r.cz, 15) > 0 || (j.shotT != null && now - j.shotT >= 10) || r.live.some(function (u) { return u._attackedT != null && now - u._attackedT < 10; }) : close >= Math.max(2, r.str * 0.75);
+        if (!j.back && (due || (r.supp > 0.35 && wide > 1) || (r.str < j.str * 0.7 && wide > 0))) {
           j.back = true; j.goT = now; note(m, g, 'outpost in', { s: +s.toFixed(0), str: r.str }); say(g, C.T, '↩ The outposts are coming in.');
           var ne = nearest(K, r.cx, r.cz); if (ne) smoke(C, r, ne.e.x, ne.e.z);
         }
@@ -2347,7 +2364,7 @@
     var left = power(g, m.at) + st.out[m.at], own = power(g, C.T), t = now - st.sprung;
     // A MINUTE AND A HALF, THEN GO — sooner if it is costing too much or there is nothing left to stay for; not while the
     // column is still driving through unhurt
-    if (!st.away && (own < st.str0[C.T] * 0.72 || t > 180 || (t > 90 && left < st.str0[m.at] * 0.6) || (st.broken && t > 45) || left < st.str0[m.at] * 0.3)) { st.away = now; note(m, g, 'away', { after: +t.toFixed(0), own: own, column: left }); say(g, C.T, '↩ That will do. Away.'); }
+    if (!st.away && !m.rules.stay && (own < st.str0[C.T] * 0.72 || t > 180 || (t > 90 && left < st.str0[m.at] * (m.rules.frac || 0.5)) || (st.broken && t > 45) || left < st.str0[m.at] * 0.3)) { st.away = now; note(m, g, 'away', { after: +t.toFixed(0), own: own, column: left }); say(g, C.T, '↩ That will do. Away.'); }
     C.recs.forEach(function (r) {
       var j = J(r);
       if (st.away) {
@@ -2377,7 +2394,8 @@
       m.col = C.recs.slice().sort(function (a, b) { return rk(a) - rk(b) || hyp(a.cx - R[0].x, a.cz - R[0].z) - hyp(b.cx - R[0].x, b.cz - R[0].z); }).map(function (r) { return r.sq; });
       m.colA = alongOf(R);
     }
-    var hit = st.sprung && now - st.sprung < 240 && near(K, C.cx, C.cz, 120) > 0, order = m.col, len = m.colA[m.colA.length - 1];
+    // (the order of march is the living's: with the leading sections dead everybody kept his distance from nobody, seventeen minutes long)
+    var hit = st.sprung && now - st.sprung < 240 && near(K, C.cx, C.cz, 120) > 0, order = m.col.filter(function (sq) { return C.recs.some(function (r) { return r.sq === sq; }); }), len = m.colA[m.colA.length - 1];
     // how far along the head is: the others keep their distance behind it
     var pos = {}, headA = 0;
     C.recs.forEach(function (r) { var i = routeIdx(m, r.cx, r.cz); pos[r.sq.id] = { a: m.colA[i.i], d: i.d }; if (i.d < 60) headA = Math.max(headA, m.colA[i.i]); });
@@ -2845,7 +2863,10 @@
    *  plan until it has been hit. */
   function noFire(game, T) { var m = game.mission122, r = m && m.roles[T], st = m && m.st; return r === 'recon' || (r === 'raid' && !(st && (st.assault || st.blown))) || ((r === 'ambush' || r === 'column') && !(st && st.sprung)); }
   /** A delay and a screen OPEN AT LONG RANGE: the point is to make him stop and form up, not to kill him (FM 100-5). */
-  function opensEarly(T, u) { var r = roleOf(T), d = u && u.def; return r === 'delay' || (r === 'screen' && !!d && (d.kind === 'hmg' || !!d.heavyMg)); }
+  function opensEarly(T, u) {
+    var r = roleOf(T), d = u && u.def, j = u && u.squad && u.squad._m122;
+    return r === 'delay' || (r === 'screen' && !!d && (d.kind === 'hmg' || !!d.heavyMg)) || !!(j && j.post && j.job === 'outpost' && !j.back);      // (…and a post the map names, until it is called in)
+  }
 
   // ---------------------------------------------------------------------------
   // PLACING A SIDE BY DOCTRINE (`autoDeploy`)
@@ -3024,7 +3045,17 @@
     own.forEach(function (o) { var t = tOf(m, o); w0 = Math.min(w0, t); w1 = Math.max(w1, t); });
     if (!own.length) { w0 = -50; w1 = 50; }
     var nR = G.rifle.length, W = clamp(45 + power(game, T) * 1.9, 70, half() * 1.6), mid = clamp((k ? tOf(m, k) * 0.7 : 0) + (w0 + w1) / 2 * (k ? 0.3 : 1), -half() * 0.6, half() * 0.6), town = m.type === 'urban' || m.type === 'laststand' ? 34 : 28;
-    var hasOut = m.zones[T].some(function (r) { return r.part === 'outpost'; }), out = [], main = G.rifle.slice(), res = [];
+    // A POST THE MAP NAMES: who holds it (`who`, the start of a section's name), where (the middle of its zone), and which way it looks (`face`)
+    m.zones[T].forEach(function (r) {
+      if (r.part !== 'outpost' || !r.who) return;
+      for (var a in G) for (var i = 0; i < G[a].length; i++) if (String(G[a][i].name || '').indexOf(r.who) === 0) {
+        var c = { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 }, o = { part: 'outpost', job: 'outpost', house: 12, j: { post: true } };
+        if (r.face != null) o.face = r.face;
+        P.put(G[a].splice(i, 1)[0], sOf(m, c), tOf(m, c), o); nR = G.rifle.length;
+        return;
+      }
+    });
+    var hasOut = m.zones[T].some(function (r) { return r.part === 'outpost' && !r.who; }), out = [], main = G.rifle.slice(), res = [];
     if (hasOut) { out = G.recon.splice(0, 2); if (!out.length && nR >= 3) out = main.splice(0, nR >= 7 ? 2 : 1); }
     var nres = nR >= 3 ? clamp(Math.round(nR * 0.25 * dial(game, T, 'depth', 1)), 1, Math.max(1, Math.floor(nR * 0.4))) : 0;
     res = main.splice(main.length - nres, nres);

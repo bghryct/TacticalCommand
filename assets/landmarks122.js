@@ -312,7 +312,7 @@
   L122.clear = function (g) {
     this._undraw(g); const S = g && g.structures;
     if (S && S.skip118) for (const r of this.list) if (r.S === S && r.skipped) for (const c of r.skipped) S.skip118[c] = 0;
-    this.list.length = 0; this.any = false; this.decks = false; this.live = false; this._stale = false; this._due = null; this.low = null;
+    this.list.length = 0; this.any = false; this.decks = false; this.live = false; this._stale = false; this._due = null; this.low = null; this.hulls122 = null;
   };
 
   /** THE MASONRY OF A LANDMARK is a metre and more thick; a house's is a brick or two. Two more materials, added to the
@@ -519,10 +519,10 @@
   /** Every frame, from the building layer's update: a piece the strategic camera has got inside of is left out of the
    *  picture (its walls would be all there was to see); in first person nothing is. */
   L122.tick = function (g) {
-    if (this._due && this._due === g && this.any && (root.LANDMARKS122PACK || this._noPack)) this.redraw(g);
+    if (this._due && this._due === g && this.any && this._ready()) this.redraw(g);
     if (this._stale && g && g.lmStep122 === true) this._steps(g);
     else if (this._stale) { let left = false, t0 = performance.now(); for (const r of this.list) if (r.stale) { for (const k of r.stale) { if (performance.now() - t0 > 2) { left = true; break; } r.stale.delete(k); if (r.drawn && r.S === g.structures) this._remake(r.S, r, k); } if (!r.stale.size) r.stale = null; } this._stale = left; }
-    const cam = g && g.camera, fp = this.SHOW_ALL === true || !!(g && g.fpv && g.fpv.unit); if (!cam) return; const p = cam.position;
+    const cam = g && g.camera, fp = this.SHOW_ALL === true || !!(g && g.fpv && g.fpv.unit); if (!cam) return; const p = cam.position; for (const r of this.list) if (r.sort) r.sort(cam);
     for (const m of this._meshes) { const b = m.userData.box; if (!b) continue; const h = !fp && p.x > b[0] && p.x < b[3] && p.y > b[1] && p.y < b[4] && p.z > b[2] && p.z < b[5]; if (m.visible === h) m.visible = !h; }
   };
   let _want = null;
@@ -533,11 +533,11 @@
   L122.ready = function () { return new Promise(res => { const t0 = performance.now(); (function poll() { if (!L122.any || L122.list.every(r => r.drawn) || performance.now() - t0 > 30000) return res(L122.stats); setTimeout(poll, 40); })(); }); };
   const cosmetic = f => (typeof cosmeticScope === 'function' ? cosmeticScope(f) : f());
   L122._undraw = function () {
-    for (const m of this._meshes) { if (m.parent) m.parent.remove(m); m.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); }); }
-    this._meshes.length = 0; this.live = false; this._job = null; for (const r of this.list) { r.parts = null; r.chunks = null; r.drawn = false; r.stale = null; }
+    for (const m of this._meshes) { if (m.parent) m.parent.remove(m); m.traverse(o => { if (o.isMesh && o.geometry) o.geometry.dispose(); if (o.isInstancedMesh && o.dispose) o.dispose(); }); }
+    this._meshes.length = 0; this.live = false; this._job = null; for (const r of this.list) { r.sort = null; r.parts = null; r.chunks = null; r.drawn = false; r.stale = null; }
   };
   L122.redraw = function (g) {
-    if (!g || !g.scene || this.MODEL === false) return; if (!this._pack()) return; this._due = null;
+    if (!g || !g.scene || this.MODEL === false) return; if (!this._ready() && !this._pack()) return; this._due = null;
     cosmetic(() => {
       const t0 = performance.now(); this._undraw();
       const st = this.stats; st.n = this.list.length; st.tris = 0; st.trisLo = 0; st.draws = 0; st.each = {};
@@ -548,6 +548,8 @@
   /** The modelled ornament (tools/landmarks122 -> assets/landmarks122.pack.js), fetched the first time a map has a landmark;
    *  `true` once it is here, or if there is none to be had (the code's own shapes stand in). */
   L122.PACK_URL = 'assets/landmarks122.pack.js';
+  /** Nothing to wait for: the ornament is here (or not to be had), or nothing on this map wants any (a field of gliders). */
+  L122._ready = function () { return !!(root.LANDMARKS122PACK || this._noPack) || this.list.every(r => r.D.lay122); };
   L122._pack = function () {
     if (root.LANDMARKS122PACK || this._noPack) return true;
     if (!this._packWait && typeof document !== 'undefined' && document.head) {
@@ -621,22 +623,21 @@
     const mk = geo => { const P = geo.attributes.position.array; for (let i = 0; i < P.length; i += 3) { P[i] -= c.x; P[i + 1] -= c.y; P[i + 2] -= c.z; } geo.computeBoundingSphere(); const m = new T.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.name = 'landmark122:' + r.id + ':' + name; m.matrixAutoUpdate = false; m.raycast = function () {}; return m; };
     lod.addLevel(mk(g0), 0); if (lv[0].ni) for (let k = 1; k < 3; k++) if (lv[k] && (lv[k].ni || k === 2)) lod.addLevel(lv[k].ni ? mk(world(lv[k])) : new T.Object3D(), R + at[k]);
     lod.position.set(r.mid[0] + c.x, r.baseY + c.y, r.mid[1] + c.z); lod.name = 'landmark122:' + r.id + ':' + name; lod.matrixAutoUpdate = false; lod.updateMatrix();
-    { const P = g0.attributes.position.array, b = lod.userData.box = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9], o = lod.position, q = [o.x, o.y, o.z]; for (let i = 0; i < P.length; i++) { const k = i % 3, v = P[i] + q[k]; if (v < b[k]) b[k] = v; if (v > b[k + 3]) b[k + 3] = v; } for (let k = 0; k < 6; k++) b[k] += k < 3 ? -0.8 : 0.8; }
+    { const P = g0.attributes.position.array, b = lod.userData.box = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9], o = lod.position, q = [o.x, o.y, o.z]; for (let i = 0; i < P.length; i++) { const k = i % 3, v = P[i] + q[k]; if (v < b[k]) b[k] = v; if (v > b[k + 3]) b[k + 3] = v; } for (let k = 0; k < 6; k++) b[k] += k < 3 ? -0.8 : 0.8; if (r.D.low) lod.userData.box = null; }      // (`low`: things lying about a field; the camera is over them, never in one)
     if (!L122.group || L122.group.parent !== g.scene) { L122.group = new T.Group(); L122.group.name = 'landmarks122'; L122.group.matrixAutoUpdate = false; g.scene.add(L122.group); }   // (one root: `Landmarks122.group.visible = false` hides the lot, for an A/B)
     L122.group.add(lod); lod.updateMatrixWorld(true); L122._meshes.push(lod); return lod;
   }
   L122.LOD_AT = [0, 14, 52];     // world units past a piece's own bound to where its middling and its far level take over
 
   function drawAll(g, r) {
-    const D = r.D, S = r.S; if (D.seat) D.seat(r, S.terrain); r.tris = 0; r.trisLo = 0; r.draws = 0; r.chunks = {}; r.parts = []; r.vox = null;
+    const D = r.D, S = r.S; if (D.seat) D.seat(r, S.terrain); r.tris = 0; r.trisLo = 0; r.draws = 0; r.chunks = {}; r.parts = []; r.vox = null; if (D.lay122 && D.lay122(g, r)) { r.drawn = true; return; }
     const M = L122._ctx(r);
     // everything's near level first, so the occlusion has all of it to look at
     const parts = (D.parts ? D.parts(r, M) : []).map(p => { const hi = new Geo(8192), mid = new Geo(4096, 1), lo = new Geo(2048, 2); p[1](hi, 0); p[1](mid, 1); p[1](lo, 2); return { name: p[0], hi, mid, lo }; });
     const keys = new Set(); if (D.plan && !r.drawOnly) for (let v = 0; v < D.d; v++) for (let u = 0; u < D.w; u++) { const c = roomOf(D, at(D, u, v)); if (!c || c.yard) continue; const q = cellOf(r, u, v); keys.add(((q[1] / 8) | 0) * S.NC + ((q[0] / 8) | 0)); }
     r.one = D.w * D.d <= 72; const ch = []; for (const k of r.one ? [-1] : keys) { if (r.one && !keys.size) break; const hi = new Geo(8192), mid = new Geo(4096, 1), lo = new Geo(2048, 2); fabric(r, k, hi, 0, M); fabric(r, k, mid, 1, M); fabric(r, k, lo, 2, M); ch.push({ k, hi, mid, lo }); }
     const all = parts.concat(ch), b0 = [0, 0, 0], b1 = [D.w * CELL, 12, D.d * CELL]; for (const p of all) for (let i = 0, P = p.hi.P, e = p.hi.n * 3; i < e; i += 3) for (let k = 0; k < 3; k++) { const v = P[i + k]; if (v < b0[k]) b0[k] = v; if (v > b1[k]) b1[k] = v; }
-    const V = r.vox = new Vox(b0[0], 0, b0[2], b1[0], b1[1], b1[2]); for (const p of all) V.add(p.hi);
-    V.cache = new Uint8Array(V.a.length * 6); if (!D.flat) for (const p of all) for (const k of ['hi', 'mid', 'lo']) if (p[k]) V.shade(p[k]); V.cache = null;
+    if (!D.flat) { const V = r.vox = new Vox(b0[0], 0, b0[2], b1[0], b1[1], b1[2]); for (const p of all) V.add(p.hi); V.cache = new Uint8Array(V.a.length * 6); for (const p of all) for (const k of ['hi', 'mid', 'lo']) if (p[k]) V.shade(p[k]); V.cache = null; }
     r.trisMid = 0;
     for (const p of parts) { const m = mount(g, r, [p.hi, p.mid, p.lo], p.name); if (m) { r.parts.push(m); r.tris += p.hi.tris; r.trisMid += p.mid.tris; r.trisLo += p.lo.tris; r.draws++; } }
     for (const c of ch) { const m = mount(g, r, [c.hi, c.mid, c.lo], 'c' + c.k); r.chunks[c.k] = m; r.tris += c.hi.tris; r.trisMid += c.mid.tris; r.trisLo += c.lo.tris; r.draws++; }
@@ -3035,7 +3036,7 @@
         slopes(G, lod, r, P, slate, { key: 47, rows: 2, bay: 1.7, share: 0.7, frame: false }); if (!lod) G.bar(Q(d0, 0, 10.22), Q(d1, 0, 10.22), 0.2, 0.07, lead);
       }], ['core', (G, lod) => {
         { const P = []; for (let k = 16; k > 0; k--) { const q = vcP(VRC - 0.5, k); P.push([q[0], 0.07, q[1]]); } G.poly(P, mulc(COL.concD, 0.62)); }
-        for (let k = 0; k < 8; k++) { const j = k * 2 + 2, A = vcP(VCC, j), B = vcP(VCC, j - 2), porch = j - 1 === VC.a, c = k & 1 ? M.wall : mixc(M.wall, M.tuff, 0.45); on(G, A, B, 0, l => {
+        for (let k = 0; k < 8; k++) { const j = k * 2 + 2, A = vcP(VCC, j), B = vcP(VCC, j - 2), porch = j - 1 === VC.a, c = mulc(M.wall, 0.86 + hsh(k, 3, 9, 1) * 0.24); on(G, A, B, 0, l => {
           const win = { s: 0, w: 0.58, y0: VC.foot + 0.1, y1: VC.foot + 1.12, top: 'point' }, slit = { s: 0, w: 0.15, y0: 10.95, y1: 12.0, top: 'flat' }, hatch = j - 1 === VC.a - 4 ? { s: 0.1, w: 0.7, y0: 10.9, y1: 12.0, top: 'flat' } : null, ops = porch ? [] : hatch ? [win, hatch] : [win, slit];
           if (lod > 1) { G.quad([-l / 2, 5.8, 0], [l / 2, 5.8, 0], [l / 2, VC.top, 0], [-l / 2, VC.top, 0], c); return; } face(G, -l / 2, l / 2, VC.foot - 0.05, VC.top, ops, 0, c, false, lod ? 4 : 7); G.quad([-l / 2, 5.5, 0], [l / 2, 5.5, 0], [l / 2, VC.foot - 0.05, 0], [-l / 2, VC.foot - 0.05, 0], M.inner); face(G, -l / 2, l / 2, 5.5, VC.top, ops, -0.5, M.inner, true, lod ? 4 : 7); G.quad([-l / 2, 5.5, -0.5], [l / 2, 5.5, -0.5], [l / 2, 5.5, 0], [-l / 2, 5.5, 0], M.inner); for (const q of ops) reveal(G, q, -0.5, 0, mulc(c, 0.75), lod ? 4 : 7); G.box(-l / 2 - 0.03, VC.top - 0.22, 0, l / 2 + 0.03, VC.top, 0.1, mulc(c, 0.85), 1 | 32);
           if (lod) return; if (!porch) { vcLead(G, win, -0.2, k); hood(G, win, 0.14, 0, 0.03, mulc(M.wall, 1.1), 7, false); G.box(-0.42, win.y0 - 0.14, 0, 0.42, win.y0, 0.1, M.trim, 1 | 4 | 8 | 16); } if (hatch) { G.box(-0.35, 10.94, -0.1, 0.55, 12.0, -0.04, M.shut, 1); G.box(-0.35, 12.0, 0, 0.55, 12.16, 0.05, M.trim, 1 | 4 | 8 | 16 | 32); for (const x of [-0.42, 0.62]) for (const y of [10.95, 11.6]) G.box(x - 0.1, y, 0, x + 0.1, y + 0.3, 0.03, M.trim, 1 | 4 | 8 | 16 | 32); }
@@ -3057,6 +3058,283 @@
       skin: vcSkin, above: vcAbove, slab: vcSlab, parts: vcParts, roofCell: () => {}, ground: () => null, lodAt: [0, 14, 50], debris: false,
       after: null,
     });
+    // --------------------------------------------------------------------------- THE LANDING GROUNDS: gliders and parachutes
+    // `Landmarks122.gliders(game, [{ k, x, z, a, s, seed, run }, ...])`, once a map: k 'waco' | 'horsa' | 'chute'; x, z the place in cells
+    // (fractions kept), a glider's where its wheels stand; `a` the bearing its nose points at (0 north, 90 east); s its state: waco 'open'
+    // (the nose turned up, unloaded) | 'shut' | 'broken' | 'burnt', horsa 'off' (the tail taken off and swung aside, two ramps) | 'whole' |
+    // 'broken' | 'burnt', chute 'white' | 'camo' | 'red' | 'blue' | 'yellow'; `run` metres of wheel tracks behind it. What is left out the seed
+    // chooses. Each kind is modelled once and laid by instances, tilted to its ground: one draw a kind and level, and every glider at the level its own
+    // distance asks for. No walls and no rooms: a man walks up to one, and into it, but it is no house; its hull is soft cover for whoever is
+    // in its cells or beside them (`Landmarks122.hulls122`, cell -> cover, counted by `_coverValueCalc` and `_coverAtCell`).
+    // MEASURES, metres. Waco CG-4A: span 25.5, length 14.7, chord 3.2, hull 1.96 wide and 2.07 high, tailplane 6.7, tread 3.56 (dimensioned
+    // drawing of the PG-2A, the same airframe). Horsa I: span 26.8, length 20.4 (published); the rest off a true side view (71.6 px a metre)
+    // and an oblique of Ranville, 6 June 1944: hull 2.35 round, joint of the tail at 12.05, chord 4.8 to 2.2, tailplane 9.8, tread 5.
+    {
+    const GP = { od: [0.104, 0.1, 0.06], odk: [0.07, 0.08, 0.05], grey: [0.15, 0.158, 0.15], white: [0.42, 0.42, 0.39], black: [0.022, 0.022, 0.024], blue: [0.035, 0.05, 0.1], red: [0.2, 0.045, 0.035], yel: [0.4, 0.29, 0.06],
+      glass: [0.12, 0.15, 0.165], pane: [0.05, 0.064, 0.07], tube: [0.15, 0.155, 0.13], tyre: [0.03, 0.03, 0.03], hub: [0.16, 0.165, 0.16], ply: [0.3, 0.215, 0.12], in: [0.12, 0.115, 0.075], dark: [0.02, 0.02, 0.018], bg: [0.075, 0.092, 0.055], be: [0.17, 0.118, 0.066], night: [0.035, 0.035, 0.036], ash: [0.05, 0.047, 0.043], ash2: [0.13, 0.125, 0.118] };
+    // as light as the game's own olive (its palettes are read as linear light): measured beside an armoured car in the same evening sun
+    for (const k in GP) { const f = k === 'bg' || k === 'be' ? 1.08 : k === 'white' || k === 'yel' ? 1.3 : 1.5; GP[k] = GP[k].map(v => v * f); }
+    /** A skin over ribs: R a list of closed rings (as many corners each, clockwise as the nose sees them), `col(i, j)` the panel's colour, null for a hole. */
+    function hull(G, R, col, inn) { for (let i = 0; i + 1 < R.length; i++) { const A = R[i], B = R[i + 1], n = A.length; for (let j = 0; j < n; j++) { const k = (j + 1) % n, c = col(i, j); if (!c) continue; if (inn) G.quad(B[j], B[k], A[k], A[j], c); else G.quad(A[j], A[k], B[k], B[j], c); } } }
+    /** An aerofoil through stations [z, x0, x1, y, t] (its leading and trailing edge, the height of its chord, its thickness): top(i, q) and bot(i, q) colours. */
+    const FU = [[[0, 0], [0.025, 0.34], [0.1, 0.62], [0.3, 0.78], [0.62, 0.52], [1, 0.03]], [[0, 0], [0.08, 0.56], [0.32, 0.78], [1, 0.03]], [[0, 0], [0.3, 0.7], [1, 0]]], FD = [[[0, 0], [0.05, -0.17], [0.32, -0.24], [1, 0.03]], [[0, 0], [0.25, -0.24], [1, 0.03]], [[0, 0], [1, 0]]];
+    function foil(G, lod, S, top, bot) {
+      const U = FU[lod], D = FD[lod], at = (s, q) => [s[1] + (s[2] - s[1]) * q[0], s[3] + s[4] * q[1], s[0]];
+      for (let i = 0; i + 1 < S.length; i++) { const f = S[i + 1][0] > S[i][0], A = f ? S[i] : S[i + 1], B = f ? S[i + 1] : S[i]; for (let q = 0; q + 1 < U.length; q++) G.quad(at(A, U[q]), at(B, U[q]), at(B, U[q + 1]), at(A, U[q + 1]), top(i, q)); for (let q = 0; q + 1 < D.length; q++) G.quad(at(B, D[q]), at(A, D[q]), at(A, D[q + 1]), at(B, D[q + 1]), bot(i, q)); }
+    }
+    /** The height of its upper face at x along the chord, at a station between two. */
+    const foilY = (S, z, x) => { let i = 0; const u = Math.abs(z); while (i + 2 < S.length && Math.abs(S[i + 1][0]) < u) i++; const a = S[i], b = S[i + 1], t = clamp((u - Math.abs(a[0])) / (Math.abs(b[0]) - Math.abs(a[0])), 0, 1), x0 = lerp(a[1], b[1], t), x1 = lerp(a[2], b[2], t), f = clamp((x - x0) / (x1 - x0), 0, 1), U = FU[0]; let q = 0; while (q + 2 < U.length && U[q + 1][0] < f) q++; return lerp(a[3], b[3], t) + lerp(a[4], b[4], t) * lerp(U[q][1], U[q + 1][1], (f - U[q][0]) / (U[q + 1][0] - U[q][0])); };
+    /** A fin: its outline [[x, y], ...] cut into level strips at the heights Y, `t` thick at its foot and thinner above, in the plane z = z0; col(y) its paint. */
+    function plate(G, P, z0, t, Y, col, rim) {
+      const n = P.length, cut = y => { let a = 1e9, b = -1e9; for (let i = 0; i < n; i++) { const p = P[i], q = P[(i + 1) % n], lo = Math.min(p[1], q[1]), hi = Math.max(p[1], q[1]); if (y < lo - 1e-6 || y > hi + 1e-6) continue; for (const x of hi - lo < 1e-6 ? [p[0], q[0]] : [p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1])]) { a = Math.min(a, x); b = Math.max(b, x); } } return [a, b]; }, y0 = Y[0], y1 = Y[Y.length - 1], w = y => t / 2 * lerp(1, 0.4, (y - y0) / (y1 - y0)), C = Y.map(cut);
+      for (let i = 0; i + 1 < Y.length; i++) { const a = Y[i], b = Y[i + 1], A = C[i], B = C[i + 1], c = col((a + b) / 2, i), p = w(a), q = w(b), e = p * 0.3, f = q * 0.3; G.quad([A[0], a, z0 + p], [A[1], a, z0 + e], [B[1], b, z0 + f], [B[0], b, z0 + q], c); G.quad([A[1], a, z0 - e], [A[0], a, z0 - p], [B[0], b, z0 - q], [B[1], b, z0 - f], c); if (!rim) continue; G.quad([A[0], a, z0 - p], [A[0], a, z0 + p], [B[0], b, z0 + q], [B[0], b, z0 - q], c); G.quad([A[1], a, z0 + e], [A[1], a, z0 - e], [B[1], b, z0 - f], [B[1], b, z0 + f], c); }
+    }
+    /** A flat lath from a to b lying on a face whose outward normal is n: a window bar, a seam. */
+    function lath(G, a, b, w, n, col, o) { const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], c = cross(n, d), l = Math.hypot(c[0], c[1], c[2]) || 1, k = w / 2 / l, e = o || 0.014, p = (q, s) => [q[0] + c[0] * k * s + n[0] * e, q[1] + c[1] * k * s + n[1] * e, q[2] + c[2] * k * s + n[2] * e]; G.quad(p(a, 1), p(a, -1), p(b, -1), p(b, 1), col); }
+    function wheel(G, lod, x, y, z, r, w, s) { const n = lod ? 7 : 12, R = lod ? [[r, GP.tyre]] : [[r, GP.tyre], [r * 0.52, GP.hub]]; for (let i = 0; i < n; i++) { const a = i / n * TAU, b = (i + 1) / n * TAU, P = (t, q, k) => [x + Math.cos(t) * q, y + Math.sin(t) * q, z + k * w / 2]; G.quad(P(a, r, 1), P(a, r, -1), P(b, r, -1), P(b, r, 1), GP.tyre); for (const [q, c] of R) for (const k of lod ? [s] : [-1, 1]) { const o = k * (1 + (q < r ? 0.06 : 0)); k > 0 ? G.tri([x, y, z + o * w / 2], P(a, q, o), P(b, q, o), c) : G.tri([x, y, z + o * w / 2], P(b, q, o), P(a, q, o), c); } } }
+    /** A mark on a skin: `f(u, v, o)` the point u to the right and v up from its middle, o metres off the face. */
+    const fan = (G, f, r, n, o, c, ph) => { for (let i = 0; i < n; i++) { const a = (ph || 0) + i / n * TAU, b = (ph || 0) + (i + 1) / n * TAU; G.tri(f(0, 0, o), f(Math.cos(a) * r, Math.sin(a) * r, o), f(Math.cos(b) * r, Math.sin(b) * r, o), c); } };
+    const bars = (G, f, u0, u1, v0, v1, o, c) => G.quad(f(u0, v0, o), f(u1, v0, o), f(u1, v1, o), f(u0, v1, o), c);
+    function starBar(G, f, r, lod, e = 1) { if (lod) { bars(G, f, -2 * r, 2 * r, -0.27 * r, 0.27 * r, 0.03 * e, mulc(GP.white, 0.86)); fan(G, f, r * 0.96, 6, 0.05 * e, mixc(GP.blue, GP.white, 0.45)); return; }
+      for (const s of [-1, 1]) bars(G, f, s < 0 ? -2 * r : 0.8 * r, s < 0 ? -0.8 * r : 2 * r, -0.26 * r, 0.26 * r, 0.03 * e, GP.white); fan(G, f, r, 12, 0.035 * e, GP.blue); const P = []; for (let i = 0; i < 10; i++) { const a = Math.PI / 2 + i * Math.PI / 5, q = i & 1 ? 0.37 * r : 0.97 * r; P.push([Math.cos(a) * q, Math.sin(a) * q]); } for (let i = 0; i < 10; i++) { const a = P[i], b = P[(i + 1) % 10]; G.tri(f(0, 0, 0.055 * e), f(a[0], a[1], 0.055 * e), f(b[0], b[1], 0.055 * e), GP.white); } }
+    /** Red, white and blue: the RAF's rings, outermost first. */
+    function rings(G, f, L, lod) { L.forEach((q, i) => { if (lod && i && i < L.length - 1) return; fan(G, f, q[0], lod ? 7 : 14, 0.014 + i * 0.009, q[1]); }); }
+    /** Neighbours' normals shared where panels meet at less than some 45 degrees: a skin over ribs, not facets (a nail's length counts as one corner). */
+    const SMH = new Int32Array(8192);
+    function smooth(G) {
+      const P = G.P, N = G.N, n = G.n, Q = new Int32Array(n * 3), L = new Float32Array(n), next = new Int32Array(n), O = new Float32Array(n * 3), h = SMH.fill(-1);
+      for (let i = 0; i < n; i++) { const j = i * 3, a = Q[j] = Math.round(P[j] * 250), b = Q[j + 1] = Math.round(P[j + 1] * 250), c = Q[j + 2] = Math.round(P[j + 2] * 250), k = (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(c, 83492791)) >>> 19; L[i] = Math.sqrt(N[j] * N[j] + N[j + 1] * N[j + 1] + N[j + 2] * N[j + 2]) || 1; next[i] = h[k]; h[k] = i; }
+      for (let k = 0; k < 8192; k++) for (let i = h[k]; i >= 0; i = next[i]) {
+        const a = i * 3, l = L[i], nx = N[a] / l, ny = N[a + 1] / l, nz = N[a + 2] / l; let x = 0, y = 0, z = 0;
+        for (let g = h[k]; g >= 0; g = next[g]) { const b = g * 3; if (Q[a] !== Q[b] || Q[a + 1] !== Q[b + 1] || Q[a + 2] !== Q[b + 2]) continue; const m = L[g], u = N[b] / m, v = N[b + 1] / m, w = N[b + 2] / m; if (nx * u + ny * v + nz * w < 0.7) continue; x += u; y += v; z += w; }
+        const e = l / (Math.sqrt(x * x + y * y + z * z) || 1); O[a] = x * e; O[a + 1] = y * e; O[a + 2] = z * e;
+      }
+      N.set(O);
+    }
+
+    // --- the Waco. Its own metres: x from the tip of the nose to the tail, y over the ground when it stands level on its wheels, z to port.
+    // [x, belly, sill or half-way line, top, half width]
+    const WT = [[0, 1.26, 1.46, 1.66, 0.56], [0.16, 1.03, 1.86, 1.9, 0.66], [0.45, 0.93, 1.88, 2.2, 0.74], [0.84, 0.86, 1.88, 2.48, 0.8], [1.24, 0.81, 1.88, 2.65, 0.85], [1.42, 0.78, 1.88, 2.72, 0.89], [3.17, 0.75, 1.94, 2.75, 0.965], [4.2, 0.73, 1.94, 2.8, 0.975], [5.2, 0.73, 1.92, 2.67, 0.955], [6.3, 0.735, 1.88, 2.49, 0.9], [8.07, 0.95, 1.9, 2.43, 0.8], [10, 1.09, 1.9, 2.36, 0.64], [12.14, 1.28, 1.92, 2.28, 0.4], [13.6, 1.41, 1.95, 2.25, 0.17], [14.4, 1.72, 2.05, 2.24, 0.06]];
+    const wAt = x => { let i = 0; while (i + 2 < WT.length && WT[i + 1][0] < x) i++; const a = WT[i], b = WT[i + 1], t = clamp((x - a[0]) / (b[0] - a[0]), 0, 1); return a.map((v, k) => lerp(v, b[k], t)); };
+    /** Ten corners: two on the roof, then down the port side (under the roof, at the sill, at the belly), the belly, and up again. */
+    const wRing = (q, lod, slant) => { const [x, yb, ys, yt, hw] = q, c = lod ? 0 : Math.min(0.13, hw * 0.3, (yt - ys) * 0.5), b = lod ? 0 : Math.min(0.09, hw * 0.3), X = y => x + (slant || 0) * (y - yb) / (yt - yb), P = (y, z) => [X(y), y, z]; return [P(yt, c - hw), P(yt, hw - c), P(yt - c, hw), P(ys, hw), P(yb + b, hw), P(yb, hw - b), P(yb, b - hw), P(yb + b, -hw), P(ys, -hw), P(yt - c, -hw)]; };
+    const WS = [10, 10.35, 10.7, 11.05, 11.4, 11.75], WHINGE = [1.72, 2.72], WWHEEL = 3.94;
+    function wacoNose(G, lod, smash) {
+      const od = GP.od, R = [0, 1, 2, 3, 4].filter(i => !lod || i !== 3 && i !== 2 || i === 2 && lod < 2).map(i => wRing(WT[i], lod)); R.push(wRing(WT[5], lod, 0.3)); if (smash) for (const g of R) for (let j = 0; j < 10; j++) { const h = hsh(j, R.indexOf(g), 3, 8), k = 1 - clamp(g[j][0] / 1.6, 0, 1); g[j] = [g[j][0] + k * (0.5 + h * 0.4), g[j][1] - k * (h * 0.5), g[j][2] * (1 + k * 0.2) + (h - 0.5) * 0.3 * k]; }
+      const n = R.length; hull(G, R, (i, j) => j === 0 || j === 1 || j === 9 ? (smash && hsh(i, j, 1, 2) < 0.5 ? null : mulc(GP.glass, 0.8 + hsh(i, j, 7, 1) * 0.5)) : (j === 2 || j === 8) && i > 0 ? (smash && j === 2 ? null : GP.pane) : mulc(od, 0.94 + hsh(i, j, 2, 1) * 0.1));
+      { const F = R[0]; G.quad(F[2], F[1], F[0], F[9], mulc(od, 0.9)); G.quad(F[3], F[2], F[9], F[8], mulc(od, 0.9)); G.quad(F[4], F[3], F[8], F[7], od); G.quad(F[5], F[4], F[7], F[6], od); } if (lod > 1) return;
+      // the frames of the glazing: five along, one at each rib, the sill
+      const w = lod ? 0.1 : 0.065, fr = mulc(od, 0.72); for (const t of lod ? [0.5] : [0.02, 0.27, 0.5, 0.73, 0.98]) for (let i = 0; i + 1 < n; i++) { const a = lerp3(R[i][0], R[i][1], t), b = lerp3(R[i + 1][0], R[i + 1][1], t), d = [b[0] - a[0], b[1] - a[1], 0], l = Math.hypot(d[0], d[1]) || 1; lath(G, a, b, w, [-d[1] / l, d[0] / l, 0], fr); }
+      for (let i = 1; i < n; i++) { const a = R[i][0], b = R[i][1], p = R[i - 1][0], d = [a[0] - p[0], a[1] - p[1]], l = Math.hypot(d[0], d[1]) || 1; lath(G, a, b, w, [-d[1] / l, d[0] / l, 0], fr, 0.02); if (lod) continue; for (const s of [2, 8]) lath(G, R[i][s], R[i][s + (s < 5 ? 1 : 0)], w, [0, 0, s < 5 ? 1 : -1], fr); }
+      if (lod) return; for (const s of [3, 8]) for (let i = 1; i + 1 < n; i++) lath(G, R[i][s], R[i + 1][s], 0.06, [0, 0, s < 5 ? 1 : -1], fr, 0.018);
+      G.bar([1.5, 2.72, -0.72], [0.95, 3.02, -0.66], 0.045, 0.045, GP.tube); G.bar([0.75, 2.45, -0.62], [0.95, 3.02, -0.66], 0.045, 0.045, GP.tube); G.bar([0.95, 3.02, -0.66], [0.72, 3.02, -0.66], 0.05, 0.05, GP.tube);
+    }
+    /** Port (s 1) or starboard wing, from station a to the tip or to the break at `to`. */
+    const wWing = (s, from, to, lod) => { const Z = [[0.93, 3.17, 6.37, 2.47, 0.42], [11.3, 3.17, 6.37, 2.74, 0.38], [12.05, 3.33, 5.75, 2.77, 0.3], [12.5, 3.72, 5.1, 2.79, 0.18], [12.75, 4.25, 4.65, 2.8, 0.06]], at = z => { let i = 0; while (i + 2 < Z.length && Z[i + 1][0] < z) i++; const a = Z[i], b = Z[i + 1], t = clamp((z - a[0]) / (b[0] - a[0]), 0, 1); return a.map((v, k) => lerp(v, b[k], t)); }; const cut = lod > 1 ? [11.3, 12.5] : [...(lod ? [6] : [4.2, 7.6]), 11.3, 12.05, ...(lod ? [] : [12.5]), 12.75]; const L = [from, ...cut.filter(z => z > from + 0.05 && z < to - 0.05), to].map(at); return L.map(q => [q[0] * s, q[1], q[2], q[3], q[4]]); };
+    function wacoWing(G, lod, s, from, to, od) {
+      const S = wWing(s, from, to, lod), top = (i, q) => mulc(od, (q === 0 ? 0.92 : 1) * (0.95 + hsh(i, q, s + 2, 4) * 0.08)); foil(G, lod, S, top, () => GP.grey); if (lod > 1) return S;
+      const Y = (z, x) => foilY(S, z, x); // the aileron's gap, the spoiler's slot, the rib tapes
+      const A = [Math.max(from, 6.67), Math.min(to, 11.45)]; if (A[1] - A[0] > 1) { const a = z => [5.55, Y(z, 5.55), z * s]; lath(G, a(A[0]), a(A[1]), 0.07, [0, 1, 0], mulc(od, 0.45), 0.012); for (const z of A) lath(G, [5.55, Y(z, 5.55), z * s], [6.36, Y(z, 6.36), z * s], 0.06, [0, 1, 0], mulc(od, 0.45), 0.012); }
+      if (!lod) { if (from < 3.6 && to > 5.8) lath(G, [4.16, Y(3.66, 4.16), 3.66 * s], [4.16, Y(5.7, 4.16), 5.7 * s], 0.16, [0, 1, 0], mulc(od, 0.6), 0.012); for (let z = 1.55; z < Math.min(to, 11.4); z += 1.15) if (z > from) { lath(G, [3.42, Y(z, 3.42), z * s], [4.3, Y(z, 4.3), z * s], 0.05, [0, 1, 0], mulc(od, 1.16), 0.01); lath(G, [4.3, Y(z, 4.3), z * s], [6.3, Y(z, 6.3), z * s], 0.05, [0, 1, 0], mulc(od, 1.16), 0.01); } }
+      if (s > 0 && to > 12 && from < 9) starBar(G, (u, v, o) => [4.62 - v, Y(10.1 - u, 4.62 - v) + o, 10.1 - u], 0.85, lod, 1.5);
+      return S;
+    }
+    function wacoGear(G, lod, part) {
+      const t = GP.tube, k = mulc(GP.od, 0.8); for (const s of [-1, 1]) { if (part !== 'struts') { wheel(G, lod, WWHEEL, 0.39, 1.78 * s, 0.39, 0.27, s); if (lod < 2) { G.bar([WWHEEL, 0.42, 1.62 * s], [WWHEEL + 0.15, 0.84, 0.93 * s], 0.09, 0.07, t); G.bar([WWHEEL, 0.45, 1.6 * s], [WWHEEL + 0.05, 2.3, 0.98 * s], 0.12, 0.1, k); } }
+        if (part !== 'wheels' && !(part && part.off === s)) { const y = 2.42, a = [4.12, 0.85, 0.95 * s]; G.bar(a, [3.98, y, 5 * s], lod > 1 ? 0.2 : 0.17, 0.09, k); G.bar(a, [5.6, y - 0.02, 5 * s], lod > 1 ? 0.18 : 0.13, 0.08, k); if (lod < 2) { G.bar([4.06, 1.62, 2.95 * s], [4.0, y - 0.03, 2.95 * s], 0.07, 0.06, k); G.bar([4.85, 1.62, 2.95 * s], [5.1, y - 0.03, 2.95 * s], 0.07, 0.06, k); } } }
+      if (lod > 1) return; for (const s of [-0.8, 0.8]) { G.box(1.1, 0.63, s - 0.09, 3.5, 0.69, s + 0.09, t); G.box(1.0, 0.65, s - 0.09, 1.12, 0.76, s + 0.09, t); if (!lod) { G.box(4.7, 0.6, s - 0.08, 6, 0.66, s + 0.08, t); for (const x of [1.45, 2.3, 3.2, 4.95, 5.75]) G.box(x - 0.05, 0.62, s - 0.05, x + 0.05, 0.78, s + 0.05, GP.dark); } }
+    }
+    const WFIN = [[9.04, 2.38], [10.16, 2.55], [11.1, 2.8], [12.14, 3.2], [12.45, 3.46], [12.62, 3.72], [12.93, 4.57], [13.12, 4.84], [13.57, 5], [13.97, 4.89], [14.26, 4.53], [14.55, 3.8], [14.7, 3], [14.71, 2.2], [14.55, 1.84], [14.2, 1.5], [13.75, 1.4], [13.5, 2.2]];
+    /** The hull behind the cockpit up to x1, with door, portholes, marks; and the tail. */
+    function wacoHull(G, lod, x0, x1, od, o) {
+      const X = lod > 1 ? [1.42, 5.2, 10, 11.75, 14.4] : lod ? [1.42, 3.17, 4.2, 6.3, 8.07, 10, 10.35, 10.7, 11.05, 11.4, 11.75, 13.6, 14.4] : [1.42, 3.17, 3.7, 4.2, 5.2, 6.3, 8.07, 9, ...WS, 12.14, 12.9, 13.6, 14.4], L = [x0, ...X.filter(x => x > x0 + 0.05 && x < x1 - 0.05), x1], R = L.map((x, i) => wRing(wAt(x), lod, !i && x0 < 1.5 ? 0.3 : 0));
+      const c = (i, j) => { const x = (L[i] + L[i + 1]) / 2, low = j > 2 && j < 8, st = x > WS[0] && x < WS[5]; if (st && low) return lod > 1 ? mixc(GP.white, GP.black, 0.42) : Math.floor((x - 10) / 0.35) & 1 ? GP.black : GP.white; if (j > 3 && j < 7) return GP.grey; if (o && o.torn && !lod && hsh(i, j, o.torn, 3) < 0.16 && x < 6) return null; return j < 3 && hsh(i, j, 5, 5) < 0.3 ? GP.odk : mulc(od, (j > 2 ? 0.9 : 1) * (0.95 + hsh(i, j, 9, 1) * 0.1)); };
+      hull(G, R, c); if (o && o.torn && !lod) hull(G, R.slice(0, 6).map(g => g.map(p => [p[0], p[1] + (p[1] > 1.8 ? -0.05 : 0.05), p[2] * 0.95])), () => GP.in, true); if (lod > 1) return R; const sd = (x, y, s) => { const q = wAt(x); return [x, y, s * (q[4] + 0.004)]; };
+      for (const s of [-1, 1]) { const f = (cx, cy) => (u, v, h) => { const x = cx + u * s, p = sd(x, cy + v, s); return [p[0], p[1], p[2] + s * h]; };
+        for (const q of [[2.59, 2.14], [3.5, 2.12], [4.68, 2.07], [5.7, 2.0]]) if (q[0] > x0 && q[0] < x1) { if (lod) bars(G, f(q[0], q[1]), -0.15, 0.15, -0.15, 0.15, 0.012, GP.dark); else { fan(G, f(q[0], q[1]), 0.2, 8, 0.01, mulc(od, 1.3)); fan(G, f(q[0], q[1]), 0.155, 8, 0.018, GP.dark); } }
+        if (x1 > 6.2 && x0 < 5) { const d = f(5.62, 1.5); bars(G, d, -0.37, 0.37, -0.68, 0.72, 0.02, o && o.shut ? mulc(od, 0.82) : GP.dark); if (!lod && o && !o.shut) for (const k of [-0.37, 0.37]) bars(G, d, k - 0.03, k + 0.03, -0.7, 0.74, 0.028, mulc(od, 1.2)); }
+        if (x1 > 10 && x0 < 8) starBar(G, f(8.95, 1.72), 0.46, lod); }
+      return R;
+    }
+    function wacoTail(G, lod, od) {
+      plate(G, WFIN, 0, 0.2, [[1.42, 1.85, 2.2, 2.4, 2.58, 2.85, 3.2, 3.5, 3.95, 4.5, 4.84, 5], [1.42, 2.2, 2.42, 2.85, 3.4, 4.5, 4.92], [1.6, 2.42, 3.3, 4.9]][lod], y => mulc(y > 4.1 ? mixc(od, GP.odk, 0.6) : od, 0.96), !lod);
+      // the tailplane, a rounded leading corner, struts under it
+      for (const s of [-1, 1]) foil(G, Math.max(1, lod), [[0.1, 12.14, 13.95, 2.28, 0.17], [2.75, 12.14, 13.95, 2.28, 0.14], [3.15, 12.4, 13.75, 2.28, 0.1], ...(lod > 1 ? [] : [[3.35, 12.75, 13.5, 2.28, 0.05]])].map(q => [q[0] * s, q[1], q[2], q[3], q[4]]), () => od, () => GP.grey); if (lod > 1) return;
+      for (const s of [-1, 1]) { lath(G, [13.02, 2.33, 0.3 * s], [13.02, 2.33, 3.1 * s], 0.05, [0, 1, 0], mulc(od, 0.5), 0.05); G.bar([13, 1.5, 0.15 * s], [13, 2.22, 1.5 * s], 0.06, 0.04, GP.tube); lath(G, [13.5, 2.3, 0.06 * s], [13.5, 4.9, 0.035 * s], 0.05, [0, 0, s], mulc(od, 0.45), 0.05); if (!lod) { for (let i = 0; i < 6; i++) { const w = 0.1 + hsh(i, s, 4, 4) * 0.08, u = 12.75 + i * 0.27; G.quad(s > 0 ? [u, 3.12, 0.12] : [u + w, 3.12, -0.12], s > 0 ? [u + w, 3.12, 0.12] : [u, 3.12, -0.12], s > 0 ? [u + w, 3.38, 0.12] : [u, 3.38, -0.12], s > 0 ? [u, 3.38, 0.12] : [u + w, 3.38, -0.12], GP.yel); } G.bar([13.1, 2.4, 1.1 * s], [13.35, 4.1, 0.05 * s], 0.025, 0.025, GP.tube); } }
+      G.bar([13.25, 1.42, 0], [13.6, 1.05, 0], 0.07, 0.07, GP.tube); if (!lod) wheel(G, 1, 13.62, 1.06, 0, 0.11, 0.09, 1);
+    }
+    /** What a man sees through the open front: floor, frames, the benches folded away. */
+    function wacoRoom(G, lod, x0, x1) { const q = wAt(3), a = 0.82, y0 = 0.86, y1 = 2.6; if (lod) { G.quad([x0 + 0.25, y0, a], [x0 + 0.25, y0, -a], [x0 + 0.45, y1, -a], [x0 + 0.45, y1, a], GP.dark); return; } G.quad([x0, y0, a], [x1, y0, a], [x1, y0, -a], [x0, y0, -a], GP.ply); G.quad([x0, y1, -a], [x1, y1 - 0.2, -a], [x1, y1 - 0.2, a], [x0, y1, a], mulc(GP.in, 0.8)); G.quad([x0, y0, -a], [x1, y0, -a], [x1, y1 - 0.2, -a], [x0, y1, -a], GP.in); G.quad([x1, y0, a], [x0, y0, a], [x0, y1, a], [x1, y1 - 0.2, a], GP.in); G.quad([x1, y0, a], [x1, y0, -a], [x1, y1 - 0.2, -a], [x1, y1 - 0.2, a].map((v, i) => v), GP.dark);
+      for (const s of [-1, 1]) { for (let x = x0 + 0.3; x < x1; x += 1.05) G.bar([x, y0, s * (a - 0.03)], [x + 0.5, y1 - 0.15, s * (a - 0.03)], 0.035, 0.035, GP.tube); G.bar([x0, 1.7, s * (a - 0.03)], [x1, 1.68, s * (a - 0.03)], 0.035, 0.035, GP.tube); G.box(x0 + 0.6, 1.28, s > 0 ? a - 0.34 : -a, x1 - 0.4, 1.33, s > 0 ? a : 0.34 - a, GP.ply); } }
+    /** Through a frame tipped by `p` (nose up positive) and rolled by `q` about the ground under the wheels at xw. */
+    function tipped(G, xw, p, q, y, f) { const c = Math.cos(p), s = Math.sin(p), cr = Math.cos(q), sr = Math.sin(q), X = [c, -s, 0], Y = [s * cr, c * cr, sr], Z = cross(X, Y); G.frame([-xw * X[0], -xw * X[1] + (y || 0), -xw * X[2]], X, Y, Z); f(); G.pop(); }
+    function turnedAt(G, x, y, a, f) { const c = Math.cos(a), s = Math.sin(a); G.frame([x - c * x + s * y, y - s * x - c * y, 0], [c, s, 0], [-s, c, 0], [0, 0, 1]); f(); G.pop(); }
+    function rags(G, x, y, z, n, col, seed, w) { for (let i = 0; i < n; i++) { const h = k => hsh(i, k, seed, 6), a = h(1) * TAU, r = w * (0.3 + h(2) * 0.8), s = 0.16 + h(3) * 0.4, P = [x + Math.cos(a) * r, y + h(4) * 0.12, z + Math.sin(a) * r]; G.sheet([[P[0] - s, P[1] + 0.03, P[2] - s * h(5)], [P[0] + s * h(6), P[1] + 0.03, P[2] - s], [P[0] + s, P[1] + 0.05 + h(7) * 0.3, P[2] + s * h(8)], [P[0] - s * h(9), P[1] + 0.03, P[2] + s]], mulc(h(10) < 0.4 ? GP.grey : col, 0.7 + h(11) * 0.6)); } }
+    function waco(G, lod, st, v) {
+      const od = v & 1 ? GP.od : mixc(GP.od, GP.odk, 0.35), body = (x0, x1, o) => { wacoHull(G, lod, x0, x1, od, o); };
+      if (st === 'burnt') { burnt(G, lod, WT[14][0], 25.5, 3.2, WWHEEL + 0.6, v, true); return; }
+      if (st === 'open') { tipped(G, WWHEEL, -0.232, 0, 0, () => { body(1.42, 14.4, {}); wacoTail(G, lod, od); for (const s of [-1, 1]) wacoWing(G, lod, s, 0.93, 12.75, od); wacoGear(G, lod); wacoRoom(G, lod, 1.55, 6.2); turnedAt(G, WHINGE[0], WHINGE[1], -1.42, () => { wacoNose(G, lod); if (lod < 2) { const q = wRing(WT[5], 1, 0.3); G.quad(q[1], q[0], q[6], q[5], GP.dark); } }); if (!lod) { for (const s of [-0.7, 0.7]) G.bar([1.55, 2.6, s], [0.2, 3.6, s], 0.03, 0.03, GP.tube); } });
+        if (lod < 2) for (const s of [-0.62, 0.62]) G.obox([-3.35, 0.13, s], [0.75, 0.025, 0.19], 0, GP.ply, 0); return; }
+      if (st === 'shut') { tipped(G, WWHEEL, 0.098, 0, 0, () => { wacoNose(G, lod); body(1.42, 14.4, { shut: v & 2 }); wacoTail(G, lod, od); for (const s of [-1, 1]) wacoWing(G, lod, s, 0.93, 12.75, od); wacoGear(G, lod); }); return; }
+      if (!(v & 2)) { // it ran into something: the cockpit stove in, off its wheels, one wing on the ground, the other broken off outside the strut
+        const s = v & 1 ? 1 : -1; tipped(G, WWHEEL, -0.03, s * 0.115, -0.72, () => { wacoNose(G, lod, true); body(1.42, 14.4, { torn: 5 + v }); wacoTail(G, lod, od); wacoWing(G, lod, s, 0.93, 12.75, od); wacoWing(G, lod, -s, 0.93, 6.1, od); wacoGear(G, lod, 'struts'); if (lod < 2) for (let i = 0; i < 4; i++) G.bar([3.3 + i * 0.8, 2.5, -s * 6.05], [3.4 + i * 0.75, 2.35 + hsh(i, 1, 1, v) * 0.3, -s * (6.5 + hsh(i, 2, 1, v) * 0.7)], 0.09, 0.05, GP.ply); });
+        G.push(1.6, 0, -s * 1.2, s * 0.42); G.frame([0, -2.05, 0], [1, 0, 0], [0, 1, 0.05 * s], [0, -0.05 * s, 1]); G.push(-WWHEEL, 0, 0); wacoWing(G, lod, -s, 6.4, 12.75, od); G.pop(); G.pop(); G.pop();
+        if (lod < 2) { rags(G, -3.2, 0, 0, lod ? 4 : 12, od, v, 2.2); rags(G, 1, 0, -s * 6, lod ? 3 : 8, od, v + 3, 1.6); wheel(G, lod, 2.4, 0.3, -s * 1.9, 0.39, 0.27, 1); G.frame([-1.9, 0.14, s * 2.7], [1, 0, 0], [0, 0.1, -0.995], [0, 0.995, 0.1]); wheel(G, lod, 0, 0, 0, 0.39, 0.27, 1); G.pop(); }
+      } else { // it went over a ditch: the hull broken behind the wing, the tail lying aside
+        const s = v & 1 ? 1 : -1; tipped(G, WWHEEL, -0.16, s * 0.05, -0.45, () => { wacoNose(G, lod, true); body(1.42, 8, { torn: 9 + v }); if (lod < 2) { const q = wRing(wAt(7.9), 1); G.quad(q[0], q[1], q[5], q[6], GP.dark); for (let i = 0; i < 5; i++) { const z = (i - 2) * 0.32; G.bar([7.9, 1.1 + (i & 1) * 1.2, z], [8.5 + hsh(i, 3, v, 1) * 0.5, 1.0 + (i & 1) * 1.0, z * 1.2], 0.05, 0.05, GP.tube); } } wacoWing(G, lod, s, 0.93, 12.75, od); wacoWing(G, lod, -s, 0.93, 11.6, od); wacoGear(G, lod, 'struts'); });
+        G.push(4.9, -0.62, -s * 1.0, s * 0.5); G.push(-8.2, 0, 0); wacoHull(G, lod, 8.2, 14.4, od, {}); wacoTail(G, lod, od); if (lod < 2) { const q = wRing(wAt(8.25), 1); G.quad(q[1], q[0], q[6], q[5], GP.dark); } G.pop(); G.pop(); if (lod < 2) { rags(G, 4.4, 0, 0, lod ? 4 : 11, od, v, 1.9); rags(G, -3.4, 0, 0, lod ? 3 : 7, od, v + 5, 1.8); }
+      }
+    }
+    /** What a fire left: the scorched ground in the shape of the machine, and of a Waco its tubes. */
+    function burnt(G, lod, len, span, chord, xw, v, tubes) {
+      const e = (x, z, w, d, c) => { const n = lod > 1 ? 8 : 16, P = [], sq = q => Math.sign(q) * Math.pow(Math.abs(q), 0.42); for (let i = 0; i < n; i++) { const a = (i + 0.5) / n * TAU, k = 0.86 + hsh(i, v, x * 9 | 0, z * 7 | 0) * 0.28; P.push([x + sq(Math.cos(a)) * w * k, 0.05, z - sq(Math.sin(a)) * d * (0.94 + k * 0.06)]); } G.deck(() => { for (let i = 0; i < n; i++) G.tri([x, 0.07, z], P[i], P[(i + 1) % n], c); }); };
+      e(len / 2 - xw, 0, len / 2, 1.5, GP.ash); for (const s of [-1, 1]) e(0.6, s * span / 4, chord * 0.5, span / 4, GP.ash); e(len - xw - 1, 0, 1.1, span * 0.17, GP.ash); e(-0.4, 0, 2, 1.9, GP.ash2); if (lod > 1) return;
+      const n = lod ? 5 : 11; for (let i = 0; i < n; i++) { const h = k => hsh(i, k, v, 12), x = -3 + i * 6 / n; if (tubes) { G.bar([x, 0.1, -0.8], [x + h(1) * 0.8, 0.5 + h(2) * 1.4, -0.7 + h(3) * 0.4], 0.05, 0.05, GP.ash2); G.bar([x + h(1) * 0.8, 0.5 + h(2) * 1.4, -0.7 + h(3) * 0.4], [x + 0.8, 0.2 + h(4), 0.8], 0.05, 0.05, GP.ash2); } else G.bar([x, 0.08, h(1) * 2 - 1], [x + h(2) * 1.6, 0.12 + h(3) * 0.5, h(4) * 2 - 1], 0.14, 0.1, GP.ash); }
+      for (const s of [-1, 1]) wheel(G, 1, 0.1, 0.2, s * (tubes ? 1.75 : 2.5), 0.3, 0.2, s); if (!lod && tubes) for (let i = 0; i < 5; i++) { const h = hsh(i, 9, v, 1); G.bar([len - xw - 2.6 + i * 0.55, 0.05, 0.4], [len - xw - 2.2 + i * 0.5, 0.5 + h * 0.9, 0.5 - h * 0.3], 0.04, 0.04, GP.ash2); }
+    }
+
+    // --- the Horsa, in the same way. [x, belly, top, half width] over a hull that stands 0.9 m clear.
+    const HWHEEL = 8.62, HT = [[0.02, 1.68, 1.9, 0.12], [0.17, 1.4, 2.12, 0.6], [0.59, 1.18, 2.68, 0.92], [1.22, 0.96, 3.14, 1.12], [1.57, 0.9, 3.25, 1.17], [2.6, 0.9, 3.25, 1.175], [12.05, 0.9, 3.25, 1.175], [12.9, 1.03, 3.25, 1.1], [15.1, 1.33, 3.25, 0.84], [17.1, 1.6, 3.22, 0.5], [18.5, 1.76, 3.05, 0.24], [19.4, 1.88, 2.9, 0.06]], HJ = 12.05;
+    const hAt = x => { let i = 0; while (i + 2 < HT.length && HT[i + 1][0] < x) i++; const a = HT[i], b = HT[i + 1], t = clamp((x - a[0]) / (b[0] - a[0]), 0, 1); return a.map((v, k) => lerp(v, b[k], t)); };
+    const HN = [14, 8, 5], hRing = (x, lod) => { const q = hAt(x), n = HN[lod], R = [], cy = (q[1] + q[2]) / 2, ry = (q[2] - q[1]) / 2, ph = lod > 1 ? 0 : Math.PI / n; for (let i = 0; i < n; i++) { const a = -ph + i / n * TAU; R.push([x, cy + Math.cos(a) * ry, Math.sin(a) * q[3]]); } return R; };
+    const HFIN = [[17.05, 3.2], [17.3, 3.95], [18.06, 5.75], [18.27, 6.05], [18.69, 6.25], [19.04, 6.18], [19.34, 5.9], [19.6, 5.42], [19.85, 4.8], [20.05, 4.2], [20.4, 3.1], [20.42, 2.75], [20.2, 2.24], [19.87, 1.98], [19.3, 1.86], [18.6, 1.85], [18.3, 2.6]];
+    const HS = [13.7, 14.31, 14.92, 15.53, 16.14, 16.75], HWS = [4.9, 5.51, 6.12, 6.73, 7.34, 7.95];
+    const camo = (i, j, q, lod) => (lod > 1 ? (i + j + q) & 1 : hsh(i, j, q, 21) < 0.48) ? GP.be : GP.bg;
+    function horsaHull(G, lod, x0, x1, v, o) {
+      const n = HN[lod], X = lod > 1 ? [0.59, 1.57, HJ, 14, 16.6, 18.5] : lod ? [0.17, 0.59, 1.57, 5, 9, HJ, ...HS, 18.5, 19.4] : [0.17, 0.59, 1.22, 1.57, 2.6, 4.2, 5.9, 7.6, 9.3, 10.7, HJ, 12.9, ...HS, 17.6, 18.5, 19.4], L = [x0, ...X.filter(x => x > x0 + 0.03 && x < x1 - 0.03), x1], R = L.map(x => hRing(x, lod)); if (o && o.smash) R.forEach((g, i) => { const k = 1 - clamp(L[i] / 2.7, 0, 1); if (k > 0) R[i] = g.map((p, j) => { const h = hsh(j, i, v, 8); return [p[0] + k * (0.8 + h * 0.7), p[1] - k * h * 0.75, p[2] * (1 + k * 0.25) + (h - 0.5) * 0.7 * k]; }); });
+      const up = j => { const a = (j + 0.5) / n * TAU - (lod > 1 ? 0 : Math.PI / n); return Math.cos(a); };
+      const col = (i, j) => { const x = (L[i] + L[i + 1]) / 2, y = up(j); if (x > HS[0] && x < HS[5]) return lod > 1 ? mixc(GP.white, GP.black, 0.35) : Math.floor((x - HS[0]) / 0.61) & 1 ? GP.black : GP.white; if (x < 1.57 && y > -0.12 && x > 0.17) return o && o.smash && hsh(i, j, v, 6) < 0.6 ? null : mulc(lod > 1 ? GP.pane : GP.glass, 0.7 + hsh(i, j, 7, 1) * 0.5); if (o && o.torn && !lod && x < 9 && hsh(i, j, o.torn, 4) < 0.2) return null; return y < -0.3 ? GP.night : mulc(lod > 1 ? camo(i, 0, v, lod) : camo((x / 2.3 | 0) + 3, y > 0.6 ? 1 : 0, v), 0.94 + hsh(i, j, 3, 2) * 0.12); };
+      hull(G, R, col); if (x0 < 0.1) { const F = R[0]; for (let i = 1; i + 1 < n; i++) G.tri(F[0], F[i + 1], F[i], GP.night); } if (o && o.torn && !lod) hull(G, R.slice(0, 9).map(g => g.map(p => [p[0], 2.07 + (p[1] - 2.07) * 0.96, p[2] * 0.96])), () => mulc(GP.ply, 0.6), true);
+      if (lod > 1) return; const at = (x, h, s, e) => { const q = hAt(x), cy = (q[1] + q[2]) / 2, ry = (q[2] - q[1]) / 2, t = clamp((h - cy) / ry, -1, 1), c = Math.sqrt(1 - t * t); return [x, h + t * e, s * (c * (q[3] + 0.01) + e * c)]; };
+      if (x0 < 1) { const w = lod ? 0.11 : 0.06, fr = mulc(GP.bg, 0.8); for (let i = 0; i + 1 < L.length && L[i] < 1.5; i++) { for (let j = 0; j < n; j++) { const y = Math.cos(-(lod > 1 ? 0 : Math.PI / n) + j / n * TAU); if (y < -0.05 || (lod && j & 1)) continue; const a = R[i][j], b = R[i + 1][j], N = [-(b[1] - a[1]) * 0.6, y, Math.sin(-Math.PI / n + j / n * TAU)], l = Math.hypot(N[0], N[1], N[2]); lath(G, a, b, w, N.map(q => q / l), fr); } if (!lod && i > 0) for (let j = 0; j < n; j++) { const a = R[i][j], k = R[i][(j + 1) % n], y = up(j); if (y < -0.12) continue; const N = [-0.35, y, Math.sin((j + 0.5) / n * TAU - Math.PI / n)], l = Math.hypot(N[0], N[1], N[2]); lath(G, a, k, w, N.map(q => q / l), fr, 0.02); } } }
+      for (const s of [-1, 1]) { for (const x of [4.76, 5.6, 6.94, 8.4, 9.76, 10.6]) if (x > x0 && x < x1) { const f = (u, w, e) => at(x + u * s, 2.22 + w, s, e); if (lod) bars(G, f, -0.14, 0.14, -0.14, 0.14, 0.012, GP.dark); else fan(G, f, 0.15, 8, 0.012, GP.dark); }
+        if (x0 < 13 && x1 > 13.6) rings(G, (u, w, e) => at(12.95 + u * s, 2.12 + w, s, e), [[0.68, GP.yel], [0.6, GP.blue], [0.36, GP.white], [0.22, GP.red]], lod); }
+      // the freight door to port behind the cockpit, let down as a ramp
+      if (x0 < 2.5 && x1 > 5.2) { const P = (x, h, e) => at(x, h, 1, e), dk = o && o.door ? GP.dark : mulc(GP.bg, 0.6); for (let i = 0; i < 3; i++) { const a = 1.3 + i * 0.52, b = a + 0.52; if (o && o.door) G.quad(P(2.62, a, 0.015), P(4.9, a, 0.015), P(4.9, b, 0.015), P(2.62, b, 0.015), dk); } if (!(o && o.door)) for (const q of [[2.62, 1.3, 2.62, 2.86], [4.9, 1.3, 4.9, 2.86]]) for (let i = 0; i < 3; i++) lath(G, P(q[0], lerp(q[1], q[3], i / 3), 0), P(q[2], lerp(q[1], q[3], (i + 1) / 3), 0), 0.05, [0, 0.2, 0.98], dk, 0.016); }
+    }
+    /** Its wing: straight behind, the leading edge swept back outside the wheels; flaps let down. */
+    const hWing = (s, from, to, lod) => { const Z = [[0.6, 5.9, 10.72, 2.86, 0.86], [3.4, 5.98, 10.72, 2.86, 0.84], [4.9, 6.18, 10.72, 2.93, 0.76], [8.4, 6.98, 10.72, 3.12, 0.55], [12.4, 8.2, 10.6, 3.34, 0.32], [13.1, 8.62, 10.35, 3.38, 0.2], [13.41, 9.1, 10.0, 3.4, 0.08]], at = z => { let i = 0; while (i + 2 < Z.length && Z[i + 1][0] < z) i++; const a = Z[i], b = Z[i + 1], t = clamp((z - a[0]) / (b[0] - a[0]), 0, 1); return a.map((v, k) => lerp(v, b[k], t)); }; const cut = lod > 1 ? [4.9, 13.1] : [3.4, ...HWS, 10.2, 12.4, 13.1, 13.41]; return [from, ...cut.filter(z => z > from + 0.05 && z < to - 0.05), to].map(at).map(q => [q[0] * s, q[1], q[2], q[3], q[4]]); };
+    function horsaWing(G, lod, s, from, to, v, full) {
+      const S = hWing(s, from, to, lod), mid = i => Math.abs(S[i][0] + S[i + 1][0]) / 2, st = (z, c, on) => on && z > 4.9 && z < 7.95 ? (lod > 1 ? mixc(GP.white, GP.black, 0.35) : Math.floor((z - 4.9) / 0.61) & 1 ? GP.black : GP.white) : c;
+      foil(G, lod, S, (i, q) => st(mid(i), mulc(lod > 1 ? camo(i, s > 0 ? 1 : 0, v, lod) : camo((mid(i) / 2.6 | 0) + (s > 0 ? 11 : 3), q > 2 ? 1 : 0, v + 3), q ? 1 : 0.94), full), i => st(mid(i), GP.night, true)); if (lod > 1) return; const Y = (z, x) => foilY(S, z, x);
+      for (const e of [[0.95, 4.2], [4.3, 8.3], [8.5, 13]]) { const a = Math.max(from, e[0]), b = Math.min(to, e[1]); if (b - a < 0.8) continue; const x = 9.75; lath(G, [x, Y(a, x), a * s], [x, Y(b, x), b * s], 0.07, [0, 1, 0], GP.dark, 0.012); lath(G, [x, Y(b, x), b * s], [10.68, Y(b, 10.68), b * s], 0.06, [0, 1, 0], GP.dark, 0.012); if (!lod && e[0] < 8) { const p = z => { const q = hAt(0); return [[9.7, 2.72 + z * 0.02, z * s], [10.45, 2.16 + z * 0.02, z * s]]; }, A = p(a), B = p(b); G.sheet([A[0], A[1], B[1], B[0]], GP.night); } }
+      if (to > 11 && from < 8) rings(G, (u, w, e) => { const z = 9.15 - u, x = 8.75 - w; return [x, Y(z, x) + e, z * s]; }, [[0.82, GP.blue], [0.36, GP.red]], lod);
+    }
+    function horsaTail(G, lod, v) {
+      plate(G, HFIN, 0, 0.3, [[1.87, 2.24, 2.75, 3.2, 3.95, 4.8, 5.42, 5.9, 6.18, 6.25], [1.87, 2.5, 3.2, 4.4, 5.6, 6.2], [1.9, 3.2, 5.2, 6.2]][lod], y => y > (v & 1 ? 4.3 : 3.3) ? GP.bg : GP.be, !lod);
+      for (const s of [-1, 1]) { foil(G, Math.max(1, lod), [[0.1, 17.42, 19.66, 4.02, 0.24], [4.4, 17.52, 19.6, 4.04, 0.18], ...(lod > 1 ? [[4.9, 17.8, 19.4, 4.04, 0.1]] : [[4.75, 17.7, 19.5, 4.04, 0.13], [4.92, 18.05, 19.2, 4.04, 0.05]])].map(q => [q[0] * s, q[1], q[2], q[3], q[4]]), i => camo(i, 6 + s, v), () => GP.night); if (lod > 1) continue;
+        lath(G, [18.75, 4.14, 0.3 * s], [18.75, 4.12, 4.7 * s], 0.06, [0, 1, 0], GP.dark, 0.06); G.bar([18.05, 1.95, 0.24 * s], [17.75, 3.94, 2.3 * s], 0.13, 0.08, GP.night); G.bar([18.6, 2.0, 0.2 * s], [18.6, 3.94, 2.3 * s], 0.1, 0.07, GP.night); lath(G, [19.05, 2.7, 0.13 * s], [18.85, 6.1, 0.07 * s], 0.06, [0, 0, s], GP.dark, 0.03);
+        if (!lod) for (const q of [[17.95, GP.red], [18.2, GP.white], [18.45, GP.blue]]) G.quad(s > 0 ? [q[0], 4.32, 0.17] : [q[0] + 0.24, 4.32, -0.17], s > 0 ? [q[0] + 0.24, 4.32, 0.17] : [q[0], 4.32, -0.17], s > 0 ? [q[0] + 0.24, 4.9, 0.16] : [q[0], 4.9, -0.16], s > 0 ? [q[0], 4.9, 0.16] : [q[0] + 0.24, 4.9, -0.16], q[1]); }
+    }
+    function horsaGear(G, lod, off) { const t = GP.night; if (!off) for (const s of [-1, 1]) { wheel(G, lod, HWHEEL, 0.44, 2.5 * s, 0.44, 0.3, s); if (lod > 1) { G.bar([HWHEEL, 0.5, 2.4 * s], [8.35, 2.5, 2.45 * s], 0.16, 0.16, t); continue; } G.bar([HWHEEL, 0.44, 2.3 * s], [8.35, 2.55, 2.4 * s], 0.15, 0.15, t); for (const x of [8.05, 9.2]) G.bar([HWHEEL, 0.46, 2.32 * s], [x, 0.98, 0.45 * s], 0.09, 0.08, t); }
+      wheel(G, Math.min(1, lod), 2.05, 0.29, 0, 0.29, 0.22, 1); if (lod > 1) return; G.bar([2.05, 0.3, 0.16], [2.1, 1.0, 0.05], 0.08, 0.08, GP.tube); G.box(3.1, 0.74, -0.14, 9.6, 0.8, 0.14, t); if (!lod) for (const x of [3.4, 5.4, 7.4, 9.3]) G.box(x - 0.06, 0.78, -0.08, x + 0.06, 0.93, 0.08, t); }
+    /** The mouth of a hull cut at x: a dark ring's inside, ribs and floor; `s` 1 looks to the tail, -1 to the nose. */
+    function horsaMouth(G, lod, x, s) { const R = hRing(x, lod), n = R.length, q = hAt(x), cy = (q[1] + q[2]) / 2; if (lod) { for (let i = 1; i + 1 < n; i++) s > 0 ? G.tri(R[0], R[i], R[i + 1], GP.dark) : G.tri(R[0], R[i + 1], R[i], GP.dark); return; }
+      const I = (d, k) => { const g = hAt(x - s * d), c = (g[1] + g[2]) / 2; return hRing(x - s * d, lod).map(p => [p[0], c + (p[1] - c) * k, p[2] * k]); }, A = s > 0 ? [I(0, 1), I(0, 0.93), I(2.6, 0.93), I(5.2, 0.9)] : [I(0, 1), I(0, 0.93), I(1.5, 0.92), I(3, 0.88)], c = [GP.ply, mulc(GP.ply, 0.55), mulc(GP.ply, 0.22)]; for (let i = 0; i < 3; i++) for (let j = 0; j < n; j++) { const k = (j + 1) % n, a = A[i], b = A[i + 1]; s > 0 ? G.quad(a[j], a[k], b[k], b[j], c[i]) : G.quad(a[k], a[j], b[j], b[k], c[i]); } const E = A[3]; for (let i = 1; i + 1 < n; i++) s > 0 ? G.tri(E[0], E[i], E[i + 1], GP.dark) : G.tri(E[0], E[i + 1], E[i], GP.dark);
+      const y = q[1] + 0.32, w = 0.92 * q[3]; G.quad(...(s > 0 ? [[x - 5, y, w], [x, y, w], [x, y, -w], [x - 5, y, -w]] : [[x, y, w], [x + 2.9, y + 0.4, w * 0.68], [x + 2.9, y + 0.4, -w * 0.68], [x, y, -w]]), mulc(GP.ply, 0.8)); }
+    function horsa(G, lod, st, v) {
+      const full = !(v & 1), at = (f) => { G.push(-HWHEEL, 0, 0); f(); G.pop(); }; if (st === 'burnt') { burnt(G, lod, 19.4, 26.8, 4.4, HWHEEL, v, false); return; }
+      const front = o => { horsaHull(G, lod, 0.02, HJ, v, o); for (const s of [-1, 1]) horsaWing(G, lod, s, 0.6, 13.41, v, full); };
+      if (st === 'whole') { at(() => { horsaHull(G, lod, 0.02, 19.4, v, { door: v & 2 }); for (const s of [-1, 1]) horsaWing(G, lod, s, 0.6, 13.41, v, full); horsaTail(G, lod, v); horsaGear(G, lod); if (v & 2) ramp(); }); return; }
+      function ramp() { if (lod < 2) G.sheet([[2.72, 0.05, 3.3], [4.8, 0.05, 3.3], [4.8, 1.24, 0.98], [2.72, 1.24, 0.98]], GP.ply); }
+      const s = v & 2 ? 1 : -1, tail = (x, y, z, yaw, tip, roll) => { G.push(x, y, z, yaw); const c = Math.cos(tip), n = Math.sin(tip), a = Math.cos(roll || 0), b = Math.sin(roll || 0); G.frame([0, 0, 0], [c, -n, 0], [n * a, c * a, b], cross([c, -n, 0], [n * a, c * a, b])); G.push(-HJ, -0.9, 0); horsaHull(G, lod, HJ, 19.4, v); horsaTail(G, lod, v); horsaMouth(G, lod, HJ, -1); G.pop(); G.pop(); G.pop(); };
+      if (st === 'off') { // eight bolts out, the control wires cut: the tail swung aside, two troughs for the jeep
+        at(() => { front({ door: v & 1 }); horsaMouth(G, lod, HJ, 1); horsaGear(G, lod); if (v & 1) ramp(); if (lod < 2) for (const k of [-0.62, 0.62]) { G.quad([HJ - 0.1, 1.2, k + 0.17], [HJ + 3.7, 0.08, k + 0.17], [HJ + 3.7, 0.08, k - 0.17], [HJ - 0.1, 1.2, k - 0.17], GP.ply); for (const e of [-0.17, 0.17]) G.bar([HJ - 0.1, 1.23, k + e], [HJ + 3.7, 0.12, k + e], 0.05, 0.12, mulc(GP.ply, 0.7)); } });
+        const j = hsh(v, 5, 1, 1), a = 0.3 + hsh(v, 3, 1, 1) * 0.55; tail(HJ - HWHEEL + 0.6 + j * 1.6, 0.05, s * (3.2 + j * 1.3), s * a, 0.1, 0); return; }
+      // broken: the nose stove in and splintered, a wing off at the wheels, the hull parted at the joint, the tail on its side
+      at(() => { G.frame([0, -0.62, 0], [1, 0.02, 0], [-0.02, 1, 0.06 * s], [0, -0.06 * s, 1]); horsaHull(G, lod, 0.02, HJ, v, { torn: 3 + v, smash: true }); if (lod < 2) horsaMouth(G, lod, HJ, 1); horsaWing(G, lod, s, 0.6, 13.41, v, full); horsaWing(G, lod, -s, 0.6, 4.1, v, full); if (lod < 2) for (let i = 0; i < 5; i++) G.sheet([[6.3 + i * 0.85, 2.6, -s * 4], [6.9 + i * 0.85, 2.9, -s * 4], [6.6 + i * 0.85, 2.6 + hsh(i, 1, v, 3) * 0.4, -s * (4.6 + hsh(i, 2, v, 3) * 0.9)]], GP.ply); G.pop(); });
+      G.push(0.8, -2.55, -s * 1.6, -s * 0.3); G.push(-HWHEEL, 0, 0); horsaWing(G, lod, -s, 4.5, 13.41, v, full); G.pop(); G.pop(); tail(HJ - HWHEEL + 1.4, 1.1, s * 0.8, -s * 0.5, 0.04, s * 1.15); if (lod < 2) { rags(G, -7, 0, 0, lod ? 5 : 14, GP.ply, v, 2.4); rags(G, 4, 0, 0, lod ? 3 : 8, GP.ply, v + 2, 2); G.frame([-5.4, 0.16, s * 3], [1, 0, 0], [0, 0.1, -0.995], [0, 0.995, 0.1]); wheel(G, lod, 0, 0, 0, 0.44, 0.3, 1); G.pop(); }
+    }
+
+    // --- a parachute as it fell: 28 feet of silk drawn into a long heap of folds, its lines run out to the harness (towards -x)
+    const CHUTE = { white: [[0.42, 0.42, 0.4], [0.35, 0.35, 0.335], [0.46, 0.46, 0.44]], camo: [[0.12, 0.125, 0.06], [0.075, 0.098, 0.048], [0.17, 0.142, 0.08]], red: [[0.3, 0.045, 0.035], [0.25, 0.038, 0.03], [0.34, 0.06, 0.045]], blue: [[0.05, 0.08, 0.22], [0.04, 0.066, 0.18], [0.07, 0.1, 0.26]], yellow: [[0.42, 0.29, 0.05], [0.36, 0.25, 0.04], [0.46, 0.33, 0.07]] };
+    function chute(G, lod, st, v) {
+      const K = CHUTE[st] || CHUTE.white, n = [7, 4, 3][lod], m = [12, 6, 2][lod], L = 2.9 - (v & 1) * 0.7, W = 1.5 + (v >> 1 & 1) * 0.5, H = 0.55 - (v & 1) * 0.12, h = (i, j) => hsh(i, j, v, 31);
+      const at = (i, j) => { const u = i / n * 2 - 1, q = j / m * 2 - 1, k = lod > 1 ? 1 : 2, w = W * Math.pow(1 - Math.pow(Math.abs(u), 2.4), 0.55) * (0.8 + h(Math.round((u + 1) * 3), 1) * 0.42) + 0.12, mid = 0.55 * Math.sin(u * 2.2 + v) * (1 - u * u), e = Math.abs(q) > 0.99 || i === 0 || i === n, r = j & 1 ? 1 : 0.42;
+        return [u * L + (h(j, 3) - 0.5) * (e ? 0.7 : 0.2) * (i === 0 ? 0.5 : 1), e ? 0.02 : H * Math.sqrt(1 - q * q) * (1 - 0.55 * u * u) * (lod ? 0.8 : r) * (0.72 + h(i * k, j + 40) * 0.6), mid - q * w]; };
+      for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const c = mulc(K[st === 'camo' ? h(i >> 1, (j / 2 | 0) + 20) * 3 | 0 : (j >> 1) % 3], 0.92 + h(i, j + 9) * 0.12); G.quad(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1), c); }
+      if (lod) return; const E = [-L - 5.2 - h(1, 4) * 1.6, 0.05, (h(2, 4) - 0.5) * 3]; for (let i = 0; i < 6; i++) { const A = at(0, 1 + i * 2), B = [(A[0] + E[0]) / 2, 0.05, lerp(A[2], E[2], 0.5) + (h(i, 6) - 0.5) * 0.7]; A[1] = 0.05; lath(G, A, B, 0.035, [0, 1, 0], K[0]); lath(G, B, E, 0.035, [0, 1, 0], K[0]); } G.obox([E[0] - 0.1, 0.09, E[2]], [0.24, 0.09, 0.16], h(3, 4) * 3, GP.in, 0);
+    }
+
+    // --- one of each, shaded by what it stands in the light of itself, kept for the next map
+    const GTPL = {}, GKIND = { waco: { f: waco, s: ['open', 'open', 'open', 'shut', 'open', 'broken', 'open', 'shut'], v: { open: [1], shut: [0], broken: [0, 3], burnt: [1] }, len: 14.7, w: 1.78 }, horsa: { f: horsa, s: ['off', 'off', 'whole', 'off', 'off', 'whole', 'broken', 'off'], v: { off: [1, 2], whole: [0], broken: [3], burnt: [0] }, len: 20.4, w: 2.5 }, chute: { f: chute, s: ['camo', 'camo', 'white', 'camo', 'white', 'camo', 'blue', 'camo', 'red', 'yellow', 'camo'], v: { camo: [0, 1] }, len: 0, w: 0 } };
+    function gliderTpl(k, s, v) {
+      const id = k + ':' + s + ':' + v; if (GTPL[id]) return GTPL[id]; const L = [0, 1, 2].map(l => { const G = new Geo(l ? 1024 : 6144, l); G.plain(() => GKIND[k].f(G, l, s, v)); return G; }), b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
+      for (let i = 0; i < L[0].n * 3; i++) { const q = i % 3, p = L[0].P[i]; if (p < b[q]) b[q] = p; if (p > b[q + 3]) b[q + 3] = p; }
+      const V = new Vox(b[0], Math.min(0, b[1]), b[2], b[3], b[4], b[5]); V.add(L[0]); V.cache = new Uint8Array(V.a.length * 6); for (const G of L) { V.shade(G); smooth(G); } V.cache = null;
+      return (GTPL[id] = L.map(G => ({ n: G.n, ni: G.ni, P: G.P.slice(0, G.n * 3), N: G.N.slice(0, G.n * 3), C: G.C.slice(0, G.n * 3), I: G.I.slice(0, G.ni) })));
+    }
+    /** A finished piece laid into `G` through the frame (O; X, Y, Z), its colours times k. */
+    function stamp(G, t, O, X, Y, Z, k) { G._need(t.n, t.ni); const b = G.n * 3, o = G.n, P = t.P, N = t.N, C = t.C; for (let j = 0; j < t.n * 3; j += 3) { const x = P[j], y = P[j + 1], z = P[j + 2], a = N[j], c = N[j + 1], e = N[j + 2], q = b + j; for (let i = 0; i < 3; i++) { G.P[q + i] = O[i] + X[i] * x + Y[i] * y + Z[i] * z; G.N[q + i] = X[i] * a + Y[i] * c + Z[i] * e; G.C[q + i] = C[j + i] * k; } } for (let j = 0; j < t.ni; j++) G.I[G.ni + j] = t.I[j] + o; G.n += t.n; G.ni += t.ni; }
+    const gliderOf = it => { const K = GKIND[it.k] || GKIND.waco, seed = it.seed === undefined ? (Math.round(it.x * 13) * 7919 + Math.round(it.z * 13) * 104729) >>> 0 : it.seed >>> 0; const s = it.s || K.s[Math.floor(hsh(seed, 1, 2, 3) * K.s.length)]; return { k: GKIND[it.k] ? it.k : 'waco', s, v: it.v !== undefined ? it.v & 3 : (l => l[Math.floor(hsh(seed, 4, 5, 6) * l.length)])(K.v[s] || [2, 3]), a: it.a === undefined ? hsh(seed, 7, 8, 9) * 360 : +it.a, seed, K }; };
+    /** The cells its hull stands on, [[x, z], ...] from the nose to the tail (for whatever cover the map lays there; the wings are over a man's head). */
+    L122.gliderCells = function (it) { const q = gliderOf(it), a = q.a * Math.PI / 180, d = [-Math.sin(a) / CELL, Math.cos(a) / CELL], out = []; if (!q.K.len || q.s === 'burnt') return out; const f = q.k === 'waco' ? WWHEEL : HWHEEL, end = q.s === 'off' ? HJ : q.K.len; for (let m = 0.8; m < end; m += 1.5) { const x = Math.floor(it.x + d[0] * (m - f)), z = Math.floor(it.z + d[1] * (m - f)), l = out[out.length - 1]; if (!l || l[0] !== x || l[1] !== z) out.push([x, z]); } return out; };
+    const GSHOW = [{ k: 'waco', x: -4, z: -3, a: 200, s: 'open', seed: 1 }, { k: 'waco', x: 2, z: -3.4, a: 160, s: 'shut', seed: 5 }, { k: 'waco', x: 7.5, z: -3, a: 215, s: 'broken', seed: 2 }, { k: 'horsa', x: -4.5, z: 3.5, a: 190, s: 'off', seed: 1 }, { k: 'horsa', x: 1.5, z: 3.2, a: 170, s: 'whole', seed: 3 }, { k: 'horsa', x: 8, z: 3.4, a: 200, s: 'broken', seed: 2 }, { k: 'chute', x: -1.2, z: -0.2, a: 30, s: 'white', seed: 1 }, { k: 'chute', x: 0.2, z: 0.4, a: 70, s: 'camo', seed: 2 }, { k: 'chute', x: 4.6, z: 0.1, a: 110, s: 'red', seed: 3 }];
+    /** How one stands: its foot O and its axes X (to the tail), Y, Z (to port), metres from the record's middle, tilted to the ground as it is drawn. */
+    function gliderPose(r, it, q) {
+      const T = r.S.terrain, x = (it.x - (r.opts.cx || 0)) * CELL, z = (it.z - (r.opts.cz || 0)) * CELL, gy = (u, v) => { const X = r.mid[0] + u * U, Z = r.mid[1] + v * U; return ((L122.groundAt ? L122.groundAt(T, X, Z) : T.heightAt(X, Z)) - r.baseY) / U; };
+      const a = q.a * Math.PI / 180, X = [-Math.sin(a), Math.cos(a)], Z = [-Math.cos(a), -Math.sin(a)], big = q.k !== 'chute', e = big ? 5 : 1.6, f = big ? 3.5 : 1.4, p = (m, n) => gy(x + X[0] * m + Z[0] * n, z + X[1] * m + Z[1] * n), A = p(e, 0), B = p(-e, 0), C = p(0, f), D = p(0, -f), sx = (A - B) / (2 * e), sz = (C - D) / (2 * f), lx = Math.hypot(1, sx), ax = [X[0] / lx, sx / lx, X[1] / lx], k = ax[0] * Z[0] + ax[1] * sz + ax[2] * Z[1], az = [Z[0] - ax[0] * k, sz - ax[1] * k, Z[1] - ax[2] * k], lz = Math.hypot(az[0], az[1], az[2]); for (let i = 0; i < 3; i++) az[i] /= lz;
+      return { O: [x, Math.max(p(0, 0), (A + B + C + D) / 4) - (big ? 0.03 : 0), z], X: ax, Y: cross(az, ax), Z: az, h: X, w: Z, gy };
+    }
+    /** The ruts of its wheels, over field and meadow: not on a road, not through water or a house. */
+    function gliderRuts(G, r, it, q, p) {
+      const run = q.k === 'chute' || q.s === 'burnt' ? 0 : it.run === undefined ? 45 + hsh(q.seed, 14, 1, 1) * 70 : +it.run; if (!run) return; const T = r.S.terrain, w = 0.17, bend = (hsh(q.seed, 15, 1, 1) - 0.5) * 0.5, O = p.O, y = (m, n) => { const c = bend * m * m / 160, x = O[0] + p.h[0] * m + p.w[0] * (n + c), z = O[2] + p.h[1] * m + p.w[1] * (n + c); return [x, p.gy(x, z) + 0.06, z]; };
+      const ok = P => { const gx = worldToCell(r.mid[0] + P[0] * U), gz = worldToCell(r.mid[1] + P[2] * U); if (gx < 1 || gz < 1 || gx >= GRID - 1 || gz >= GRID - 1 || (r.S.has && r.S.has(gx, gz))) return false; if (typeof typeKin === 'undefined' || !T.type) return true; const t = T.type[gz * GRID + gx]; return t !== TYPE.muddytrack && /^(grass|mud|sand|crops|snow|marsh|ash)$/.test(typeKin(t)); };
+      for (const n of q.k === 'horsa' ? [-2.5, 0, 2.5] : [-1.78, 1.78]) for (let m = 1; m < run; m += 6) { const b = Math.min(run, m + 6), P = [y(m, n + w), y(b, n + w), y(b, n - w), y(m, n - w)]; if (ok(P[0]) && ok(P[1]) && P.every(q => q[1] === q[1])) G.poly(P, mulc([0.175, 0.135, 0.083], 0.88 + hsh(q.seed, m | 0, n | 0, 2) * 0.25)); }
+    }
+    const GLV = { waco: [30, 100], horsa: [30, 105], chute: [13, 42] };      // world units from the eye to where the middling and the far level take over
+    let GMAT = null, GRUT = null;
+    /** Paint in the shade: the game leaves it a tenth of the sky it has out of doors (houses, trees and ground each lift their own), and a glider is all
+     *  flank and underside. The sky's share up to five times, never above two fifths of the sun (so nothing glows at night or under cloud), and what a sunlit
+     *  field throws back from below. In the vertex stage: nothing to a frame. */
+    const gliderSky = s => { s.vertexShader = s.vertexShader.replace('#include <lights_lambert_vertex>', `#include <lights_lambert_vertex>
+#if NUM_DIR_LIGHTS > 0
+      {
+        vec3 up122 = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), in122 = ambientLightColor;
+#if NUM_HEMI_LIGHTS > 0
+        in122 += 0.5 * (hemisphereLights[0].skyColor + hemisphereLights[0].groundColor);
+#endif
+        vIndirectFront *= clamp(0.42 * dot(directionalLights[0].color, vec3(1.0)) / max(dot(in122, vec3(1.0)), 1e-4), 1.0, 5.0);
+        vIndirectFront += vec3(0.30, 0.25, 0.17) * directionalLights[0].color * max(dot(directionalLights[0].direction, up122), 0.0) * (0.5 - 0.5 * dot(normalize(transformedNormal), up122));
+      }
+#endif`); };
+    /** The field in the game. -> false where there are no instances to be had (the sheet in node and Blender: `parts` below). */
+    function gliderLay(g, r) {
+      const T = root.THREE, items = r.opts.items; if (!items || !T.InstancedMesh) return false;
+      if (!GMAT) { const P = root.PaintedMaterial || T.MeshLambertMaterial; GMAT = new P({ vertexColors: true }); GMAT.onBeforeCompile = gliderSky; GRUT = new P({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6 }); }
+      const kinds = new Map(), top = new T.Group(), ruts = new Geo(4096), W = CHUTE.white[0]; top.name = 'landmark122:landing_ground'; top.matrixAutoUpdate = false;
+      for (const it of items) {
+        const q = gliderOf(it), dyed = q.k === 'chute' && q.s !== 'camo', s = dyed ? 'white' : q.s, id = q.k + ' ' + s + ' ' + q.v, p = gliderPose(r, it, q), b = 0.9 + hsh(q.seed, 11, 12, 13) * 0.22, d = dyed ? (CHUTE[q.s] || CHUTE.white)[0] : W; gliderRuts(ruts, r, it, q, p);
+        if (!kinds.has(id)) kinds.set(id, { k: q.k, s, v: q.v, a: [] }); kinds.get(id).a.push({ l: -1, c: d.map((v, i) => v / W[i] * b), m: [...p.X, 0, ...p.Y, 0, ...p.Z, 0, r.mid[0] + p.O[0] * U, r.baseY + p.O[1] * U, r.mid[1] + p.O[2] * U, 1] });
+      }
+      const mesh = (geo, l, n, id) => { const im = new T.InstancedMesh(geo, GMAT, n); im.instanceColor = new T.InstancedBufferAttribute(new Float32Array(n * 3), 3); im.count = 0; im.visible = false; im.castShadow = l < 2; im.receiveShadow = true; im.frustumCulled = false; im.matrixAutoUpdate = false; im.raycast = function () {}; im.name = 'landmark122:' + id + ' ' + l; top.add(im); return im; };
+      const geo = t => { const n = t.n * 3, P = new Float32Array(n), N = new Int8Array(n), C = new Uint8Array(n); for (let i = 0; i < n; i += 3) { const l = 127 / (Math.sqrt(t.N[i] * t.N[i] + t.N[i + 1] * t.N[i + 1] + t.N[i + 2] * t.N[i + 2]) || 1); for (let k = i; k < i + 3; k++) { P[k] = t.P[k] * U; N[k] = Math.round(t.N[k] * l); C[k] = Math.min(255, t.C[k] * 255); } } const o = new T.BufferGeometry(); o.setAttribute('position', new T.BufferAttribute(P, 3)); o.setAttribute('normal', new T.BufferAttribute(N, 3, true)); o.setAttribute('color', new T.BufferAttribute(C, 3, true)); o.setIndex(new T.BufferAttribute(new Uint16Array(t.I), 1)); return o; };
+      r.tris = r.trisMid = r.trisLo = r.draws = 0; for (const [id, K] of kinds) { const t = gliderTpl(K.k, K.s, K.v), n = K.a.length; K.im = t.map((q, l) => mesh(geo(q), l, n, id)); r.tris += t[0].ni / 3 * n; r.trisMid += t[1].ni / 3 * n; r.trisLo += t[2].ni / 3 * n; r.draws++; }
+      if (ruts.ni) { for (let i = 0; i < ruts.n; i++) { ruts.P[i * 3] += r.D.w * CELL / 2; ruts.P[i * 3 + 2] += r.D.d * CELL / 2; } const m = new T.Mesh(toWorld(r, ruts), GRUT); m.position.set(r.mid[0], r.baseY, r.mid[1]); m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); m.raycast = function () {}; m.name = 'landmark122:ruts'; top.add(m); r.draws++; }
+      /** Every glider to the level of its distance, a tenth of it to spare before it goes back; looked at again when the eye has moved four metres. */
+      let was = null; r.kinds = kinds; r.sort = cam => {
+        const p = cam && cam.position, fix = r.opts.lod | 0; if (p) { if (was && Math.abs(p.x - was[0]) + Math.abs(p.y - was[1]) + Math.abs(p.z - was[2]) < 1) return; was = [p.x, p.y, p.z]; }
+        for (const K of kinds.values()) {
+          const [d1, d2] = GLV[K.k]; let turn = false; for (const e of K.a) { const d = p ? Math.hypot(e.m[12] - p.x, e.m[13] - p.y, e.m[14] - p.z) : 0, l = !p ? fix : d < d1 * (e.l === 0 ? 1.1 : 1) ? 0 : d < d2 * (e.l === 0 || e.l === 1 ? 1.1 : 1) ? 1 : 2; if (l !== e.l) { e.l = l; turn = true; } } if (!turn) continue;
+          const n = [0, 0, 0]; for (const e of K.a) { const i = n[e.l]++, im = K.im[e.l]; im.instanceMatrix.array.set(e.m, i * 16); im.instanceColor.array.set(e.c, i * 3); } K.im.forEach((im, l) => { im.count = n[l]; im.visible = n[l] > 0; if (n[l]) { im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; } });
+        }
+      };
+      if (!L122.group || L122.group.parent !== g.scene) { L122.group = new T.Group(); L122.group.name = 'landmarks122'; L122.group.matrixAutoUpdate = false; g.scene.add(L122.group); } L122.group.add(top); top.updateMatrixWorld(true); L122._meshes.push(top); r.chunks = null; r.sort(g.camera); return true;
+    }
+    L122.define('landing_ground', {
+      name: 'Landing ground', city: 'groesbeek', w: 2, d: 2, h: 6.3, ruin: 0.5, flat: true, low: true, reach: 14, lodAt: [0, 10, 75], lay122: gliderLay, seat: r => { if (!isFinite(r.baseY)) r.baseY = r.baseH = 0; },
+      fig: { wacoSpan: 25.5, wacoLength: 14.7, wacoChord: 3.2, wacoHull: '1.96 x 2.07', horsaSpan: 26.8, horsaLength: 20.4, horsaHull: 2.35, canopy: 'a flat circle of 8.5 m, fallen in', src: 'PG-2A three-view (USAF, public domain); Airspeed Horsa DP726 from the side; IWM oblique of Ranville, 6 June 1944: .claude/wip122/landmarks2/NOTES.md' },
+      parts: r => [['field', (G, lod) => { const h = r.D.w * CELL / 2; for (const it of r.opts.items || GSHOW) { const q = gliderOf(it), p = gliderPose(r, it, q); G.push(h, 0, h); if (!lod) G.deck(() => gliderRuts(G, r, it, q, p)); G.pop(); stamp(G, gliderTpl(q.k, q.s, q.v)[lod], [p.O[0] + h, p.O[1], p.O[2] + h], p.X, p.Y, p.Z, 0.9 + hsh(q.seed, 11, 12, 13) * 0.22); } }]],
+    });
+    /** A landing ground: every glider and canopy of the map in one call (cells), WHERE THE MAP LAYS ITS HOUSES, not where it draws (a hull is cover).
+     *  -> the record, or null when there is nothing to lay. `cover: false` in `opts`: drawn only. */
+    L122.gliders = function (game, items, opts) {
+      const L = (items || []).filter(q => q && isFinite(q.x) && isFinite(q.z)); if (!L.length) return null; let a = 1e9, b = -1e9, c = 1e9, d = -1e9; for (const q of L) { a = Math.min(a, q.x); b = Math.max(b, q.x); c = Math.min(c, q.z); d = Math.max(d, q.z); }
+      const cx = Math.max(1.5, (a + b) / 2), cz = Math.max(1.5, (c + d) / 2), p = L122.place(game, 'landing_ground', cx, cz, { drawOnly: true, turn: 0, level: 0, items: L, cx, cz }); if (!p) return null;
+      if (!opts || opts.cover !== false) { const H = L122.hulls122 || (L122.hulls122 = new Map()); for (const it of L) { const v = it.k === 'horsa' ? 0.32 : 0.28; for (const [x, z] of L122.gliderCells(it)) for (const e of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + e[0], Z = z + e[1], i = Z * GRID + X; if (X >= 0 && Z >= 0 && X < GRID && Z < GRID) H.set(i, Math.max(H.get(i) || 0, v)); } } }
+      return p.rec;
+    };
+    }
   })();
   // ======================================================= END MARKET GARDEN
 })(window);

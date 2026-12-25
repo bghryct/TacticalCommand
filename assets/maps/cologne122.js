@@ -34,10 +34,15 @@
         // Kaiser-Wilhelm-Ring by the Christophstrasse (the 3rd Armored's sector; the Rudolfplatz was the 104th Division's). The
         // garrison's front is one or two blocks inside, 160 to 220 m off, and it stands in depth from there; posts of its own hold the
         // station and the cathedral square, the Neumarkt and the Eigelstein Gate. All seven objectives are its own at the start.
+        // AN OUTPOST (main, 25 Dec; before it the first shot fell after three minutes): the machine-gun group in the house on the north side of the
+        // Friesenstrasse, a hundred metres in front of the line and 136 m outside the American start area, of which none of its windows sees
+        // anything; they look along the street, from thirty metres past the start line on. That there were such posts, snipers and roadblocks in the ruins in front
+        // of a thin line, is the source's; this house is ours. Who (`who`), where (the middle of the zone), which way it looks (`face`, radians).
         1: [r(-1010, -200, -860, 120), r(-1010, 120, -720, 520)],
-        2: [r(-556, -220, 700, 330, true), r(-640, -220, -556, -40, true), r(140, -80, 420, 170, true, 'flank'), r(-480, -720, -280, -560, true, 'flank'), r(180, 700, 340, 855, true, 'flank')],
+        2: [r(-556, -220, 700, 330, true), r(-640, -220, -556, -40, true),
+          Object.assign(r(-740, -110, -691, -46, true, 'outpost'), { who: 'MG-Gruppe', face: -0.785 }), r(140, -80, 420, 170, true, 'flank'), r(-480, -720, -280, -560, true, 'flank'), r(180, 700, 340, 855, true, 'flank')],
       },
-      // WHO FOUGHT HERE: 135 men and 8 tanks against 59 and a Panther (main, 25 Dec: two to three attackers for a defender of a held town; it was
+      // WHO FOUGHT HERE: 135 men and 8 tanks against 58, a PaK and a Panther (main, 25 Dec: two to three attackers for a defender of a held town; it was
       // 62 against 94, and the attack took nothing in eleven battles). The sources give the garrison as about two weak regiments in the whole
       // city and an American corps against them, and no strength for these streets: which number is sourced and which is ours is in
       // .claude/wip122/cityb/NOTES.md, COLOGNE'S FORCES. Two platoons, the company's headquarters, a squad of engineers, two 81 mm mortars, an
@@ -87,13 +92,13 @@
       d(42, 126, 1, ['pershing'].concat(men('sherman', 3)));                                    // E Company and the Pershing
       d(11, 175, 1, ['usofficer', 'usmedic', 'usfo', 'ussmg', 'ussmg', 'usmortar', 'usmortar'].concat(men('usrifle', 14)));      // headquarters, the observer, the 81 mm mortars
       // the garrison: the Volksgrenadiers on the Christophstrasse and the Friesenstrasse, the Volkssturm at the Zeughaus and the courts, at the
-      // station and the cathedral, and a post each at the Neumarkt and the Eigelstein Gate
+      // station and the cathedral, a post at the Eigelstein Gate, and the outpost on the Friesenstrasse (it was the Neumarkt's)
       d(86, 138, 2, ['germp40', 'gersani', 'schreck', 'pak75', 'gervolks'].concat(men('gerstg44', 7)));                          // the platoon's headquarters, a group, a Panzerschreck, the PaK
       d(72, 204, 2, ['mg42', 'mg42', 'schreck', 'panzerfaust', 'gersniper'].concat(men('gerstg44', 6), men('gervolks', 5)));     // the other group and the machine guns
       d(108, 192, 2, ['germp40', 'germp40', 'gersani', 'mg34', 'panzerfaust', 'panzerfaust'].concat(men('gervolks', 7)));
       d(216, 178, 2, men('gervolks', 10));
       d(240, 175, 2, ['panther']);                                                              // by the station bridge in the Trankgasse
-      d(118, 284, 2, ['germp40', 'mg34', 'panzerfaust', 'panzerfaust']);
+      d(51, 194, 2, ['germp40', 'mg34', 'panzerfaust', 'panzerfaust']);
       d(212, 48, 2, ['germp40', 'mg34', 'panzerfaust', 'panzerfaust']);
     },
     objectives: function (o) {

@@ -1637,6 +1637,8 @@ body.fpv #tacMap { display: none !important; }
 <script src="assets/maps/stalingrad122.js"></script>   <!-- (round 122) Stalingrad, September-November 1942, the centre from the railway to the Volga: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script src="assets/maps/nijmegen122.data.js"></script>
 <script src="assets/maps/nijmegen122.js"></script>   <!-- (round 122) Nijmegen, 17-20 September 1944, both Waal bridges and the town between them: window.CITY_MAPS122 (`ready: false` until judged) -->
+<script src="assets/maps/groesbeek122.data.js"></script>
+<script src="assets/maps/groesbeek122.js"></script>   <!-- (round 122) Groesbeek, 18-20 September 1944, the landing ground under the Reichswald: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script>
 'use strict';
 /* ============================================================================
@@ -36267,7 +36269,7 @@ class Unit {
     this._vdV = undefined; this._aiInitT = undefined; this._incomingT = undefined; this._bzStamp = undefined;
     this._fireArcs = undefined; this._charging = undefined; this._contactT = undefined; this._contactAt = undefined; this._shot119 = undefined; this._wH122 = undefined; this._wHT122 = undefined; this._wDown122 = undefined; this._wWas122 = undefined; this._rush122 = undefined; this._keep122 = undefined; this._cel122 = undefined; this._celIn122 = undefined;
     this._fearWhy = undefined; this._aiSmokeT = undefined; this._maskT = undefined; this._maskBear = undefined;
-    this._tracerN = undefined; this._pathPartial = undefined; this.limbered = undefined; this.setupT = undefined;
+    this._tracerN = undefined; this._pathPartial = undefined; this._garT122 = undefined; this._kept122 = false; this.limbered = undefined; this.setupT = undefined;
     this.crew = undefined; this.maxCrew = undefined; this._limberIdleT = undefined; this._gpOf = undefined;
     this._gp = undefined; this._gunL = undefined; this._gunAim = undefined; this._reg = undefined; this._call122 = undefined; this._laid122 = undefined; this._burstLeft = undefined;
     this._shellScanT = undefined; this._softScanT = undefined; this._softT = undefined; this._shellT = undefined;
@@ -37671,6 +37673,7 @@ class Unit {
     // has to live. See `_refuseReason`.
     const no = this._refuseReason(wx, wz, mode);
     if (no) { if (!this._byAI()) this._lastOrderT = this.game.time; this._refuse(no); return; }
+    if (this.game.stayIn122 === true && this._garT122 !== undefined) { if (this.team === this.game.playerTeam && !this._byAI()) this._garT122 = undefined; else if (this._keepsIn122(wx, wz)) return; }   // (round 122) the player's word takes him out, a rule of the computer's does not
     this._strSpot = null;                // gives up any reserved position in a building
     this._gunSpot = null;                // …and any claim on a gun line
     if (!this._byAI()) this._lastOrderT = this.game.time;   // a DIRECT order suspends the autopilot for a while
@@ -37759,6 +37762,7 @@ class Unit {
    *  is deliberately sending this man upstairs. The route out of a building is
    *  found the same way as the route into one: the search knows the stairs. */
   _setPathTo(wx, wz, wlvl) {
+    if (this.game.stayIn122 === true && this._garT122 !== undefined && this._keepsIn122(wx, wz)) { this.path = []; this.pathIdx = 0; this._pathPartial = false; this._kept122 = true; this._releaseMove(); return; }
     // WHO MOVES A TANK: A CENSUS, AND A COMMITMENT THAT DID NOT HELP.
     //
     // THREE separate systems order every tank to move, several times a second.
@@ -37868,6 +37872,33 @@ class Unit {
     this._pathPartial = this.game.pathfinder.lastPartial;
     this._noRoute = path.length ? null
       : { wx, wz, px: this.pos.x, pz: this.pos.z, until: this.game.time + PATH_FAIL_RETRY };
+  }
+
+  /** (round 122, `stayIn122`) A GARRISON STAYS IN ITS HOUSE WHILE THE ENEMY IS ABOUT. Nobody orders the men of a held house into the street: a
+   *  dash for cover, a walk to a shaken mate, a window across the road, closing up on the section do, each for its own good reason. Measured
+   *  (INTEGRATE2, Arnhem's bridge): out of doors 14 % of the time, and 62 of the 88 fell there; Ortona 42 of 49 (main). So a man of a section that
+   *  holds prepared ground in a town (`Game._udGarrison119` stamps him, twice a second) who stands in a house gets no way out of it from any of
+   *  those rules, as long as an enemy is known within 160 m or he was shot at in the last 20 s. He may go: when his section has another task (no
+   *  stamp any more), on the player's word, broken or running, in an assault, a medic, and when the house burns near him or his floor is gone.
+   *  The house he is kept in, or 0. */
+  _keptHouse122() {
+    const g = this.game, now = g.time, t = this._garT122, S = g.structures;
+    if (t === undefined || !(t <= now && now - t < 1.5) || !S || !S.any || this.def.vehicle || this.downed || this.surrendered || this._assault || /medic/.test(this.type || '')) return 0;
+    if (((CCSTATE[this.ccState] || CCSTATE.steady).rank | 0) >= 5) return 0;
+    const L = this.lvl | 0, gx = worldToCell(this.pos.x), gz = worldToCell(this.pos.z);
+    if (!S.has(gx, gz) || S.insideAt(gx, gz, L) < 0.5) return 0;
+    const h = g._house117(gx, gz); if (!h || !g._strSpotSound((L * GRID + gz) * GRID + gx)) return 0;
+    if (S.fires) for (const f of S.fires) if (Math.abs(f.gx - gx) <= 3 && Math.abs(f.gz - gz) <= 3) return 0;
+    if (now - (this._attackedT || -99) > 20 && !g._knownFoeAt(this.team, this.pos.x, this.pos.z, SHUFFLE_R, 25)) return 0;
+    return h;
+  }
+  /** Is this place outside the house he is kept in? */
+  _keepsIn122(wx, wz) {
+    const h = this._keptHouse122(); if (!h) return false;
+    const g = this.game, x = worldToCell(wx), z = worldToCell(wz);
+    if (g.structures.has(x, z) && g._house117(x, z) === h) return false;
+    g._keptN122 = (g._keptN122 | 0) + 1;
+    return true;
   }
 
   /** Finish a move whose route has gone (see the rule in `update`). Close to
@@ -38036,6 +38067,11 @@ class Unit {
     // Two riflemen on Villers-Bocage stood like that for thirty minutes, one of
     // them 0.37 u from where he had been sent. A dash for cover is not this —
     // it carries `_coverGoal` and resumes on its own.
+    // (round 122, `stayIn122`) kept in his house: whatever sent him out has set him going without a way; he stands where he stood, at his window
+    if (this._kept122) {
+      this._kept122 = false;
+      if (!this.path.length) { if (this.state === 'move' || this.state === 'advance') { this.state = 'idle'; this.explicit = false; } this._coverGoal = null; this._rally = null; this.anchor.copy(this.pos); this.hold = true; if (this.posture === 'normal') this.posture = 'defend'; }
+    }
     if (this.state === 'move' && !this.path.length && !this._assault && !this._coverGoal
         && !this._enterTarget && !this._boardTarget && !(this.queue && this.queue.length)
         && !(this.game.fpv && this.game.fpv.unit === this)) {
@@ -40069,6 +40105,7 @@ class Unit {
     const alarm = (game.alarms && game.alarms[this.team]) || null;
     if (this._underAI() && this.state === 'idle' && !this.target && !this.hold && !this._vpGuard
       && !(this._gunSpot && this._gunSpot.s122 != null)   // (round 122, `drill122`) his place in a house assault is his: he does not walk to the noise
+      && !(this.game.drill122 === true && window.Buildings122.bound(this))   // …nor one of the storm party, at the wall or in the house
       && this.def.kind !== 'atgun' && !this.def.towed   // gun crews hold their lane, they don't chase noises
       && alarm && game.time - alarm.t < 12
       && (game.alarm122 !== true || game._alarm122(this, alarm))) {   // (round 122) not by himself: his section's task holds him, or his section goes as one
@@ -40327,6 +40364,7 @@ class Unit {
     }
   }
   _kiteFrom(t) {
+    if (this.game.drill122 === true && window.Buildings122.bound(this)) return;   // (round 122) of a storm party: in, not back
     this.repathT -= 0.25;
     if (this.repathT > 0) return;
     const dx = this.pos.x - t.pos.x, dz = this.pos.z - t.pos.z;
@@ -40340,6 +40378,7 @@ class Unit {
     if (this._cel122 && this._cel122.st < 2) return true;   // (round 122, `cellar122`) he is going down to the cellar, or in it: that is his reaction
     if (!this.alive || this.explicit || this.digT > 0) return false;
     if (this._rush122 && this.game.drill122 === true && window.Buildings122.rushing(this)) return false;   // (round 122) on the rush to a house's wall he does not lie down short of it
+    if (this.game.drill122 === true && window.Buildings122.bound(this)) return false;   // …nor look for cover outside the house he is taking
     const g = this.game, now = g.time;
     // (round 118, fifth cover pass) BEFORE THE HOLD BELOW: a man on his way out of a fire, or out of a mortar's
     // beaten zone, keeps going — the pinned and cowering branches lay him flat and empty his path every think.
@@ -41199,6 +41238,7 @@ class Unit {
 
   _aiInitiative() {
     const g = this.game, now = g.time;
+    if (this.game.drill122 === true && window.Buildings122.bound(this)) return false;   // (round 122) he has a house to take
     if (this.digT > 0 || this.path.length || this.garrison || this.embarkedIn || this.immobilized) return false;
     if (now - (this._aiInitT || -99) < 1.5) return false;
     this._aiInitT = now;
@@ -41682,6 +41722,7 @@ class Unit {
   }
   _returnToAnchor() {
     if (this._ccResumeMove()) return;
+    if (this.game.drill122 === true && window.Buildings122.bound(this)) { this.state = this.path.length ? 'move' : 'idle'; this.anchor.copy(this.pos); return; }   // (round 122) the house he takes is where he belongs
     // Back to his SECTION if he has one, otherwise to wherever he was told to
     // be. A man who has been pulled off by a target rejoins his section, not
     // the patch of grass he happened to be standing on when he acquired it.
@@ -43968,12 +44009,6 @@ class Unit {
     const dx = wp.x - this.pos.x, dz = wp.z - this.pos.z;
     const d = hyp(dx, dz);
     let arrive = wp.tight ? 0.15 : this.pathIdx === this.path.length - 1 ? 0.3 : 0.6;
-    // (round 122, `turnIn122`; the cause found by INTEGRATE2) IN A HOUSE A POINT IS REACHED WHEN HE STANDS ON IT. A way is proven from the middle
-    // of one cell to the middle of the next through a doorway of 98 cm; with 0.6 u to spare he was "there" 0.6 m behind the door, turned for
-    // the next point, which lay back past that wall, was led to the same door again, and so for minutes: three men on one spot for four.
-    if (arrive > 0.2 && this.game.turnIn122 === true && !this.def.vehicle) {
-      const S = this.game.structures; if (S && S.any && S.has(worldToCell(wp.x), worldToCell(wp.z))) arrive = 0.2;
-    }
     // (round 122, `legs122`) near a house he turns for the next point when the way to it is free from where he stands, not before
     if (arrive > 0.15 && d < arrive && d >= 0.15 && this.game.legs122 === true && !this.def.vehicle && this.pathIdx < this.path.length - 1) {
       const S = this.game.structures, q = this.path[this.pathIdx + 1], L = this.lvl | 0;
@@ -48798,6 +48833,9 @@ class Unit {
       const f120 = this._coverFrom, pc120 = window.Bridges120.coverAt(gx, gz, f120 ? f120.x : undefined, f120 ? f120.z : undefined);
       if (pc120 > 0) cov = 1 - (1 - cov) * (1 - pc120);
     }
+    // (round 122) the hull of a glider on its landing ground: `Landmarks122.gliders` (null on every other map)
+    const hl122 = typeof window !== 'undefined' && window.Landmarks122 && window.Landmarks122.hulls122, hc122 = hl122 ? hl122.get(gz * GRID + gx) : 0;
+    if (hc122 > 0) cov = 1 - (1 - cov) * (1 - hc122);
     // Standing crop and brush are soft cover — worth less than a wall, but the
     // reason a man crawls into a wheat field instead of across it.
     if (this.game.foliage) {
@@ -63543,7 +63581,9 @@ class Game {
     const S = this.structures, live = rec.live;
     if (!S || !S.any || !live.length) return;
     const T = live[0].team;
-    if (T === this.playerTeam) return;
+    // (round 122, `stayIn122`) …the player's sections too, those he has left to Auto: his garrison of Arnhem's bridge kept 20 of 91 men after ten minutes, the computer's 36 (INTEGRATE2)
+    const mine122 = T === this.playerTeam;
+    if (mine122 && !(this.stayIn122 === true && live.some(u => u._underAI()))) return;
     let ud = t.ud119;
     if (!ud) {
       // the side the attack comes from: the enemy's own ground, which a defence prepared since dawn knows
@@ -63557,7 +63597,7 @@ class Game {
     // (session 5, `udPlace119`) THE PREPARED DEFENCE IS IN ITS WINDOWS BEFORE THE BATTLE: at the section's first look,
     // in the first UD119_PLACE_T s and before first contact, every man of it is put at the position the doctrine's
     // choice gives him (`_udOccupy119` with `place`), one section a step; a section that comes later walks in as before
-    if (this.udPlace119 === true && !ud.placed && this._ud119At !== now) {
+    if (this.udPlace119 === true && !mine122 && !ud.placed && this._ud119At !== now) {
       ud.placed = true;
       if (now <= UD119_PLACE_T && !this._contact116) {
         this._ud119At = now;
@@ -63577,6 +63617,8 @@ class Game {
     ud.nextT = now + UD119_TICK;
     let nIn = 0, want = null;
     for (const u of live) {
+      if (mine122 && !u._underAI()) continue;
+      if (this.stayIn122 === true) u._garT122 = now;                                // (round 122) he is of a garrison: `Unit._keptHouse122`
       if (u._strSpot != null) {
         if (!this._strSpotSound(u._strSpot)) { u._strSpot = null; u.hold = false; continue; }
         if (this._atStrSpot(u)) {
@@ -63866,6 +63908,8 @@ class Game {
       }
     }
     if (!cands.length) return false;
+    const keep122 = this.stayIn122 === true && !place ? u._keptHouse122() : 0;      // (round 122) in a house and the enemy about: a window of that house or none
+    if (keep122) { const own = cands.filter(c => this._house117(c.x, c.z) === keep122); if (!own.length) return false; cands.length = 0; for (const c of own) cands.push(c); }
     cands.sort((p, q) => q.sc - p.sc);
     // (session 5, `udPlace119`) A PREPARED DEFENCE IS IN PLACE WHEN THE BATTLE STARTS: the best position by the same
     // choice, and he is at it — no route asked (the stairs are served, `levelReach`), no walk in under the attack
@@ -66163,6 +66207,9 @@ class Game {
       || this.obstacles.at(gx, gz + 1) || this.obstacles.at(gx, gz - 1);
     if (o) { const oc = COVER_DOODAD[o.type]; if (oc) cov = 1 - (1 - cov) * (1 - oc); }
     }
+    // (round 122) the hull of a glider on its landing ground: `Landmarks122.gliders` (null on every other map)
+    const hl122 = typeof window !== 'undefined' && window.Landmarks122 && window.Landmarks122.hulls122, hc122 = hl122 ? hl122.get(gz * GRID + gx) : 0;
+    if (hc122 > 0) cov = 1 - (1 - cov) * (1 - hc122);
     // (round 118) `game.coverPlants118`: the standing crop and brush (`foliage.coverAt`), which `_coverValueCalc`
     // counts when a man is shot and no cover SEARCH saw — so the plants laid in the Cover tab drew nobody into them
     if (this.coverPlants118 === true) {
@@ -71380,6 +71427,13 @@ class Game {
       // metres; the side of the house that matters is the one within 160 m)
       const foe = this._knownFoeAt(u.team, u.pos.x, u.pos.z, Math.min(u.def.rng || 20, SHUFFLE_R), 25);
       if (!foe) continue;
+      if (this.ownWin122 === true) {                   // (round 122) of his own house, one that sees the enemy, or none: `Deploy122.side`
+        if (!claimed) { claimed = new Set(); for (const o of this.units) if (o.alive && o._strSpot != null) claimed.add(o._strSpot); }
+        const old = u._strSpot, went = window.Deploy122.side(this, u, foe, claimed);
+        u._winShufT = now + WINDOW_SHUFFLE_S * (went ? 2 : 4);
+        if (went) { claimed.delete(old); claimed.add(u._strSpot); }
+        continue;
+      }
       const L = u.lvl | 0, gx = worldToCell(u.pos.x), gz = worldToCell(u.pos.z);
       const fdx = foe.x - u.pos.x, fdz = foe.z - u.pos.z, fl = hyp(fdx, fdz) || 1;
       // an opening to the outside, on the enemy's side of the room
@@ -77315,6 +77369,7 @@ class Game {
     if (typeof Unit === 'function') Unit._seq = 0;
     this._squadSeq = 0;
     this._shufCur = 0;                 // (round 110) `_windowShuffle`'s place in the army
+    this.side122 = null;               // (round 122) `Deploy122.side`'s windows of each house
     this._hulkT122 = 0; this._hulkKey122 = ''; this._hulkG122 = null; this._hulkVer122 = 0;   // (round 122) `_hulkGrid122`
     this._k119 = null;                 // (round 119) `concealKnow119`'s counters (`_aiContactSurvey`)
     // (round 119, `urbanDef119`) the reserve and the counts: this battle's
@@ -79256,6 +79311,8 @@ Game.prototype.openPost122 = false;    // (round 122, DEPLOY) Defend given in th
 Game.prototype.press122 = true;    // (round 122, DEPLOY) an attack by arrow presses on: only aimed fire or an enemy close by makes a platoon on foot stop and fight (mortar bombs make it double forward), six sections in ten at the end of the arrow are enough to go in, it gets its breath before the rush, and digs in on what it has taken; false = every shot or bomb stops the whole platoon
 Game.prototype.occupy122 = false;      // (round 122, DEPLOY) a place taken or held by arrow is held from the windows of its houses (`Deploy122`, garrison); false = a line across the arrow's head
 Game.prototype.shelter122 = false;     // (round 122, DEPLOY) a group on an arrow that waits for its start, or has broken off, gets into a house or out of the enemy's sight; a base of fire takes windows that see the target; all of them dig
+Game.prototype.stayIn122 = false;     // (round 122, main) a garrison does not leave its house by itself while the enemy is about (`Unit._keepsIn122`), and the player's on Auto gets its windows (`_udGarrison119`)
+Game.prototype.ownWin122 = false;     // (round 122, main) the computer's men change windows within their own house, to one that sees the enemy, or not at all (`Deploy122.side`)
 Game.prototype.posts122 = null;       // (round 122, DEPLOY) the men the player put at a post before the battle (`Deploy122.post`); null = none
 Game.prototype.plan122 = null;        // (round 122, DEPLOY) the big arrow orders of this battle: { arrows: [...] }; null = nobody has drawn one
 Game.prototype.playerGuns122 = true;   // (round 122, MISSIONS) Auto never spends the player's off-map fire missions: it suggests them (assets/guns122.js); `game.autoArty122` gives them back
@@ -79391,7 +79448,6 @@ Game.prototype.fireMission122 = false;   // (round 122, main) a mortar section u
 Game.prototype.pass122 = false;     // (round 122, main) men of one side who block each other in a passage squeeze by (`Unit._undone122`)
 Game.prototype.legs122 = false;     // (round 122, main) near a house a man walks only lines that are free from where he stands (`Unit._legs122`, `_legFree122`)
 Game.prototype.upright122 = false;     // (round 122, main) a calm man on his way through a house walks; he does not crawl (`Unit._getUp122`)
-Game.prototype.turnIn122 = false;     // (round 122, main) in a house a man's next point is reached at 0.8 m, not at 2.4 (`Unit._updateMove`)
 Game.prototype.floor122 = true;     // (round 122, main) a man dug in inside a house is drawn on its floor, not in it (`Unit._holeSink`); a picture only
 Game.prototype.lost122 = true;      // (round 122, HOUSE) a man on foot lets go of a target he has not seen for four seconds, fires a few rounds at where he last saw him, and nobody is handed one he cannot see (`Unit._lose122`, `alertAllies`); OFF until the A/B
 Game.prototype.he122 = true;   // ON (main, 24 Dec 20:05 UTC: HE in houses by room; a grenade hits about 70 % in its room; 76 mm holes brick; falling floors hurt).       // (round 122, BUILDINGS) high explosive in a house: men shielded by it as it stood, a room at a time, a mortar bomb bursts on the roof, a grenade fills its room, a storey coming down hurts (`Buildings122.shellIntoWall`, `blast`, `fell`)
