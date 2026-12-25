@@ -583,21 +583,30 @@
       g.squads.splice(i, 1);
     }
   }
+  /** (round 122) Where side T's enemy stands, in cells, when T chooses its start line: where this plan has just laid him (`at`, by squads); else where the map's own men
+   *  stood (kept by `ownOdds`: on a restart the last battle's force is on the field, and the choice would not be the one of the first time); else whoever is there. */
+  function foesOf(g, T, at) {
+    var e = T === 1 ? 2 : 1, own = g._own122, out = [];
+    if (at && at[e]) return at[e];
+    if (own && own.men && own.map === (g.mapDef && g.mapDef.name)) return own.men[e];
+    (g.units || []).forEach(function (u) { if (u.alive && u.team > 0 && u.team !== T && u.pos) out.push({ cx: A.worldToCell(u.pos.x), cz: A.worldToCell(u.pos.z) }); });
+    return out;
+  }
   /** (round 122) A FORMATION ON THE FIELD (assets/toe122.js): its platoons on
    *  the start lines or in the mission's zone, each squad with its platoon, its
    *  company and a name an order can remember (`uid`), at the strength and
    *  quality chosen. Returns how many squads stood up; 0 leaves the side alone. */
-  function layFormation(g, s, T, lines, fwd, rects, G, plan) {
-    // where the enemy stands, in cells: a standard battle only, a mission has its zones
-    var fx = 0, fz = 0, fn = 0;
-    if (!g.mission122) (g.units || []).forEach(function (u) { if (u.alive && u.team > 0 && u.team !== T && u.pos) { fx += u.pos.x; fz += u.pos.z; fn++; } });
+  function layFormation(g, s, T, lines, fwd, rects, G, plan, line, way, at) {
+    // where the enemy stands, in cells, and how far off the map's own men stood: a standard battle only, a mission has its zones
+    var foes = g.mission122 ? [] : foesOf(g, T, at), own = g._own122;
     var X = window.Toe122, when = plan.when || X.whenOf(g.mapDef), c = X.clean(s.toe, when, plan.all), all = TPL();
     if (!c) return 0;
     var groups = X.build(c, when, plan.all).filter(function (gr) { return gr.squads.some(function (q) { return q.on; }); });
     if (!groups.length) return 0;
-    var spots = X.lay(groups, lines, fwd, G, fn ? { cx: A.worldToCell(fx / fn), cz: A.worldToCell(fz / fn) } : null), clear = clearFor(g, rects, G, fwd);
+    var spots = X.lay(groups, lines, fwd, G, line ? { line: line, way: way } : foes.length ? { at: foes, gap: own ? own.gap : 0 } : null), clear = clearFor(g, rects, G, fwd);
     spots.forEach(function (p) { p.hull = p.s.men.some(isHull); });
     settle(g, spots, rects, G, fwd);
+    if (at) at[T] = spots.map(function (p) { return { cx: p.x, cz: p.z }; });
     var co = X.companyName(X.FORMATIONS[c.id], c), n = 0;
     dissolve(g, T);
     for (var i = g.units.length - 1; i >= 0; i--) if (g.units[i].team === T) g.removeUnit(g.units[i]);
@@ -618,11 +627,80 @@
     });
     return n;
   }
+  /** (round 122) How far apart the two sides stand, in cells: `near` the nearest pair, `goal` what a force laid in their place should keep, which is that distance
+   *  unless it was one outpost's (then four fifths of what the middle man of the nearer side had to his nearest enemy), and never under 180 m. null: nobody to measure. */
+  function apart(g) {
+    var P = { 1: [], 2: [] }, mid = [], near = Infinity;
+    (g.units || []).forEach(function (u) { if (u.alive && u.pos && P[u.team]) P[u.team].push([A.worldToCell(u.pos.x), A.worldToCell(u.pos.z)]); });
+    if (!P[1].length || !P[2].length) return null;
+    [1, 2].forEach(function (T) {
+      var d = P[T].map(function (p) { var q = Infinity; P[3 - T].forEach(function (r) { var x = p[0] - r[0], z = p[1] - r[1]; q = Math.min(q, x * x + z * z); }); return Math.sqrt(q); }).sort(function (a, b) { return a - b; });
+      near = Math.min(near, d[0]); mid.push(d[d.length >> 1]);
+    });
+    var men = function (p) { return { cx: p[0], cz: p[1] }; };
+    return { near: near, goal: Math.max(30, near, Math.min(mid[0], mid[1]) * 0.8), men: { 1: P[1].map(men), 2: P[2].map(men) } };
+  }
+  /** (round 122) May a start line be brought forward from one cell to another: no water between them and no wire (the belt a map lays before a position is to be
+   *  crossed in the battle, not before it); a man walks it, through the hedges as he may, without going more than 14 cells out of his way; and a vehicle gets there too,
+   *  round by 60 at most: a field with no gate is no start line for a tank. */
+  var BELT = { wire: 1, hedgehog: 1, dragonteeth: 1 };
+  function walkOver(g, G) {
+    var pf = g.pathfinder, T = g.terrain, O = g.obstacles, W = A.waterType == null ? -1 : A.waterType;
+    return function (a, b) {
+      var dx = b.cx - a.cx, dz = b.cz - a.cz, L = Math.sqrt(dx * dx + dz * dz), n = Math.ceil(L), i, k;
+      if (L < 1) return true;
+      for (i = 0; i <= n; i++) for (k = -2; k <= 2; k++) {
+        var x = Math.round(a.cx + dx * i / n - dz / L * k), z = Math.round(a.cz + dz * i / n + dx / L * k);
+        if (x < 0 || z < 0 || x >= G || z >= G) continue;
+        if (W >= 0 && T && T.type && T.type[z * G + x] === W) return false;
+        var o = O && O.at ? O.at(x, z) : null;
+        if (o && BELT[o.type]) return false;
+      }
+      if (!pf || !pf.passable) return true;
+      var foot = function (x, z) { return pf.passable(x, z) || !!(O && O.footThrough && O.footThrough(x, z) && T.typePassable(x, z)); };
+      return reach(a, b, 14, foot) && reach(a, b, 60, function (x, z) { return pf.passable(x, z); });
+    };
+    function reach(a, b, R, free) {
+      var dx = b.cx - a.cx, dz = b.cz - a.cz, L = Math.sqrt(dx * dx + dz * dz), i, k, x0 = Math.max(0, Math.floor(Math.min(a.cx, b.cx)) - R), z0 = Math.max(0, Math.floor(Math.min(a.cz, b.cz)) - R), w = Math.min(G - 1, Math.ceil(Math.max(a.cx, b.cx)) + R) - x0 + 1, h = Math.min(G - 1, Math.ceil(Math.max(a.cz, b.cz)) + R) - z0 + 1;
+      var seen = new Uint8Array(w * h), q = [], S4 = [[1, 0], [-1, 0], [0, 1], [0, -1]], along = function (x, z) { var t = ((x - a.cx) * dx + (z - a.cz) * dz) / (L * L), u = x - a.cx - dx * Math.max(0, Math.min(1, t)), v = z - a.cz - dz * Math.max(0, Math.min(1, t)); return Math.sqrt(u * u + v * v); }, open = function (px, pz) {      // (the ground under the end points may be a wall or a tree: the nearest free cell within three)
+        for (var r = 0; r <= 3; r++) for (var u = -r; u <= r; u++) for (var v = -r; v <= r; v++) if (Math.max(Math.abs(u), Math.abs(v)) === r && free(px + u, pz + v)) return [px + u, pz + v];
+        return null;
+      }, s = open(Math.round(a.cx), Math.round(a.cz)), e = open(Math.round(b.cx), Math.round(b.cz));
+      if (!s || !e) return false;
+      var put = function (x, z) {
+        var u = x - x0, v = z - z0;
+        if (u < 0 || v < 0 || u >= w || v >= h || seen[v * w + u]) return;
+        if (along(x, z) > R || !free(x, z)) return;
+        seen[v * w + u] = 1; q.push([x, z]);
+      };
+      put(s[0], s[1]);
+      for (i = 0; i < q.length; i++) {
+        if (Math.abs(q[i][0] - e[0]) + Math.abs(q[i][1] - e[1]) <= 1) return true;
+        for (k = 0; k < 4; k++) put(q[i][0] + S4[k][0], q[i][1] + S4[k][1]);
+      }
+      return false;
+    }
+  }
+  /** (round 122) TWO COMPANIES, EACH ON A LINE IT CHOSE FOR ITSELF, seen together. On 67 of 80 maps they stand as far apart as the map's own men did, a quarter more
+   *  or a third less. On the others a battle began a kilometre and a half apart, or at 38 metres: there both are laid again on lines chosen for both at once
+   *  (`Toe122.face`). Measured on the squads where the ground let them stand (`at`), and not on the men, who are scattered at random: on a map at the limit a restart
+   *  could have chosen otherwise. Returns 1 when it laid them again. */
+  function faceEachOther(g, plan, zones, G, at) {
+    var X = window.Toe122, own = g._own122, near = Infinity, br = g.mapDef && g.mapDef.brief;
+    if (!X || !X.face || !at[1] || !at[2] || !own || !own.goal || own.map !== (g.mapDef && g.mapDef.name)) return 0;
+    var goal = own.goal;
+    at[1].forEach(function (p) { at[2].forEach(function (q) { var x = p.cx - q.cx, z = p.cz - q.cz; near = Math.min(near, Math.sqrt(x * x + z * z)); }); });
+    if (near <= goal * 1.25 + 13 && near >= goal * 0.6) return 0;
+    var way = walkOver(g, G), f = X.face(zones[1], zones[2], { goal: goal, attacker: (br && br.attacker) | 0, G: G, way: way });
+    if (!f || Math.abs(f.d - goal) >= Math.abs(near - goal)) return 0;      // no better than it stands
+    for (var T = 1; T <= 2; T++) layFormation(g, plan.sides[T], T, zones[T], f[T].fwd, null, G, plan, f[T], way);
+    return 1;
+  }
   /** Put a plan on the field: a side that is not the map's own loses what it
    *  has and gets its squads on the map's start lines; each side's fire
    *  support is set to the plan's. Returns {team: squads placed}. */
   function applyPlan(plan) {
-    var g = this, G = A.grid(), placed = {}, touched = false, T;
+    var g = this, G = A.grid(), placed = {}, touched = false, T, toe = 0, at = {};
     syncArmies();
     if (g.fpv && g.exitFpv) g.exitFpv();
     var zones = harvestZones(g.mapDef, G), cen = {};
@@ -637,8 +715,8 @@
     for (T = 1; T <= 2; T++) {
       var s = plan && plan.sides && plan.sides[T];
       if (s && s.mode === 'toe' && window.Toe122) {   // (round 122) a company, laid by its platoons
-        var laid = layFormation(g, s, T, zones[T], facing(cen[T], cen[T === 1 ? 2 : 1], T), rects[T], G, plan);
-        if (laid) { placed[T] = laid; touched = true; }
+        var laid = layFormation(g, s, T, zones[T], facing(cen[T], cen[T === 1 ? 2 : 1], T), rects[T], G, plan, null, null, at);
+        if (laid) { placed[T] = laid; touched = true; toe++; }
         continue;
       }
       if (!s || s.mode !== 'custom') continue;
@@ -663,6 +741,7 @@
       placed[T] = n;
       touched = true;
     }
+    if (toe === 2 && !g.mission122) faceEachOther(g, plan, zones, G, at);      // (round 122) two companies in a standard battle: as far apart as the map has it
     if (plan && plan.support) {
       if (!g.support) g.support = { 1: {}, 2: {}, 3: {}, 4: {} };
       for (T = 1; T <= 2; T++) {
@@ -818,7 +897,8 @@
     var o = g._own122, a = (g.mapDef && g.mapDef.brief && g.mapDef.brief.attacker) | 0, w = { 1: 0, 2: 0 };
     if ((reason === 'map' || !o || o.map !== name) && !(g.squads || []).some(function (sq) { return sq.tmpl; })) {
       g.units.forEach(function (u) { if (u.alive && w[u.team] != null) w[u.team] += u.def && u.def.vehicle ? 4 : 1; });
-      o = g._own122 = { map: name, odds: a && w[1] && w[2] ? w[a] / w[a === 1 ? 2 : 1] : 0 };
+      o = g._own122 = { map: name, odds: a && w[1] && w[2] ? w[a] / w[a === 1 ? 2 : 1] : 0, gap: 0, goal: 0 };
+      var q = apart(g); if (q) { o.gap = q.near; o.goal = q.goal; o.men = q.men; }
     }
     return o && o.map === name && o.odds > 0 ? Math.min(3, o.odds) : STANDARD122;
   }
@@ -1603,7 +1683,7 @@
       '.bt-ag .bs-row{grid-template-columns:minmax(0,1fr) 82px}',
       '.bt-ag .bs-row small{display:block;font-weight:400;font-size:9.5px;line-height:1.2;color:var(--u7-faint,#6f8598)}.bt-ag .bs-ctl u{min-width:26px}.bt-ag .bs-ctl u s{text-decoration:none;font-weight:400;color:var(--u7-faint,#6f8598)}',
       // a low window: the words go before the squads do
-      '@media (max-height:800px){#bsetup .bt .bs-head{padding:7px 22px 6px}#bsetup .bt .bs-op{display:none}#bsetup .bt .bs-title{font-size:18px;margin:0}#bsetup .bt .bs-side{padding:7px 16px 6px}#bsetup .bt .bs-sh{margin-bottom:5px}',
+      '@media (max-height:800px){#bsetup .bt .bs-body{overflow-y:auto}#bsetup .bt .bs-head{padding:7px 22px 6px}#bsetup .bt .bs-op{display:none}#bsetup .bt .bs-title{font-size:18px;margin:0}#bsetup .bt .bs-side{padding:7px 16px 6px}#bsetup .bt .bs-sh{margin-bottom:5px}',
       '  .bt-line{-webkit-line-clamp:1}#bsetup .bt .bs-foot{padding:6px 22px}#bsetup .bt .bs-pre{margin:0 0 4px}#bsetup .bt .bs-sum{padding:2px 2px 4px}.bt-pick{margin:4px 0 3px}#bsetup .bt-sel{padding:4px 8px}}',
       // a narrow one: the squads go under the platoon's name
       '@media (max-width:1100px){.bt-pl{grid-template-columns:17px minmax(0,1fr) auto;row-gap:3px}.bt-pl>em{grid-column:3;grid-row:1;padding-top:2px}.bt-pl>div{grid-column:2/4;grid-row:2}}',
@@ -1647,7 +1727,7 @@
     install: install, use: use,
     armyOf: armyOf, sideArmy: sideArmy, templatesOf: templatesOf, baseOf: baseOf, preset: preset, approx: approx,
     counted: counted, onField: onField, supportFor: supportFor, defaultSupport: defaultSupport, adaptSupport: adaptSupport,
-    hullRoom: hullRoom, mapGave: mapGave, headsSide: headsSide, FIELD122: FIELD122, harvestZones: harvestZones, fieldZones: fieldZones, facing: facing, expand: expand, layout: layout,
+    hullRoom: hullRoom, apart: apart, walkOver: walkOver, mapGave: mapGave, headsSide: headsSide, FIELD122: FIELD122, harvestZones: harvestZones, fieldZones: fieldZones, facing: facing, expand: expand, layout: layout,
     comrades: comrades, sameSide: sameSide, rosterOf: rosterOf, perArmy: perArmy, cleanCounts: cleanCounts, syncArmies: syncArmies,
     PRESETS: PRESETS, NATIONS: NATIONS, ALLIANCES: ALLIANCES, STORE: STORE,
     onFinish: null,          // (round 122) function (state, proceed): the deployment phase takes the battle from here

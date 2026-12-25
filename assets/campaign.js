@@ -1574,12 +1574,15 @@
       if (brief.mission) txt += sect('Mission', brief.mission);
       if (brief.intel) txt += sect('Intelligence', brief.intel);
       // (round 116) how this battle is won: seven objectives, the score, the map's own mission
-      var rule = this.vp116Rule ? this.vp116Rule(map) : '';
+      // (round 122) a map with a battle of its own is not won on flags and a two-hour clock: its kind, the side you have in it and its own clock. What wins it is on the order card of the deployment
+      var h122 = this.missions122 !== false && map.hist122, k122 = h122 && window.Missions122 && (window.Missions122.TYPES || []).filter(function (t) { return t.id === h122.type; })[0];
+      var rule = k122 ? '' : this.vp116Rule ? this.vp116Rule(map) : '';
+      if (k122) { var w122 = (k122.who || [])[h122.attacker === (this.playerTeam || 1) ? 0 : 1] || ''; txt += sect('The battle', k122.name + (w122 && h122.attacker ? ': ' + w122.charAt(0).toLowerCase() + w122.slice(1) : '') + '. ' + (k122.desc || '') + ' What wins it is on your orders when you place your men.'); }
       if (rule) txt += sect('Victory', rule);
       txt += sect('Conditions', cap(brief.weather || 'clear') + ' · H-hour '
         + hhmm(brief.hour == null ? 480 : brief.hour) + ' · '
         // (round 116) the clock this battle will actually run (a briefed clock is tripled in a skirmish)
-        + (this.vp116 !== false && this.battleDuration > 0 ? Math.round(this.battleDuration / 60) : (brief.clock || 20)) + ' minutes');
+        + (k122 && h122.clockMin ? h122.clockMin : this.vp116 !== false && this.battleDuration > 0 ? Math.round(this.battleDuration / 60) : (brief.clock || 20)) + ' minutes');
       if (brief.history) txt += sect('What happened', brief.history, 'br-hist');
       if (map && map.credits) txt += sect('The map', map.credits, 'br-hist');       // (round 122) whose survey the ground was laid from
       el.querySelector('#brText').innerHTML = txt;

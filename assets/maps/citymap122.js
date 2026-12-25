@@ -363,11 +363,31 @@
     }
   };
 
+  /** RESTART KEEPS THE RUINS. A battle's snapshot (`Structures.serialize`) holds what a wall is made of and its kind, not its shell holes nor what is left of it, and laying it back (`load`) clears the far level with
+   *  the rest: a city begun again stood with every torn wall whole, in full detail to the horizon, its edge a cliff. A city's snapshot carries the scars as well (panel, holes and breach, hit points, one after another),
+   *  and `load` lays them, and arms the far level if this is still the city that is laid, before anything is built. Every other map is saved and laid as it was. The same for a saved file and the editor's undo. */
+  CM.keep = function (P) {
+    if (!P || P._keep122 || !P.serialize || !P.load) return; P._keep122 = true; var ser = P.serialize, load = P.load;
+    P.serialize = function () {
+      var d = ser.apply(this, arguments), q, i; if (!d || !CM.live || !window.game || !game.mapDef || game.mapDef.city122 !== CM.live.key) return d;
+      for (q = [], i = 0; i < this.wallM.length; i++) if (this.wallM[i] && (this.wallHole[i] || this.wallH[i] < 255 || this.wallK[i] & 8)) q.push(i, this.wallHole[i] | (this.wallK[i] & 8) << 5, this.wallH[i]);
+      d.scars122 = q; d.city122 = CM.live.key; d.grid122 = GRID; return d;
+    };
+    P.load = function (data, off) {
+      var S = this, q = data && data.scars122; if (!q || data.grid122 !== GRID || off) return load.apply(S, arguments);
+      S.flush = function () {
+        delete S.flush; for (var k = 0; k < q.length; k += 3) { var i = q[k]; if (S.wallM[i]) { S.wallHole[i] = q[k + 1] & 255; if (q[k + 1] & 256) S.wallK[i] |= 8; S.wallH[i] = q[k + 2]; } }
+        if (S.resize && CM.lodOn() && CM.live && CM.live.key === data.city122) CM.lod.arm(S); return S.flush.apply(S, arguments);
+      };
+      try { return load.apply(S, arguments); } finally { delete S.flush; }
+    };
+  };
+
   /** A CITY MAP'S terrain(): see the head of the file. `opts`: { dress(c, C, off) } for the city's own touches. */
   CM.lay = function (c, key, opts) {
     var C = CM.open(key), S = c.STR; opts = opts || {};
     if (!C) { console.warn('city map "' + key + '": no data (assets/maps/' + key + '122.data.js, built by tools/citymap122)'); return; }
-    CM.THIN = opts.thin || 0; var off = Math.max(0, Math.floor((c.G - C.N) / 2)); CM.live = { key: key, C: C, off: off };
+    CM.THIN = opts.thin || 0; var off = Math.max(0, Math.floor((c.G - C.N) / 2)); CM.live = { key: key, C: C, off: off }; if (S) CM.keep(Object.getPrototypeOf(S));
     CM.ground(c, C, off);
     if (S) {
       var r = rng(1945 + C.N), t = CM.times = {}, p0 = performance.now();
@@ -1050,6 +1070,6 @@
     for (var i = 0; i < S.chunks.length; i++) { var c = S.chunks[i]; if (!c) continue; if (S.lod122 && S.lod122.near[i]) { o.near++; var t = LOD.tile(S, c).r[i]; if (t) o.tris -= (t[1] - t[0]) / 3; } else o.far++; [c.mesh, c.glass, c.tops, c.deb].forEach(add); }
     if (S.lod122) for (var k in S.lod122.tiles) { o.tiles++; add(S.lod122.tiles[k].mesh); } o.MB = Math.round(o.MB); o.tris = Math.round(o.tris); return o;
   };
-  CM.lodDefault = false;    // main judges it; `game.cityLod122` = true / false overrides
+  CM.lodDefault = true;     // on since 25 Dec (main); `game.cityLod122` = true / false overrides
   CM.lodOn = function () { var g = window.game, v = g && g.cityLod122; return v === undefined ? CM.lodDefault : v === true; };
 })();

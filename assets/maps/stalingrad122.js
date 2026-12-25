@@ -221,7 +221,7 @@
   // Sources: en.wikipedia "Battle of Stalingrad", "Pavlov's House", "13th Guards Rifle Division"; the plans of the fighting of
   // 16-27 September and November 1942 on Wikimedia Commons. See .claude/wip122/stalingrad/NOTES.md.
   (window.CITY_MAPS122 = window.CITY_MAPS122 || []).push({
-    name: 'Stalingrad 1942 — to scale', era: 'The Eastern Front', seed: 22942, relief: 0, fold: 0, grid: N, city122: 'stalingrad', fixedSize: true, air122: 0.42, ready: false,
+    name: 'Stalingrad 1942 — to scale', era: 'The Eastern Front', seed: 22942, relief: 0, fold: 0, grid: N, city122: 'stalingrad', fixedSize: true, air122: 0.42, ready: true,
     wrecks122: ['panzer3', 'stug', 't3476', 'panzer3', 'sovt60'],
     credits: '"Stalingrad-Süd 1:25,000", German Army, October 1942 (Library of Congress) · © OpenStreetMap contributors (ODbL)',
     brief: {

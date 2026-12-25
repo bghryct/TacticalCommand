@@ -22565,8 +22565,38 @@ class PropBatcher {
       part.mesh.setMatrixAt(part.i, zero);
       part.mesh.instanceMatrix.needsUpdate = true;
     }
+    if (window.game && window.game.reseat122 && o._batch.every(p => p.mesh && !p.range && p.mesh.userData.cull)) { o._seat122 = o._batch; (this._seatQ122 || (this._seatQ122 = [])).push(o); }   // (round 122) `reseat122`
     o._batch = null;
     this._unpark(o);
+  }
+
+  /** (round 122, main, `game.reseat122`) A PROP THAT WAS HIT GOES BACK INTO ITS SLOT. `Obstacles.damage` takes it out of its batch, and it stayed out,
+   *  drawn alone and at full detail in the picture and again in the sun's shadow, until sixty were out (`maybeRebake`): 20 draws at the start of Village
+   *  were 238 and another 317 in the shadow at 450 s, 2.3 million triangles of 3.6. But a hit that leaves it standing leaves its meshes as they were, a
+   *  little tilted: its slots in the batch are its own still, so its new matrix and bound are written there. Twice a second, nothing uploaded but what
+   *  `cull` packs. One that burns waits until the fire is out; one whose meshes changed (charred, a storey down, windows gone) has no slot, and waits for
+   *  the rebake as before. The drawing only. Returns how many went back. */
+  reseat122(dt, here) {
+    const Q = this._seatQ122; if (!Q || !Q.length) return 0;
+    this._seatT122 = (this._seatT122 || 0) - dt; if (this._seatT122 > 0) return 0;
+    this._seatT122 = 0.5; let n = 0, w = 0; const v = this._seatV122 || (this._seatV122 = new THREE.Vector3()), T = window.game && window.game.terrain;
+    for (const o of Q) {
+      const S = o._seat122; if (!S) continue;                               // taken by a rebake, or queued twice
+      if (o._batch || !here(o)) { o._seat122 = null; continue; }
+      if (this.burning && this.burning.has(o)) { Q[w++] = o; continue; }
+      o._seat122 = null; if (!this._batchable(o)) continue;
+      o.mesh.updateMatrixWorld(true); const L = []; o.mesh.traverse(m => { if (m.isMesh) L.push(m); });
+      if (L.length !== S.length || !L.every((m, k) => S[k].mesh && S[k].mesh.parent && S[k].key.startsWith(m.geometry.uuid + '|' + m.material.uuid + '|' + (m.castShadow ? 1 : 0) + (m.receiveShadow ? 1 : 0) + '|'))) continue;
+      L.forEach((m, k) => {
+        const p = S[k], C = p.mesh.userData.cull, e = m.matrixWorld.elements, gs = m.geometry.boundingSphere, i = p.i;
+        const r = (gs ? gs.radius : 1) * Math.max(hyp3(e[0], e[1], e[2]), hyp3(e[4], e[5], e[6]), hyp3(e[8], e[9], e[10])) * 1.02 + PB_SWAY;
+        v.copy(gs ? gs.center : PB_ZERO).applyMatrix4(m.matrixWorld); C.all.set(e, i * 16);
+        C.sph[i * 4] = v.x; C.sph[i * 4 + 1] = v.y; C.sph[i * 4 + 2] = v.z; C.sph[i * 4 + 3] = r; C.gy[i] = (T && T.heightAt ? T.heightAt(v.x, v.z) : MINH * HSCALE) - 2; C.nv = -1;
+        const B = p.mesh.boundingSphere; if (B) B.radius = Math.max(B.radius, B.center.distanceTo(v) + r);
+      });
+      o._batch = S; this._park(o); this._cullSig = null; n++;
+    }
+    Q.length = w; return n;
   }
 
   /** (round 108) EACH TREE IN VIEW, NOT EACH QUARTER OF THE MAP. The sectors
@@ -22757,6 +22787,7 @@ class PropBatcher {
     }
     if (!keepMerged && this._mergeCache) this._mergeCache.clear();
     this.batches.length = 0;
+    if (this._seatQ122) { for (const o of this._seatQ122) o._seat122 = null; this._seatQ122.length = 0; }   // (round 122) their slots are gone
     if (list) for (const o of list) { if (o._batch) { o._batch = null; } this._unpark(o); }
     this.active = false;
   }
@@ -26388,6 +26419,7 @@ class Obstacles {
    *  static tree. ~35 ms on a full map, so it is done rarely and only when the
    *  debt is worth paying off. */
   maybeRebake(dt, playing) {
+    if (this.batcher._seatQ122 && this.batcher._seatQ122.length) this._rebakeDebt = Math.max(0, (this._rebakeDebt || 0) - this.batcher.reseat122(dt, o => o.hp > 0 && this.at(o.gx, o.gz) === o));   // (round 122)
     this._rebakeT = (this._rebakeT || 0) - dt;
     if (this._rebakeT > 0) return;
     this._rebakeT = 8;
@@ -30103,7 +30135,9 @@ class Pathfinder {
     // (round 113) a search on foot crosses trees, scrub and small props —
     // exactly the searches `_wasmSearch` runs, whose grid blocks on 1 alone
     this.foot = !this.floating && !this.crushing && !this.amphibious;
-    if (!this.foot) this.fire = null;     // (round 119) `firePath119`: burning ground is priced for a man on foot
+    const HK122 = this._hulkNext122 || null; this._hulkNext122 = null;
+    if (!this.foot) this.fire = HK122;    // (round 119) `firePath119`: burning ground is priced for a man on foot; (round 122) `hulk122`: a vehicle's are the hulls that will not move again
+    this._fpEnter122 = this.foot || !HK122 ? FP119.enter : 60;
     const out = this._find(sx, sz, ex, ez, sL | 0, eL | 0);
     this.expo = null; this._expoStrict = false;   // (round 118) `coverRoute118`: priced for one search only
     this.fire = null; this._fireStrict = false;   // (round 119) `firePath119`: so is the fire
@@ -30187,7 +30221,7 @@ class Pathfinder {
 
     const { g, closed, from, stamp } = this;
     const EXV = this.expo ? this.expo.vis : null, EXP = EXV ? this.expo.price : null;   // (round 118) coverRoute118
-    const FB = this.fire || null;         // (round 119) `firePath119`: `Game._burnGrid118`
+    const FB = this.fire || null, FPE = this._fpEnter122 || FP119.enter;         // (round 119) `firePath119`: `Game._burnGrid118`
     const gen = ++this._gen;
     const heap = new MinHeap();
     const PLANE = GRID * GRID;
@@ -30296,7 +30330,7 @@ class Pathfinder {
           climbCost = Math.max(0, nh - ch) * 0.4;
         } else if (dx !== 0 && dz !== 0 && (!this.passableL(cx + dx, cz, cl) || !this.passableL(cx, cz + dz, cl))) continue;
         if (EXV !== null && cl === 0 && EXV[nz * GRID + nx] !== 0) climbCost += EXP(nx, nz);   // (round 118) `coverRoute118`: ground the enemy sees
-        if (FB !== null && cl === 0 && FB[nz * GRID + nx] === 1) climbCost += FP119.cell + (FB[cz * GRID + cx] !== 1 ? FP119.enter : 0);   // (round 119) burning ground
+        if (FB !== null && cl === 0 && FB[nz * GRID + nx] === 1) climbCost += FP119.cell + (FB[cz * GRID + cx] !== 1 ? FPE : 0);   // (round 119) burning ground
         const move = (dx !== 0 && dz !== 0) ? 1.414 : 1;
         const terr = cl === 0 ? 1 / Math.max(this.terrain.speedAt(nx, nz), 0.2) : 1;
         const ng = g[ci] + move * (0.6 + terr * 0.4) + climbCost + wallCost
@@ -36194,7 +36228,7 @@ class Unit {
     this.legWound = undefined; this.armWound = undefined; this.immobilized = undefined; this.turretJammed = undefined;
     this.dugin = undefined; this.digT = undefined; this._foxSlot = undefined; this.garrison = undefined; this.garrisonSlot = undefined;
     this._enterTarget = undefined; this.squad = undefined; this._ledUntil = undefined; this.embarkedIn = undefined;
-    this._boardTarget = undefined; this._voiceSeed = undefined; this.healthState = undefined; this.downed = undefined;
+    this._boardTarget = undefined; this._lift122 = undefined; this._boardD122 = undefined; this._boardOrdT = undefined; this._run122 = undefined; this._hulkV122 = undefined; this._voiceSeed = undefined; this.healthState = undefined; this.downed = undefined;
     this.bleedT = undefined; this._downSource = undefined; this.crewBailed = undefined; this._assault = undefined;
     this._coverGoal = undefined; this._proneReflex = undefined; this.aimT = undefined; this._aimAt = undefined;
     this._scanPhase = undefined; this._watchLocked = undefined; this.spriteMode = undefined; this.mesh = undefined;
@@ -37800,6 +37834,7 @@ class Unit {
     // search only (`find`); not the player's own order; maps with a bridge only.
     if (this.game.bridgeWet120 === true && this.def.vehicle && !this.def.amphib && !this.def.floats && this.game.bridges120 === true && window.Bridges120 && window.Bridges120.any
       && !(this.team === this.game.playerTeam && !this._underAI())) this.game.pathfinder._noWadeNext120 = true;
+    if (this.game.hulk122 === true && this.def.vehicle) this.game.pathfinder._hulkNext122 = this.game._hulkGrid122();   // (round 122) round a hull that will not move again
     const path = this.game.pathfinder.find(
       worldToCell(this.pos.x), worldToCell(this.pos.z),
       worldToCell(fdx), worldToCell(fdz), this.def.floats, climbOf(this.def),
@@ -43829,8 +43864,19 @@ class Unit {
     this.state = 'idle'; this.explicit = false; this.anchor.copy(this.pos);
   }
 
+  /** (round 122, main) A hull has just come to rest for good (`Game._hulkGrid122`): if it stands on the way he is driving, he asks for another. */
+  _hulkWay122() {
+    const g = this.game, G = g._hulkGrid122(); if (!G || this._hulkV122 === g._hulkVer122) return;
+    this._hulkV122 = g._hulkVer122;
+    const pf = g.pathfinder, was = pf.fire; let hit = 0, x = worldToCell(this.pos.x), z = worldToCell(this.pos.z);
+    pf.fire = G;
+    for (let i = this.pathIdx; i < this.path.length && !hit; i++) { const a = worldToCell(this.path[i].x), b = worldToCell(this.path[i].z); hit = pf._fireLine119(x, z, a, b); x = a; z = b; }
+    pf.fire = was;
+    if (hit) { const e = this.path[this.path.length - 1]; this._setPathTo(e.x, e.z); }
+  }
   _updateMove(dt, legs) {
     if (this.immobilized) { this.path = []; return; }   // track/engine knocked out
+    if (this.game.hulk122 === true && this.def.vehicle && !legs && this.path.length) this._hulkWay122();
     // A deployed gun is no longer nailed down — the crew can MANHANDLE the
     // piece short distances at a crawl (see towMul below). Limber it to move
     // anywhere worth calling a move.
@@ -48016,8 +48062,34 @@ class Unit {
     if (this.ring) this.ring.visible = false;
     if (this._squadRing) this._squadRing.visible = false;
   }
+  /** (round 122, main) `_tryBoard` under `game.board122`: ten seconds AND the time the walk takes; a direct order that is not to board ends it (he went
+   *  where he was sent and then came back to the half-track); and a man who gives up belongs to whoever commands him, not to the order he gave up on. */
+  _tryBoard122(dt) {
+    const g = this.game, t = this._boardTarget;
+    if (!t || !t.alive || t.crewBailed || ((t.passengers || []).length >= t.def.capacity && !t.passengers.includes(this))) { this._boardOff122(true); return; }
+    if (this._boardOrdT !== undefined && (this._lastOrderT || -99) > this._boardOrdT) { this._boardOff122(false); return; }
+    const d = dist2(this.pos, t.pos);
+    if (!(this._boardT > 0)) this._boardD122 = d;
+    this._boardT = (this._boardT || 0) + (dt > 0 ? dt * 60 : 1);                  // in sixtieths of a second (round 107)
+    if (this._boardT > 600 + 240 * this._boardD122) { this._boardOff122(true); return; }        // 0.25 u/s: a man walks 0.35
+    if (d <= t.def.size + 1.6 * K_VEH) { const l = this._lift122; this._boardOff122(false); this._lift122 = l; g._board(this, t); return; }
+    // at once the first time: until he is under this order the squad layer goes on walking him wherever his section was bound
+    if ((this._boardOrdT === undefined || !this.path.length) && g.time - (this._boardAskT || -9) >= 0.5) {
+      this._boardAskT = g.time; this.target = null; this.state = 'move';
+      this.orderMove(t.pos.x, t.pos.z); this._boardOrdT = this._lastOrderT || -99;
+    }
+  }
+  /** He is not going aboard after all. `stop`: he gives up where he stands; otherwise somebody has ordered him elsewhere and he keeps that order. */
+  _boardOff122(stop) {
+    const lift = this._lift122;
+    this._boardTarget = null; this._boardT = 0; this._boardOrdT = undefined; this._lift122 = false;
+    if (!stop) return;
+    this.path = []; this.state = 'idle'; this.explicit = false; this.anchor.copy(this.pos);
+    if (lift) this._lastOrderT = -99;                                             // free for the doctrine layer at once
+  }
   /** Running to board a (possibly moving) transport — climb aboard on contact. */
   _tryBoard(dt) {
+    if (this.game.board122) { this._tryBoard122(dt); return; }
     const t = this._boardTarget;
     if (!t || !t.alive || (t.passengers && t.passengers.length >= t.def.capacity && !t.passengers.includes(this))) { this._boardTarget = null; this._boardT = 0; return; }
     // AND NOT FOR EVER. A man chasing a transport he cannot reach — it has
@@ -60984,14 +61056,14 @@ class Game {
       if (mem) {
         for (let i = 0; i < mem.length; i++) {
           const u = mem[i];
-          if (!u.alive || u.downed || u.crewBailed || u.embarkedIn) continue;
+          if (!u.alive || u.downed || u.crewBailed || u.embarkedIn || u._lift122) continue;       // (round 122) `_lift122`: walking to his half-track (`_aiLift122`)
           if (u.team === pt && !u._autoFree()) continue;
           live.push(u);
         }
       } else {
         const all = sq.effectives ? sq.effectives() : sq.livingMembers();
         for (const u of all) {
-          if (!u.alive || u.downed || u.crewBailed || u.embarkedIn) continue;
+          if (!u.alive || u.downed || u.crewBailed || u.embarkedIn || u._lift122) continue;
           if (u.team === pt && !u._autoFree()) continue;
           live.push(u);
         }
@@ -61943,7 +62015,7 @@ class Game {
       for (const [e, n] of threats) if (n > ws) { ws = n; worst = e; }
       if (!worst) continue;
       for (const u of men) {
-        if (!u._underAI() || u._assault || u.target === worst) continue;
+        if (!u._underAI() || u._assault || u.target === worst || u._lift122) continue;
         if (u.def.kind === 'mortar' || u.def.kind === 'artillery') continue;   // tubes have a fire plan
         if (dist2(u.pos, worst.pos) > u._reach()) continue;
         if (!this.hasLOS(u, worst)) continue;
@@ -61995,6 +62067,7 @@ class Game {
     // him and no commander moves him again; and `boarding` below is never true, because `ai` leaves out every man with a `_boardTarget`, so the
     // carrier drives off with the first man aboard. Measured on Ponyri with a Panzergrenadier company: the whole platoon stood on its start line and
     // nobody on either side was hit in 900 s. `game.lift122 = true` turns the lift on again (for whoever mends it); false turns it off everywhere.
+    if (this.board122 && this.lift122 !== false) { this._aiLift122(T, foe, ai, cmd); return; }   // (round 122, main) mended: see `_aiLift122`
     if (this.lift122 === false || (this.lift122 === undefined && this.toe122)) return;
     const lift = ai.filter(u => u.def.vehicle && (u.def.capacity | 0) > 0
       && !u.crewBailed && !u.immobilized && !u.explicit && !u._route
@@ -62085,6 +62158,117 @@ class Game {
       c._setPathTo(c._debusAt.x, c._debusAt.z);
       c.state = 'advance'; c.explicit = false; c.moveMode = 'normal';
     }
+  }
+
+  /** (round 122, main) THE LIFT, MENDED (`game.board122`). Three faults kept it from ever working: a man had ten seconds to reach his carrier, which
+   *  is fifteen metres at true speeds; the one who gave up kept the `explicit` flag of the walk, so no commander moved him again and he stood there for
+   *  the rest of the battle; and a carrier with its first man aboard read as arrived, set him down and drove off. Now a whole section rides or nobody
+   *  in it does; only a section on its way forward, and only when the ride saves it half a minute; the carrier waits until the last man is aboard or
+   *  has given up (`_tryBoard122`). A load the PLAYER put aboard is his: with Auto on, the autopilot used to set it down again where it stood. */
+  _aiLift122(T, foe, ai, cmd) {
+    const now = this.time, wait = this._echelonHold !== false && !cmd._echGo;     // the second wave waits, and so do its half-tracks
+    const lift = ai.filter(u => u.def.vehicle && (u.def.capacity | 0) >= 8 && !u.crewBailed && !u.immobilized && !u.explicit && !u._route && !u._callIn
+      && (u.def.role === 'carrier' || u.def.kind === 'apc') && !(wait && u._echelon));
+    for (const u of this.units) if (u._run122 && u.alive && u.team === T && !u.crewBailed && !lift.includes(u)) {       // on the road, under this layer's own order
+      if (T === this.playerTeam && (u._lastOrderT || -99) > u._run122) { u._run122 = 0; u._debusAt = null; u._lift122 = false; for (const p of u.passengers || []) p._lift122 = false; continue; }   // the player has taken the wheel
+      lift.push(u);
+    }
+    if (!lift.length) return;
+    const known = [];                                   // what this side has seen, and recently
+    for (const e of this.units) {
+      if (!e.alive || e.downed || e.crewBailed || e.embarkedIn || e.team !== foe) continue;
+      const t = e._contactT && e._contactT[T];
+      if (t !== undefined && now - t <= AICFG.contactMemory) known.push(e);
+    }
+    const nearest = p => { let d = Infinity; for (const e of known) { const q = dist2(p, e.pos); if (q < d) d = q; } return d; };
+    const vp = cmd.vpTarget, aim = vp ? { x: vp.x, z: vp.z } : this._foeCentre(T, foe);
+    const coming = new Map();                           // who is walking to which carrier: `ai` leaves these men out
+    for (const u of this.units) if (u.alive && u.team === T && u._boardTarget) { const l = coming.get(u._boardTarget); if (l) l.push(u); else coming.set(u._boardTarget, [u]); }
+    const far = (c, p) => dist2(c.pos, p) > TILE * 4;
+    const drive = (c, p, mode) => { c.hold = false; c._setPathTo(p.x, p.z); c.state = 'advance'; c.explicit = false; c.moveMode = mode; };
+    const run = c => c.orderMove(c._debusAt.x, c._debusAt.z);                     // loaded, he drives there and stops for nobody
+    const load = c => { c._lift122 = true; c.path = []; c.hold = true; if (c.state !== 'attack') c.state = 'idle'; };       // he stands while they climb aboard: his own gunner would have walked him after a target
+    let secs = null;
+    for (const c of lift) {
+      const pax = (c.passengers || []).filter(p => p.alive), more = coming.get(c) || [];
+      if (pax.length) {
+        if (T === this.playerTeam && !pax.some(p => p._lift122)) continue;        // the player's own load
+        const pressed = nearest(c.pos) < DEBUS_CONTACT || (c.suppression || 0) > 0.28 || now - (c._attackedT || -99) < 4;
+        if (!pressed && c._debusAt && !c._run122) {
+          if (more.length) { load(c); continue; }                                 // the rest are still climbing aboard
+          c._run122 = now || 1e-6; run(c); continue;
+        }
+        if (!pressed && c._debusAt && far(c, c._debusAt)) {                       // on the road; a way not found yet is asked for again
+          if (c.path.length) continue;
+          if (now - c._run122 < 8) { run(c); continue; }
+        }
+        for (const p of pax) { this._disembark(p, false); p.state = 'idle'; p.path = []; p.explicit = false; p._lastOrderT = -99; p.anchor.copy(p.pos); }
+        for (const u of more) u._boardOff122(true);
+        c._debusAt = null; c._run122 = 0; c._lift122 = false; c._emptyT = now;
+        if (aim) {                                                                // and the transport does not stay: back down its own approach
+          const dx = c.pos.x - aim.x, dz = c.pos.z - aim.z, L = hyp(dx, dz) || 1;
+          drive(c, { x: clamp(c.pos.x + dx / L * 70, -HALF + 5, HALF - 5), z: clamp(c.pos.z + dz / L * 70, -HALF + 5, HALF - 5) }, 'fast');
+        }
+        continue;
+      }
+      c._run122 = 0;
+      if (more.length) { load(c); continue; }
+      if (c._debusAt || c._lift122) { c._debusAt = null; c._lift122 = false; c.hold = false; }           // nobody came
+      if (now - (c._emptyT || -99) < CARRIER_REARM || !aim || nearest(c.pos) < MOUNT_SAFE || this._defendingSide(T)) continue;
+      if (!secs) {                                                                // every section on its feet, and whether ALL of it is free to go
+        const free = new Set(ai); secs = new Map();
+        for (const u of this.units) {
+          if (!u.alive || u.team !== T || u.downed || u.surrendered || !u.squad || u.def.vehicle || u.def.towed) continue;
+          let s = secs.get(u.squad); if (!s) secs.set(u.squad, s = { sq: u.squad, men: [], ok: true, ech: 0 });
+          s.men.push(u); if (u._echelon) s.ech++;
+          // (in a hole he dug while he waited, or with a place for his gun picked out, he still goes: an order to move ends both)
+          if (!free.has(u) || u.garrison || u._assault || u._route || u.explicit || u._boardTarget || u._strSpot != null || u.def.kind === 'mortar'
+            || (u.target && u.target.alive && dist2(u.pos, u.target.pos) < MOUNT_SAFE)) s.ok = false;
+        }
+      }
+      const near = [];
+      for (const s of secs.values()) {
+        if (!s.ok || s.men.length > c.def.capacity || (wait && s.ech * 2 >= s.men.length)) continue;
+        const tk = s.sq._task; if (tk && tk.kind !== 'move' && tk.kind !== 'bound') continue;            // told to hold, to fire, to storm: he does that
+        const to = aim, L = dist2(c.pos, to); if (L < MOUNT_MIN_MARCH) continue;
+        let w = 0, safe = true; for (const u of s.men) { w = Math.max(w, dist2(u.pos, c.pos)); if (nearest(u.pos) < MOUNT_SAFE) { safe = false; break; } }
+        if (!safe || w > MOUNT_WALK || (L - w - DEBUS_STANDOFF) / 0.35 - (L - DEBUS_STANDOFF) / 1.2 < 30) continue;
+        near.push({ s, to, w });
+      }
+      near.sort((a, b) => a.w - b.w);
+      let room = c.def.capacity; const riders = []; let to = null;
+      for (const n of near) if (n.s.men.length <= room && (!to || hyp(n.to.x - to.x, n.to.z - to.z) < 40)) { room -= n.s.men.length; to = to || n.to; n.s.ok = false; for (const u of n.s.men) riders.push(u); }
+      if (riders.length < 4) { for (const n of near) if (riders.includes(n.s.men[0])) n.s.ok = true; continue; }     // half a load is not worth the stop
+      for (const u of riders) { u._boardTarget = c; u._lift122 = true; u._boardT = 0; u._boardOrdT = undefined; u.path = []; u.target = null; u.state = 'move'; }
+      load(c);
+      const dx = to.x - c.pos.x, dz = to.z - c.pos.z, L = hyp(dx, dz) || 1, q = Math.max(0, L - DEBUS_STANDOFF) / L;   // short of the objective, along this approach
+      const x = clamp(c.pos.x + dx * q, -HALF + 5, HALF - 5), z = clamp(c.pos.z + dz * q, -HALF + 5, HALF - 5);
+      const cell = this.pathfinder.nearestPassable(worldToCell(x), worldToCell(z), 8);
+      c._debusAt = cell ? { x: cellCenter(cell.x), z: cellCenter(cell.z) } : { x, z };
+    }
+    for (let i = ai.length - 1; i >= 0; i--) if (ai[i]._boardTarget) ai.splice(i, 1);     // spoken for, from this tick on
+  }
+
+  /** (round 122, main) THE HULLS THAT WILL NOT MOVE AGAIN (`game.hulk122`). One with its track off, or left by its crew, stands in its street for the
+   *  rest of the battle, and every route went straight through it: a StuG in a gap one cell wide held two more behind it for a thousand seconds on
+   *  Stalingrad. The cells such a hull stands on, for `Pathfinder.find`: dear for a vehicle, not closed, so where there is no way round he may still
+   *  try to shove past. Looked at once a second; `_hulkVer122` says when the set changed. */
+  _hulkGrid122() {
+    if (this.time >= (this._hulkT122 || 0)) {
+      this._hulkT122 = this.time + 1; let key = ''; const H = [];
+      for (const u of this.units) if (u.alive && u.def.vehicle && (u.immobilized || u.crewBailed)) { H.push(u); key += u.id + ':' + worldToCell(u.pos.x) + ',' + worldToCell(u.pos.z) + ';'; }
+      if (key !== (this._hulkKey122 || '')) {
+        this._hulkKey122 = key; this._hulkVer122 = (this._hulkVer122 || 0) + 1; this._hulkG122 = null;
+        if (H.length) {
+          const G = this._hulkG122 = new Uint8Array(GRID * GRID);
+          for (const u of H) for (const k of [0, 0.8, -0.8]) {                       // the length of a hull, along the way it points
+            const x = worldToCell(u.pos.x + Math.sin(u.face) * k), z = worldToCell(u.pos.z + Math.cos(u.face) * k);
+            if (inGrid(x, z)) G[z * GRID + x] = 1;
+          }
+        }
+      }
+    }
+    return this._hulkG122 || null;
   }
 
   /** THE CLOSE-ASSAULT WEAPONS — the ones with a hundred metres of reach.
@@ -66528,6 +66712,7 @@ class Game {
       if (u.garrison) this._exitBuilding(u);
       u._boardTarget = t; u.target = null; u.groundAtk = null;
       u.orderMove(t.pos.x, t.pos.z); sent++;
+      if (this.board122) { u._boardT = 0; u._boardOrdT = u._lastOrderT; u._lift122 = false; }   // (round 122) see `_tryBoard122`
     }
     if (sent) { this.sfx.order(); this.effects.marker(t.pos.x, t.pos.z, 0x80ffa0); this.ui.toast('Boarding ' + t.def.name); }
     else this.ui.toast(t.def.name + ' is full');
@@ -66574,7 +66759,7 @@ class Game {
   _disembark(u, forced) {
     const t = u.embarkedIn; if (!t) return;
     const i = t.passengers.indexOf(u); if (i >= 0) t.passengers.splice(i, 1);
-    u.embarkedIn = null;
+    u.embarkedIn = null; if (this.board122) u._lift122 = false;
     const gx = worldToCell(t.pos.x), gz = worldToCell(t.pos.z);
     const r0 = forced ? 2 : 1;                       // off the wreck, not beside it
     let cell = null;
@@ -69753,7 +69938,7 @@ class Game {
     this.alarms = this.alarms || {};
     this.alarms[unit.team] = a;
     for (const u of this.units) {
-      if (!u.alive || u.team !== unit.team || u === unit || u.target) continue;
+      if (!u.alive || u.team !== unit.team || u === unit || u.target || u._lift122) continue;
       // `u.target = …` here bypasses `orderAttack`, so the hostility test has
       // to be made again. With two sides it could not go wrong; with four it
       // very much can.
@@ -76790,6 +76975,7 @@ class Game {
     if (typeof Unit === 'function') Unit._seq = 0;
     this._squadSeq = 0;
     this._shufCur = 0;                 // (round 110) `_windowShuffle`'s place in the army
+    this._hulkT122 = 0; this._hulkKey122 = ''; this._hulkG122 = null; this._hulkVer122 = 0;   // (round 122) `_hulkGrid122`
     this._k119 = null;                 // (round 119) `concealKnow119`'s counters (`_aiContactSurvey`)
     // (round 119, `urbanDef119`) the reserve and the counts: this battle's
     this._ud119Res = null; this._ud119At = -1;
@@ -78731,6 +78917,9 @@ Game.prototype.shelter122 = false;     // (round 122, DEPLOY) a group on an arro
 Game.prototype.posts122 = null;       // (round 122, DEPLOY) the men the player put at a post before the battle (`Deploy122.post`); null = none
 Game.prototype.plan122 = null;        // (round 122, DEPLOY) the big arrow orders of this battle: { arrows: [...] }; null = nobody has drawn one
 Game.prototype.playerGuns122 = true;   // (round 122, MISSIONS) Auto never spends the player's off-map fire missions: it suggests them (assets/guns122.js); `game.autoArty122` gives them back
+Game.prototype.reseat122 = true;    // (round 122, main) a prop that was hit goes back into its batch at once: `PropBatcher.reseat122`
+Game.prototype.hulk122 = false;   // (round 122, main) a vehicle's route goes round a hull that will not move again: `_hulkGrid122`
+Game.prototype.board122 = false;   // (round 122, main) half-tracks that lift: `_tryBoard122`, `_aiLift122`
 Game.prototype.range122 = true;    // (round 122, MISSIONS) a mortar's or howitzer's ranging round is credited when it bursts, and the next one waits for it (`Projectiles.fireMortar`, `Unit._rangeWait122`)
 Game.prototype.wp122 = true;   // ON (main, 24 Dec 20:05 UTC: white phosphorus was killing every man within 30 m, dug in or not; now by distance (M64 0.61 kg)).       // (round 122, MISSIONS) a white phosphorus shell is a burst that holes and walls shelter from (`Game.explode`)
 /** (round 122) DOES BURNING PHOSPHORUS LAND ON HIM, `d` units from the burst? For the 75 mm M64 (1.34 lb, 0.61 kg of WP,

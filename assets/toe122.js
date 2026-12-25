@@ -1556,6 +1556,39 @@
    *  the support weapons go behind the centre, armour on the flanks and
    *  between, guns and vehicles last. */
   var LANE = 11, ROW = 9, BACK2 = 20, FRONT = 46, SUPP = 26, LONG = 100;
+  /** WHERE TWO COMPANIES STAND TOWARDS EACH OTHER in a standard battle. The map gave each side three to six start lines on a front of a mile, and a company takes
+   *  one of them. Each side choosing for itself, both near the middle of their own, they stood 1,450 metres apart at Cobra Breach (the map's own men: 880) and 38 at
+   *  Pegasus Bridge (270). So it is ONE choice: the pair of lines nearest both middles (the defender's counts double: he stands on what he defends, the attacker comes
+   *  to him) that stands `o.goal` cells apart, as far as the map's own men did. Where a pair is
+   *  too far, the attacker (`o.attacker`; both sides where nobody attacks) starts further forward, as far as `o.way` lets him; where rocks or a river stop him short, the
+   *  next pair is tried.
+   *  Returns { 1: { cx, cz, fwd, moved }, 2: ..., d }: the middle of each front, the way it faces (towards the other), and how far it was brought forward. */
+  function face(l1, l2, o) {
+    var goal = o.goal > 0 ? o.goal : LONG, way = o.way || function () { return true; }, G = o.G, hyp = function (x, z) { return Math.sqrt(x * x + z * z); }, best = null, off = Infinity, pairs = [];
+    var middle = function (l) { var w = 0, x = 0, z = 0; l.forEach(function (q) { var k = q.w || 1; w += k; x += q.cx * k; z += q.cz * k; }); return { x: x / w, z: z / w }; }, m1 = middle(l1), m2 = middle(l2);
+    l1.forEach(function (a) { l2.forEach(function (b) {
+      var d = hyp(a.cx - b.cx, a.cz - b.cz), c = hyp(a.cx - m1.x, a.cz - m1.z) * (o.attacker === 2 ? 2 : 1) + hyp(b.cx - m2.x, b.cz - m2.z) * (o.attacker === 1 ? 2 : 1) + Math.max(0, d - goal * 1.1) + Math.max(0, goal * 0.9 - d) * 3;
+      pairs.push({ a: a, b: b, d: d, c: c, k: pairs.length });
+    }); });
+    pairs.sort(function (p, q) { return p.c - q.c || p.k - q.k; });
+    for (var n = 0; n < pairs.length && n < 12 && off > goal * 0.15 + 8; n++) {
+      var p = pairs[n], at = { 1: { cx: p.a.cx, cz: p.a.cz, moved: 0 }, 2: { cx: p.b.cx, cz: p.b.cz, moved: 0 } }, gap = function () { return hyp(at[1].cx - at[2].cx, at[1].cz - at[2].cz); };
+      if (p.d > goal * 1.15 + 8) (o.attacker === 1 || o.attacker === 2 ? [o.attacker] : [1, 2]).forEach(function (T, i, who) {
+        var me = at[T], him = at[T === 1 ? 2 : 1], D = gap(), ux = (him.cx - me.cx) / D, uz = (him.cz - me.cz) / D, from = { cx: me.cx, cz: me.cz };
+        for (var s = (p.d - goal) / who.length; s >= 8; s -= 8) {
+          var to = { cx: clampN(Math.round(from.cx + ux * s), 7, G - 8), cz: clampN(Math.round(from.cz + uz * s), 7, G - 8) };
+          if (way(from, to)) { me.cx = to.cx; me.cz = to.cz; me.moved = s; break; }
+        }
+      });
+      var e = Math.abs(gap() - goal);
+      if (e < off - 1e-6) { off = e; best = at; best.d = gap(); }
+    }
+    if (!best || best.d < 1) return null;
+    var d = best.d;
+    best[1].fwd = { x: (best[2].cx - best[1].cx) / d, z: (best[2].cz - best[1].cz) / d };
+    best[2].fwd = { x: -best[1].fwd.x, z: -best[1].fwd.z };
+    return best;
+  }
   function lay(groups, lines, fwd, G, foe) {
     var px = -fwd.z, pz = fwd.x, zs = lines.map(function (z) { return { cx: z.cx, cz: z.cz, w: z.w || 1 }; });
     zs.sort(function (a, b) { return (a.cx * px + a.cz * pz) - (b.cx * px + b.cz * pz); });
@@ -1570,27 +1603,41 @@
     // WHAT FIGHTS TOGETHER STANDS TOGETHER. The stock maps put a platoon's worth of men on five start lines a mile across, and
     // a platoon dealt over them had its machine guns half a mile from its riflemen. The force stands on the start line in the
     // middle of the map's own men, its platoons at most FRONT cells apart, its supports within SUPP cells to either side.
-    if (nz > 1) {
+    if (nz > 1 || foe && foe.line) {
       var lat = zs.map(function (z) { return z.cx * px + z.cz * pz; }), dep = zs.map(function (z) { return z.cx * fwd.x + z.cz * fwd.z; }), sw = 0, sl = 0, sd = 0, bd = Infinity;
       zs.forEach(function (z, k) { sw += z.w; sl += z.w * lat[k]; sd += z.w * dep[k]; });
       zs.forEach(function (z, k) { var a = lat[k] - sl / sw, b = dep[k] - sd / sw, q = a * a + b * b; if (q < bd) { bd = q; mid = k; } });
-      // A LONG WAY OFF, THE FORWARD LINE. On Ponyri the line nearest the middle left a kilometre between the sides and a quarter of an hour before the first shot.
-      // Where the enemy (`foe`, his middle) is more than LONG cells from it, the force takes the line nearest to him among those not much further from the middle.
-      if (foe) {
-        var far = function (k) { var a = zs[k].cx - foe.cx, b = zs[k].cz - foe.cz; return Math.sqrt(a * a + b * b); }, best = far(mid), lim = Math.sqrt(bd) * 1.6 + 30;
-        if (best > LONG) zs.forEach(function (z, k) { var a = lat[k] - sl / sw, b = dep[k] - sd / sw; if (Math.sqrt(a * a + b * b) <= lim && far(k) < best - 8) { best = far(k); mid = k; } });
+      // HOW FAR OFF THE ENEMY IS belongs to the map as well. The line nearest the middle left a kilometre between the sides on Ponyri (the map's own men: 530 m) and a
+      // quarter of an hour before the first shot; 1.7 km at Salerno (1.0 km). So a line pays for every cell it stands further from the enemy (`foe.at`, his men, in
+      // cells) than the map's own men did (`foe.gap`), half as much again as for a cell away from the middle.
+      if (foe && foe.at && foe.at.length) {
+        var g0 = foe.gap > 0 ? foe.gap : LONG, price = function (k) {
+          var a = lat[k] - sl / sw, b = dep[k] - sd / sw, near = Infinity;
+          foe.at.forEach(function (p) { var u = zs[k].cx - p.cx, v = zs[k].cz - p.cz; near = Math.min(near, u * u + v * v); });
+          return Math.sqrt(a * a + b * b) + Math.max(0, Math.sqrt(near) - g0) * 1.5;
+        }, best = price(mid);
+        zs.forEach(function (z, k) { var c = price(k); if (c < best - 4) { best = c; mid = k; } });
       }
-      var M = zs[mid], lo = lat[0], hi = lat[nz - 1], gap = nl > 1 ? (hi - lo) / (nl - 1) : 0, want = null;
-      if (nl === 1) want = [Math.max(lo, lat[mid] - SUPP), lat[mid], Math.min(hi, lat[mid] + SUPP)].filter(function (v, k) { return k === 1 || Math.abs(v - lat[mid]) >= LANE; });
-      else if (gap > FRONT || nl < nz) {
+      var M = zs[mid], lo = lat[0], hi = lat[nz - 1], here = lat[mid], want = null, line = foe && foe.line;
+      if (line) {      // the middle of the front was chosen for both sides together (`face`): the front is laid out from it, whatever the map's other lines are
+        var span = nl > 1 ? FRONT * (nl - 1) / 2 : SUPP;
+        M = line; here = M.cx * px + M.cz * pz; lo = Math.min(lo, here - span); hi = Math.max(hi, here + span);
+      }
+      var gap = nl > 1 ? (hi - lo) / (nl - 1) : 0;
+      if (nl === 1) want = [Math.max(lo, here - SUPP), here, Math.min(hi, here + SUPP)].filter(function (v, k) { return k === 1 || Math.abs(v - here) >= LANE; });
+      else if (gap > FRONT || nl < nz || line) {
         gap = Math.min(FRONT, gap);
-        var half = gap * (nl - 1) / 2, c = Math.max(lo + half, Math.min(hi - half, lat[mid]));
+        var half = gap * (nl - 1) / 2, c = Math.max(lo + half, Math.min(hi - half, here));
         for (want = [], i = 0; i < nl; i++) want.push(c - half + i * gap);
       }
       if (want) {
-        zs = want.map(function (v) { var d = v - lat[mid]; return { cx: clampN(M.cx + px * d, 7, G - 8), cz: clampN(M.cz + pz * d, 7, G - 8), w: 1 }; });
+        zs = want.map(function (v) {
+          var at = function (d) { return { cx: clampN(M.cx + px * d, 7, G - 8), cz: clampN(M.cz + pz * d, 7, G - 8), w: 1 }; }, d = v - here, z = at(d);
+          if (line && foe.way) while (Math.abs(d) > LANE && !foe.way(M, z)) { d -= d > 0 ? 6 : -6; z = at(d); }      // a wing across a river stands closer in
+          return z;
+        });
         nz = zs.length;
-        pick = nl === 1 ? [want.indexOf(lat[mid])] : want.map(function (v, k) { return k; });
+        pick = nl === 1 ? [want.indexOf(here)] : want.map(function (v, k) { return k; });
         mid = nl === 1 ? pick[0] : (nz - 1) >> 1;
       }
     }
@@ -1820,6 +1867,6 @@
     attachmentsFor: attachmentsFor, attachOk: attachOk, suggest: suggest, weigh: weigh, wave: wave, lineOf: lineOf, shareAtt: shareAtt, headsOf: headsOf, fit: fit, vehiclesOf: vehiclesOf, ladder: ladder, lentText: lentText,
     choice: choice, clean: clean, build: build, tally: tally, cutMen: cutMen, companyName: companyName, lay: lay,
     armyOf: armyOf, armOf: armOf, kindOf: kindOf, partName: partName, ord: ord,
-    organise: organise, nameOf: nameOf, stampUids: stampUids, groups: groups, squadsOf: squadsOf,
+    organise: organise, face: face, nameOf: nameOf, stampUids: stampUids, groups: groups, squadsOf: squadsOf,
   };
 })();

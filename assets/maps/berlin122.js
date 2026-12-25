@@ -131,7 +131,9 @@
         // stand; the open embankment west of it two thirds). At the north end what is still to cross, the guns and tanks with it.
         // (MISSIONS shares a side out by the root of its rectangles' size: hence two that overlap here and a small one there. The first
         // list, the whole north bank and one corner, started nine men in ten on the far side of the only bridge.)
-        1: [r(-405, 366, -357, 438), r(-378, 366, -330, 438), r(-640, 432, -586, 530)],
+        // (And all of it together must hold sixty of MISSIONS' samples, a man's ground in every third cell: with less it lays a square of
+        // 272 m round each man this map places, up to the Ministry's walls, and the start line was none.)
+        1: [r(-405, 366, -357, 438), r(-378, 366, -330, 438), r(-664, 432, -586, 566)],
         // the Ministry, the legations, the Opera and the Zelten, the square and the Reichstag, the government quarter, the Gate
         2: [r(-482, 142, -380, 312, true), r(-344, 246, -60, 300, true), r(-600, -90, -484, 140, true), r(-480, -90, 62, 140, true), r(62, -400, 330, 60, true), r(-480, -330, 90, -90)],
       },
