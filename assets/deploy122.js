@@ -921,15 +921,14 @@
     } finally { g._aiOrders = was; }
   };
 
+  /** The sections that are on this arrow now, with men on their feet. */
+  function onIt(g, a) { var out = []; a.group.squads.forEach(function (id) { var s = D.squadOf(g, id), r = s && s._arr122 === a.id ? recOf(g, s, a.team) : null; if (r) out.push(r); }); return out; }
   function step(g, P, a) {
-    var run = a._run || (a._run = { state: 'wait', ev: {}, s: 0, half: 0, swapT: 0, lane: {}, str0: 0, conT: -99 }), T = a.team, recs = [], i, r;
-    for (i = 0; i < a.group.squads.length; i++) {
-      var sq = D.squadOf(g, a.group.squads[i]);
-      if (!sq || sq._arr122 !== a.id) continue;
-      r = recOf(g, sq, T);
-      if (r) recs.push(r);
-    }
+    var run = a._run || (a._run = { state: 'wait', ev: {}, s: 0, half: 0, swapT: 0, lane: {}, str0: 0, conT: -99 }), T = a.team, recs = onIt(g, a), i, r;
     if (a.target != null) won(g, a);                                    // (whose the flag was when the plan began)
+    // A GROUP'S NEXT ORDER looks for its hour while its sections are still on the last one: they are not its own before it has started, and without them it
+    // never looked. A second arrow drawn with Shift stood on the map for the whole battle and nobody ever went.
+    if (run.state === 'wait' && !recs.length && a.group.squads.some(function (id) { var q = D.squadOf(g, id); return q && q._arr122 && !q._arrOff122 && menOf(q).length; }) && started(g, P, a)) { run.state = 'go'; run.t0 = P.t; sync(g, P); recs = onIt(g, a); run.str0 = strength(recs); }
     if (!recs.length) {
       if (!a.group.squads.some(function (id) { var q = D.squadOf(g, id); return q && !q._arrOff122 && menOf(q).length; })) { if (run.offT == null) run.offT = P.t; } else run.offT = null;      // the player has them all in hand
       if (run.ev.lost == null && !a.group.squads.some(function (id) { var q = D.squadOf(g, id); return q && menOf(q).length; })) { event(g, a, run, 'lost'); run.state = 'done'; }
@@ -1511,7 +1510,7 @@
     follow: function (g, a, run, recs) {
       var o = a.follow ? D.arrow(g, a.follow) : null, lim = null;
       if (o && o._run && o._run.state !== 'done' && o._run.state !== 'back') {
-        var tail = Infinity; o.group.squads.forEach(function (id) { var s = D.squadOf(g, id), c = s && D.centre([s]); if (c) tail = Math.min(tail, pathProj(a.pts, c.x, c.z).s); });
+        var tail = Infinity; o.group.squads.forEach(function (id) { var s = D.squadOf(g, id), w = o._run.lane[id], c = s && !(w && w.stay) && D.centre([s]); if (c) tail = Math.min(tail, pathProj(a.pts, c.x, c.z).s); });      // (its mortars stay where they can fire from: they are not its tail)
         lim = tail === Infinity ? null : Math.max(0, tail - X.GAP);
       } else if (o && !o._run) lim = 0;
       var won = !!(o && o._run && o._run.ev.taken != null && o._run.state === 'done');
@@ -1557,7 +1556,7 @@
   };
   /** The next line to fall back to: a corner of the arrow, or 30 u on where the corners are further apart. */
   function nextLine(p, s) { var at = 0, tot = pathLen(p); for (var i = 1; i < p.length; i++) { at += hy(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z); if (at > s + 10) return Math.min(at, s + 34 < at - 8 ? s + 30 : at); } return tot; }
-  D._x = { cellFor: cellFor, openNear: openNear, started: started, lanes: lanes, march: march, KIND: KIND, nextLine: nextLine, cornerBefore: cornerBefore, legKind: legKind, shelter: shelter, fallBack: fallBack, felt: felt, onFeet: onFeet, screened: screened };
+  D._x = { step: step, cellFor: cellFor, openNear: openNear, started: started, lanes: lanes, march: march, KIND: KIND, nextLine: nextLine, cornerBefore: cornerBefore, legKind: legKind, shelter: shelter, fallBack: fallBack, felt: felt, onFeet: onFeet, screened: screened };
 
   // what the player is told, once each: his own arrows only
   D.onEvent = function (g, a, name) {

@@ -154,7 +154,9 @@
     }
     if (!date && /Normandy 1944/.test(era)) date = 19440715;
     if (!front && date) front = date < 19400701 ? 'france40' : 'west';
-    return { date: date, front: front, text: date ? dateText(date) : 'no date' };
+    var out = { date: date, front: front, text: date ? dateText(date) : 'no date' }, there = (h && h.forces) || {}, T, k;
+    for (T in there) for (k in ((there[T] && there[T].att) || {})) if (ATTACH[k] && ATTACH[k].school) (out.lent = out.lent || []).push(k);      // lent to this battle and to no other
+    return out;
   }
 
   var W = {}, NEVER = 0;
@@ -916,6 +918,10 @@
   A('ger_flamm', 'ger', 'engineers', 'Flamethrower team', 'division', 2, [['ger_flame', 1, { name: 'Flammenwerfer' }]], null, { g: ['Flammenwerfer'] });
   A('ger_stugs', 'ger', 'armour', 'Assault gun platoon (3)', 'corps', 2, [['@stug', 1, { of: 3, name: 'StuG-Zug' }]], [1, 0, 1, 0], { from: 19400510, sFrom: 19410101, front: ['france40', 'east', 'west', 'italy'], g: ['StuG-Zug'], note: 'One Zug of a Sturmgeschütz battery.' });
   A('ger_pz', 'ger', 'armour', 'Panzer platoon (5)', 'division', 2, [['@pz', 1, { of: 2, name: '1. Halbzug' }], ['@pz', 1, { of: 3, name: '2. Halbzug' }]], null, { sBy: { africa: [1, 0, 1, 0], france40: [1, 0, 1, 0] }, g: ['Panzerzug'], note: 'One Zug of a Panzer company.' });
+  // (CITY-B, 25 Dec) `school`: the tanks of a training battalion. The Panzer III left the line units in March 1944 (`win` above) and stayed with the schools to the end: the type's own dates do not bind these,
+  // and they are offered only where the map's own history lends them (`whenOf`, `lent`). Six Panzer III and two Panzer IV reached Knaust: of five, four and one
+  A('ger_pzaus', 'ger', 'armour', 'Training tanks (5)', 'corps', 1, [['ger_pz3', 1, { of: 2, old: true, name: '1. Halbzug' }], ['ger_pz3', 1, { of: 2, old: true, plus: 'panzer4', name: '2. Halbzug' }]], null, { from: 19440401, to: 19450508, front: ['west'], school: true, g: ['Panzer-Kompanie Mielke'],
+    note: 'A training company’s old tanks, sent to Kampfgruppe Knaust at Arnhem. Fifteen set out and eight arrived, six of them Panzer IIIs (mikesresearch.com, Panzer-Kompanie Mielke).' });
   A('ger_panth', 'ger', 'armour', 'Panther platoon (4)', 'division', 1, [['ger_panther', 2, { of: 2, name: 'Panther-Halbzug' }]], null, { g: ['Panther-Zug'] });
   A('ger_tigers', 'ger', 'armour', 'Tiger platoon (4)', 'army', 1, [['ger_tiger', 2, { of: 2, name: 'Tiger-Halbzug' }]], null, { g: ['Tiger-Zug'], note: 'Army troops: a Zug to a division’s main effort, when there were any.' });
   A('ger_pzjgs', 'ger', 'armour', 'Panzerjäger platoon (3)', 'division', 1, [['@pzj', 1, { of: 3, name: 'Panzerjäger' }]], null, { g: ['Panzerjäger-Zug'] });
@@ -1225,12 +1231,13 @@
   function attachmentsFor(nat, when, all) {
     var date = when && when.date, front = when && when.front;
     return ORDER_A.map(function (id) { return ATTACH[id]; }).filter(function (a) {
-      return a.nat === nat && (all || attachOk(a, date, front));
+      return a.nat === nat && (all || attachOk(a, date, front)) && (!a.school || !!(when && when.lent && when.lent.indexOf(a.id) >= 0));
     });
   }
   function attachOk(a, date, front) {
     if (!frontOk(a, front)) return false;
     if (date && ((a.from && date < a.from) || (a.to && date > a.to))) return false;
+    if (a.school) return true;
     return a.els.every(function (e) {
       return e[0].charAt(0) === '@' ? (DAYS[e[0]] || []).some(function (L) { return existed(L[0], date, front); }) : existed(e[0], date, front);
     });
@@ -1428,7 +1435,7 @@
         if (!t || !T[t]) return;
         if (!all && o.from && date && date < o.from) return;
         // a weapon not issued yet is left off the field; the company's riflemen never are
-        if (!all && e[0].charAt(0) !== '@' && T[t].cat !== 'rifle' && T[t].cat !== 'command' && !existed(t, date, front)) return;
+        if (!all && !o.old && e[0].charAt(0) !== '@' && T[t].cat !== 'rifle' && T[t].cat !== 'command' && !existed(t, date, front)) return;
         for (var i = 0; i < e[1]; i++) {
           var men = menOf(e, tank, date, front), nm;
           if (!men.length) continue;

@@ -250,12 +250,15 @@
   // ---------------------------------------------------------------------------
   /*  A campaign battle is one day of a longer fight, and nobody fights a day to the last man while there is a tomorrow. Beside the mission's
    *  own verdict:
-   *    the computer's ATTACK has failed when it is down to 65 % and has taken nothing new for two and a half minutes, or when it has not got on for
+   *    the computer's ATTACK has failed when it is down to 65 % and has taken nothing new for two and a half minutes (unless it has three times what
+   *    the defence has left, and is about to finish it), or when it has not got on for
    *    eight, however strong it still is: it has never held more objectives than before, its leading quarter is no nearer to the next one, and it is not
    *    wearing the defence down either. (An objective that goes to and fro is not ground gained: at Nijmegen one flag did, and a spent attack stood in
    *    the street for a quarter of an hour. And an attack that costs the defence a tenth of its men every two minutes is getting on, whatever the
    *    flags say: at Arnhem one was called off for standing still with the garrison down to a third.)
    *    the computer's DEFENCE pulls out at 58 %, with half as many again against it and two objectives lost; cut off, it gives in at a quarter;
+   *    (how much of a side is left is the lower of two figures, its strength as the missions count it and its men on foot: eleven armoured cars, each
+   *    worth four men there, kept an attack going at Arnhem that had lost six in ten of its infantry)
    *    the PLAYER is never ended. When his own side has reached the same point he is told, with the figures, that his men can do no more, and chooses:
    *    he can always break off by himself (the panel under his guns).
    *  AND IT IS SEEN. A beaten side does not vanish: `turnBack` sets it going, its sections walk back to where they started (`backward`: every other one
@@ -264,13 +267,15 @@
    *  them. The battle is over when nobody has told on them for a minute, or when they are all away (`parted`).
    *  Whatever was taken by then is kept: the campaign reads the flags. Asked once a second (`_checkVictory`), and nothing at all without a
    *  campaign's battle. */
-  var DAY = { spent: 0.65, dry: 150, still: 480, step: 8, wear: 0.1, out: 0.58, over: 1.5, foot: 2, gaveUp: 0.25, warn: 0.6, quiet: 60, away: 15, late: 480, hands: 10, again: 0.12 };
-  /** Pure, for the tests. `D`: { att, me (the side nobody ends), way: {1, 2} (has a way out), p0: {1, 2} }, kept from call to call; `q`: { t, p: {1, 2},
-   *  own: [side], g: [the campaign's ground now], near (how far the
+  var DAY = { spent: 0.65, dry: 150, still: 480, step: 8, wear: 0.1, finish: 3, out: 0.58, over: 1.5, foot: 2, gaveUp: 0.25, warn: 0.6, quiet: 60, away: 15, late: 480, stuck: 45, hands: 10, again: 0.12 };
+  /** Pure, for the tests. `D`: { att, me (the side nobody ends), way: {1, 2} (has a way out), p0: {1, 2}, n0: {1, 2} (men on foot) }, kept from call to call;
+   *  `q`: { t, p: {1, 2}, n: {1, 2}, own: [side], g: [the campaign's ground now], near (how far the
    *  attack still is from the next objective), busy (the attack is about to win) }. Returns { by, how, got } or null; what it would have said of the
    *  player's own side stands in `D.tell`. */
   function ends(D, q) {
     var a = D.att, n = { 0: 0, 1: 0, 2: 0 }, f = { 1: q.p[1] / Math.max(1, D.p0[1]), 2: q.p[2] / Math.max(1, D.p0[2]) }, s, i, w, r = null;
+    if (q.n && D.n0) for (s = 1; s <= 2; s++) if (D.n0[s] >= 20) f[s] = Math.min(f[s], q.n[s] / D.n0[s]);
+    D.left = f;
     for (i = 0; i < q.own.length; i++) { w = q.own[i] || 0; n[w]++; }
     if (!D.top) { D.top = { 1: n[1], 2: n[2] }; D.gain = { 1: 0, 2: 0 }; D.low = { 1: f[1], 2: f[2] }; D.turn = 0; D.best = 1e9; }
     for (s = 1; s <= 2; s++) {
@@ -287,7 +292,7 @@
         if (D.way[s] && f[s] <= DAY.out && q.p[e] >= DAY.over * q.p[s] && n[e] >= DAY.foot) v = { by: s, how: 'pulled out', got: n[e] };
         else if (!D.way[s] && f[s] <= DAY.gaveUp && q.p[e] >= 2 * q.p[s]) v = { by: s, how: 'gave in', got: n[e] };
       } else if (!q.busy) {
-        if (f[s] <= DAY.spent && q.t - D.gain[s] >= DAY.dry && q.p[s] < 2 * q.p[e]) v = { by: s, how: 'broken off', got: n[s] };
+        if (f[s] <= DAY.spent && q.t - D.gain[s] >= DAY.dry && q.p[s] < DAY.finish * q.p[e]) v = { by: s, how: 'broken off', got: n[s] };
         else if (q.t - D.turn >= DAY.still) v = { by: s, how: 'run down', got: n[s] };      // however strong he still is: he is not getting on
       }
       if (v && s === D.me) D.tell = v; else if (v && !r) r = v;
@@ -311,27 +316,28 @@
     g.units.forEach(function (u) { if (u.team !== a || !fit(u)) return; var m = 1e9; T.forEach(function (v) { var x = u.pos.x - v.x, z = u.pos.z - v.z; m = Math.min(m, x * x + z * z); }); d.push(m); });
     return d.length ? Math.sqrt(d.sort(function (p, q) { return p - q; })[d.length >> 2]) : null;
   }
+  function foot(g) { var n = { 1: 0, 2: 0 }, fit = W.Missions122.fit; g.units.forEach(function (u) { if (n[u.team] != null && u.def && !u.def.vehicle && fit(u)) n[u.team]++; }); return n; }
   /** Once a second while the battle lasts. */
   function dusk(g) {
-    var q = L.on, m = g.mission122, M = W.Missions122, t = g.battleClock || 0, D = q.day, b, s, r, me = !q.nobody && (g.playerTeam === 1 || g.playerTeam === 2) ? g.playerTeam : 0, P = {};
+    var q = L.on, m = g.mission122, M = W.Missions122, t = g.battleClock || 0, D = q.day, N, b, s, r, me = !q.nobody && (g.playerTeam === 1 || g.playerTeam === 2) ? g.playerTeam : 0, P = {};
     if (!m || !m.st || !m.st.str0 || !M || !M.power) return;
     if (!D || t < D.at) {
       b = A().battle(q.st, q.id);
-      D = q.day = { at: -9, att: b.att, me: me, way: { 1: true, 2: true }, p0: { 1: m.st.str0[1], 2: m.st.str0[2] } };
+      D = q.day = { at: -9, att: b.att, me: me, way: { 1: true, 2: true }, p0: { 1: m.st.str0[1], 2: m.st.str0[2] }, n0: foot(g) };
       if (b.att) D.way[b.att === 1 ? 2 : 1] = !b.cut;
       q.back = null; q.no = null;
       g.units.forEach(function (u) { u._op9h = { x: u.pos.x, z: u.pos.z }; });      // where each man started: the way back leads there
     }
     if (t - D.at < 1) return;
-    D.at = t; D.me = me;
+    D.at = t; D.me = me; N = foot(g);
     for (s = 1; s <= 2; s++) P[s] = M.power(g, s) + ((m.st.out || {})[s] || 0);
-    D.f = me ? P[me] / Math.max(1, D.p0[me]) : 1;
+    D.f = me ? Math.min(P[me] / Math.max(1, D.p0[me]), D.n0[me] >= 20 ? N[me] / D.n0[me] : 1) : 1;
     if (q.back) {
       if (m.st.spent) m.st.spent = t || 0.01;                                       // the mission would end it in the middle of the way back
       if ((q.back.end = parted(q.back, goingOf(g, q.back, t)))) { over(g, { by: q.back.by, how: q.back.how, got: (groundOf(g) || [0, 0])[(q.back.how === 'pulled out' || q.back.how === 'gave in' ? 3 - q.back.by : q.back.by) - 1], back: q.back }); return; }
       rail(g); return;
     }
-    r = ends(D, { t: t, p: P, own: (g.victoryPoints || []).map(function (v) { return v.owner; }), g: groundOf(g), near: D.att ? reach(g, D.att) : null, busy: !!(m.st.hold || m.st.link || m.type === 'ambush') });
+    r = ends(D, { t: t, p: P, n: N, own: (g.victoryPoints || []).map(function (v) { return v.owner; }), g: groundOf(g), near: D.att ? reach(g, D.att) : null, busy: !!(m.st.hold || m.st.link || m.type === 'ambush') });
     if (!r && m.st.spent && D.att && D.att === m.at && D.att !== me) r = { by: D.att, how: 'broken off', got: (groundOf(g) || [0, 0])[D.att - 1] };      // two fifths left: the mission's own measure, whatever it has just taken
     if (r) { turnBack(g, r, t); rail(g); return; }
     if (me && !D.told && D.f <= DAY.warn) { D.told = true; if (!D.tell && g.ui && g.ui.toast) g.ui.toast('Four in ten of our men are down', 'bad'); }
@@ -373,16 +379,39 @@
     });
     return { t: t, hit: t - Math.max(0, (g.time || 0) - hit), up: up, on: on, off: off };
   }
-  /** The nearest ground to the side's own edge of the field, abreast of (x, z): `far` along the axis from there. */
-  function edgeOf(g, m, T, x, z) {
-    var X = m.axis, F = m.front, s = (x - X.ox) * X.fx + (z - X.oz) * X.fz, l = (x - X.ox) * X.lx + (z - X.oz) * X.lz, k = T === m.dt ? 1 : -1, end = (T === m.dt ? F.e1 : F.e0) - k * 10, G = L.G.cellCenter, c0 = G(0), step = G(1) - c0, H = -c0 - 4, i, v, px, pz, cx, cz;
-    for (i = 0; i < 30; i++) {
-      v = end - k * i * 9; if ((v - s) * k < 6) break;
-      px = Math.max(-H, Math.min(H, X.ox + X.fx * v + X.lx * l)); pz = Math.max(-H, Math.min(H, X.oz + X.fz * v + X.lz * l));
-      cx = Math.round((px - c0) / step); cz = Math.round((pz - c0) / step);
-      if (g.pathfinder.passable(cx, cz)) return { x: px, z: pz };
+  /** THE WAY OFF THE FIELD, for a whole side at once: for every cell of the grid the place on the rim to which a man there has the shortest walk, on ground
+   *  he can walk and never within twenty-six units of an enemy. The rim costs more the farther it is from where the side came on (an attacker), or the
+   *  nearer to where the enemy did (a defender). It was "straight back along the axis" first: at Arnhem, where they come from two sides, that led a
+   *  section from the northern streets to the far bank of the Rhine. */
+  function rims(g, T, att) {
+    var N = gridN(), G = L.G.cellCenter, c0 = G(0), step = G(1) - c0, pf = g.pathfinder, fit = W.Missions122.fit, shut = new Uint8Array(N * N), src = new Int32Array(N * N).fill(-1), Q = [], mine = [], his = [], R = Math.ceil(26 / step), o = Math.max(1, Math.round(10 / step)), i, q, c, L9, at;
+    g.units.forEach(function (u) {
+      if (u._op9h) (u.team === T ? mine : u.team === 3 - T ? his : []).push(u._op9h);
+      if (u.team !== 3 - T || !u.def || !fit(u)) return;
+      var x = Math.round((u.pos.x - c0) / step), z = Math.round((u.pos.z - c0) / step), i, k;
+      for (k = Math.max(0, z - R); k <= Math.min(N - 1, z + R); k++) for (i = Math.max(0, x - R); i <= Math.min(N - 1, x + R); i++) if ((i - x) * (i - x) + (k - z) * (k - z) <= R * R) shut[k * N + i] = 1;
+    });
+    function near(P, x, z) { var d = 1e9, i; for (i = 0; i < P.length; i++) d = Math.min(d, dist(P[i].x, P[i].z, x, z)); return d; }
+    function rim(i, k) { var x = G(i), z = G(k), d, c; if (shut[k * N + i] || !pf.passable(i, k)) return; d = near(att ? mine : his, x, z); c = d > 1e8 ? 0 : Math.round((att ? d * 0.5 : Math.max(0, 130 - d)) / step); (Q[c] || (Q[c] = [])).push(k * N + i, k * N + i); }
+    for (i = o; i < N - o; i += 2) { rim(o, i); rim(N - 1 - o, i); rim(i, o); rim(i, N - 1 - o); }
+    for (c = 0; c < Q.length; c++) {
+      if (!(L9 = Q[c])) continue;
+      for (q = 0; q < L9.length; q += 2) {
+        at = L9[q]; if (src[at] >= 0) continue;
+        src[at] = L9[q + 1];
+        [at % N ? at - 1 : -1, at % N < N - 1 ? at + 1 : -1, at - N, at + N].forEach(function (n) { if (n < 0 || n >= N * N || src[n] >= 0 || shut[n] || !pf.passable(n % N, (n / N) | 0)) return; (Q[c + 1] || (Q[c + 1] = [])).push(n, L9[q + 1]); });
+      }
+      Q[c] = null;
     }
-    return { x: x, z: z };
+    return { N: N, src: src, t: g.time };
+  }
+  /** Where a man at (x, z) leaves the field; `none` when nothing leads out. */
+  function edgeOf(g, m, T, x, z) {
+    var B = L.on.back, F = B.rim, G = L.G.cellCenter, c0 = G(0), step = G(1) - c0, N, cx, cz, r, i, k, best = -1, bd = 1e9, d;
+    if (!F || g.time - F.t > 90) F = B.rim = rims(g, T, T !== m.dt);
+    N = F.N; cx = Math.round((x - c0) / step); cz = Math.round((z - c0) / step); r = Math.ceil(40 / step);
+    for (k = Math.max(0, cz - r); k <= Math.min(N - 1, cz + r); k++) for (i = Math.max(0, cx - r); i <= Math.min(N - 1, cx + r); i++) { if (F.src[k * N + i] < 0) continue; d = (i - cx) * (i - cx) + (k - cz) * (k - cz); if (d < bd) { bd = d; best = F.src[k * N + i]; } }
+    return best < 0 ? { x: x, z: z, none: true } : { x: G(best % N), z: G((best / N) | 0) };
   }
   /** Where a section goes. */
   function goal(g, m, T, r, B, i) {
@@ -390,7 +419,7 @@
     r.live.forEach(function (u) { if (!h && u._op9h) h = u._op9h; });
     if (!h && Z.length) { z0 = mid(Z); h = { x: z0.x, z: z0.z }; }
     if (!h) h = { x: r.cx, z: r.cz };
-    if (B.to === 'rear') return Object.assign(edgeOf(g, m, T, r.cx, r.cz), { edge: true });
+    if (B.to === 'rear') { best = edgeOf(g, m, T, r.cx, r.cz); return best.none ? { x: r.cx, z: r.cz, stay: true } : { x: best.x, z: best.z, edge: true }; }
     if (B.to !== 'held') return { x: h.x, z: h.z };
     // what it has taken, or where it came from, whichever is nearer
     (g.victoryPoints || []).forEach(function (v) { if (v.owner !== T) return; var d = dist(v.x, v.z, r.cx, r.cz); if (d < bd) { bd = d; best = v; } });
@@ -414,19 +443,26 @@
     var B = L.on.back, m = g.mission122, now = g.time, X = m.axis, recs = o.recs.slice();
     recs.sort(function (a, b) { return (a.cx - b.cx) * X.lx + (a.cz - b.cz) * X.lz; });
     recs.forEach(function (r, i) {
-      var j = r.sq._op9b, d, hot;
+      var j = r.sq._op9b, d, hot, e;
       r.taken = true; r.live.forEach(function (u) { o.claimed.add(u); });
       if (B.to === 'stay') return;
       if (!j || j.id !== B.id) { j = goal(g, m, T, r, B, i); j = r.sq._op9b = { id: B.id, to: { x: j.x, z: j.z }, edge: !!j.edge, tubes: r.arm === 'indirect' && B.to !== 'rear', stay: !!j.stay, wait: now + (i % 2 ? 20 : 4), smoked: false, there: false }; }
       if (j.stay || j.tubes) { stand(g, r, j.tubes ? 'in action' : 'what it has taken'); return; }      // the tubes fire from where they are
       d = dist(r.cx, r.cz, j.to.x, j.to.z);
-      if (d < 9) {
+      if (d < (r.live.some(function (u) { return u.def.towed; }) ? 20 : 9)) {                    // (a gun is not limbered up for the last few yards)
         hot = !j.edge && B.to !== 'held' && r.live.some(function (u) { return now - u._attackedT < 12; });
-        if (hot) { var e = edgeOf(g, m, T, r.cx, r.cz); if (dist(e.x, e.z, r.cx, r.cz) > 14) { j.to = e; j.edge = true; j.there = false; } }      // still under fire where it started: on, off the field
+        if (hot) { e = edgeOf(g, m, T, r.cx, r.cz); if (!e.none && dist(e.x, e.z, r.cx, r.cz) > 14) { j.to = { x: e.x, z: e.z }; j.edge = true; j.there = false; j.moved = null; } }      // still under fire where it started: on, off the field
         if (!hot || !j.edge) { j.there = true; stand(g, r, j.edge ? 'out of it' : B.to === 'held' ? 'what it has taken' : 'back where it started'); return; }
       }
       if (now < j.wait) { if (!j.smoked) j.smoked = smoke(g, r, T) > 0; stand(g, r, 'covering the others back'); return; }
       j.there = false;
+      // WHO CANNOT GET ON is not waited for: after 45 seconds on the same spot another way is tried, off the field; after that they stay where they are
+      if (!j.moved || dist(j.moved.x, j.moved.z, r.cx, r.cz) > 4) j.moved = { x: r.cx, z: r.cz, t: now };
+      else if (now - j.moved.t > DAY.stuck) {
+        e = j.edge ? null : edgeOf(g, m, T, r.cx, r.cz);
+        if (!e || e.none || dist(e.x, e.z, r.cx, r.cz) < 14) { j.stay = true; stand(g, r, 'where they are'); return; }
+        j.to = { x: e.x, z: e.z }; j.edge = true; j.moved.t = now;
+      }
       g._squadTask(r, 'withdraw', j.to.x, j.to.z, { inPlace: false, go122: 'march', m122: true, mode: r.arm === 'armour' ? 'normal' : 'fast', smoked: true, then: 'defend', form: null, label: 'Falling back', push: false, via: true });
     });
     return true;
@@ -679,5 +715,5 @@
     return true;
   }
 
-  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, quit: quit, again: again, leaveOff: leaveOff, ends: ends, parted: parted, backward: backward, DAY: DAY, asTheyAre: asTheyAre, LOAD: LOAD, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
+  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, quit: quit, again: again, leaveOff: leaveOff, ends: ends, parted: parted, rims: rims, gridN: gridN, cell: function (i) { return L.G.cellCenter(i); }, backward: backward, DAY: DAY, asTheyAre: asTheyAre, LOAD: LOAD, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
 })();

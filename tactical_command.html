@@ -62063,6 +62063,7 @@ class Game {
         // Never override a hand-given order, an assault role, or a man in a hole.
         if (!u._underAI() || u._assault || u.garrison || u.digT > 0) continue;
         if (this.entry119 === true && u._entryWalk119()) continue;     // (round 119) entry119: a man on his way into a house is not left behind to watch
+        if (this.drill122 === true && window.Buildings122.DR.UPR && window.Buildings122.assaulting(u)) continue;   // (round 122) nor is one who clears it
         u._overwatch = true;
         u.hold = true;                       // stay put, do not follow them out
         if (!u.dugin && u.posture !== 'defend' && u.posture !== 'ambush') u.posture = 'prone';
@@ -64174,6 +64175,7 @@ class Game {
       px = w.x; pz = w.z; lv = w.lvl | 0;
     }
     if (!door) return false;
+    if (this.drill122 === true && !inner && window.Buildings122.friendlyDoor(this, u, door)) return false;   // (round 122) our own men are in there: he walks in
     // (round 117) THE WAY IN IS CHOSEN, NOT TAKEN: of the house's doors, holes and
     // breaches, the one whose approach the defenders' known windows see least
     let exposers = null, breach = null;
@@ -64730,6 +64732,7 @@ class Game {
           // had just thrown at a window on the way, and was shot there
           if (a117 && th && th.grenadeCd > 0) for (const o of set) { const os = o._stack; if (os && os.q === q && os.at >= 0 && o.nades > 0 && o.def.grenade && !(o.grenadeCd > 0)) { th = o; break; } }
           const aim = a117 && th ? this._nadeAim117(th, q) : null;   // (round 117) through the doorway
+          if (th && this.drill122 === true && window.Buildings122.mateNear(this, u.team, aim ? aim.x : cellCenter(q.ix), aim ? aim.z : cellCenter(q.iz), q.L)) { q.nadeT = -1; continue; }   // (round 122) one of ours is in that room
           if (th && th._throwGrenade(aim ? aim.x : cellCenter(q.ix), aim ? aim.z : cellCenter(q.iz), a117 ? A117_COOK : 0, aim ? aim.from : null)) {
             q.nadeT = now; q.last = now; this._stackNades = (this._stackNades || 0) + 1;
             if (a117) q.burstT = now + this._burstIn117(th);
@@ -64856,7 +64859,7 @@ class Game {
       if (u.path.length && !this._atStrSpot(u)) continue;           // still on his way
       if (now - (u._roomsT119 != null ? u._roomsT119 : -99) < ROOMS_S) continue;
       const ux = worldToCell(u.pos.x), uz = worldToCell(u.pos.z), L = u.lvl | 0;
-      const go = foes.length ? !foes.some(f => Math.abs(worldToCell(f.x) - ux) <= 1 && Math.abs(worldToCell(f.z) - uz) <= 1)
+      const go = foes.length ? !foes.some(f => this.drill122 === true ? window.Buildings122.sameRoom(this, f, ux, uz, L) : Math.abs(worldToCell(f.x) - ux) <= 1 && Math.abs(worldToCell(f.z) - uz) <= 1)
         : S.firingValue(ux, uz, L) <= 0;
       if (!go) continue;
       u._roomsT119 = now;
@@ -65102,7 +65105,8 @@ class Game {
         if (taken.has(key) || (S.fires.length && !this._strSpotSound(key))) continue;
         let sc = -hyp(c.x - gx, c.z - gz) - L * 3;
         for (const f of foes) { const d = hyp(worldToCell(f.x) - c.x, worldToCell(f.z) - c.z); if (d < 3) sc += 3 - d; }
-        if (r119) sc = r119.foes.length ? this._roomToward119(r119.foes, c.x, c.z, L, gx, gz) : this._roomHeld119(S, c.x, c.z, L, gx, gz);   // (round 119) rooms119
+        const s122 = r119 && r119.foes.length && this.drill122 === true ? window.Buildings122.roomToward(this, u, r119.foes, c.x, c.z, L) : null;   // (round 122) after the one upstairs, too
+        if (s122 != null) sc = s122; else if (r119) sc = r119.foes.length ? this._roomToward119(r119.foes, c.x, c.z, L, gx, gz) : this._roomHeld119(S, c.x, c.z, L, gx, gz);   // (round 119) rooms119
         cands.push({ x: c.x, z: c.z, L, key, sc });
       }
     }

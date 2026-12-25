@@ -177,8 +177,20 @@
   // ---- the battle -------------------------------------------------------------------------------------------------------------
   // Sources: en.wikipedia "Battle of Arnhem"; pegasusarchive.org; marktstraat1944.nl (the houses round the bridge one by one,
   // after Boeree's drawing); historynet.com on the School; warfarehistorynetwork.com. See .claude/wip122/arnhem/NOTES.md.
+  // THE NUMBERS: ONE MAN ON THE MAP FOR EIGHT WHO WERE THERE. 740 British reached the bridge (340 of them 2nd Battalion, 110 brigade headquarters, 105 sappers, 45 of the 3rd Battalion): 92.
+  // Knaust's battle group 691 men, Brinkmann's battalion taken as 400 like its sister's (no source gives it): 137. So three to two, and not the two or three to one of other towns.
+  // Until 25 December these lists held 53 men against 47, and the loader's padding and the mission's second echelon made 88 against 136 of them. Every list is whole sections now: nothing is added.
+  var men = function (t, n) { for (var o = []; n-- > 0;) o.push(t); return o; };
+  var garrison = function (d) {      // the same men on both days
+    d(105, 102, 1, ['ukofficer', 'ukramc', 'ukbren', 'ukvickers', 'sniper'].concat(men('uksten', 2), men('ukpara', 9)));                  // brigade headquarters
+    d(107, 95, 1, ['ukofficer', 'ukbren', 'ukpiat', 'uksten'].concat(men('ukpara', 10)));                                                 // Frost's house
+    d(104, 122, 1, ['ukofficer', 'ukbren', 'uksten', 'uksten'].concat(men('ukpara', 10))); d(100, 131, 1, ['ukpiat', 'uksten', 'uksten'].concat(men('ukpara', 10)));      // the Marktstraat
+    d(126, 90, 1, ['ukbren', 'uksten'].concat(men('uksapper', 7), men('ukpara', 9)));                                                     // the School: sappers, and the 3rd Battalion's men
+    d(130, 122, 1, ['ukbren', 'uksten'].concat(men('ukpara', 10)));                                                                       // the house at the underpass
+    d(105, 113, 1, ['qf6pdr', 'ukmortar3']); d(111, 107, 1, ['qf6pdr', 'ukpara']);
+  };
   (window.CITY_MAPS122 = window.CITY_MAPS122 || []).push({
-    name: 'Arnhem 1944 — to scale', serves122: ['market122:arnhem'], era: 'Market Garden', seed: 17944, relief: 0, fold: 0, grid: N, city122: 'arnhem', fixedSize: true, air122: 0.45, ready: false,
+    name: 'Arnhem 1944 — to scale', serves122: ['market122:arnhem'], era: 'Market Garden', seed: 17944, relief: 0, fold: 0, grid: N, city122: 'arnhem', fixedSize: true, air122: 0.45, ready: false, toe122: true,
     wrecks122: ['sdkfz222', 'stummel', 'puma', 'stummel', 'opelblitz', 'sdkfz222', 'stummel'],            // what burnt on the ramp: Graebner's armoured cars, half-tracks and lorries
     credits: '© OpenStreetMap contributors (ODbL) · laid on RAF air photographs of September 1944 (Nationaal Archief) and the German Army plan of Arnhem (Rijksmuseum)',
     brief: {
@@ -197,8 +209,9 @@
         2: [r(-430, 535, -170, 820), r(60, 505, 330, 800), r(230, 80, 560, 300), r(-560, 70, -300, 300), r(-34, -520, -13, -380), r(-200, -520, 160, -400)],
       },
       forces: {
-        1: { id: 'uk_para_44', name: '2nd Parachute Battalion and brigade headquarters', att: { uk_6pdr: 2, uk_re: 2, uk_mmg: 1, uk_3in: 1, uk_piat: 2, uk_snip: 1 } },
-        2: { id: 'ger_ss_44', name: 'Kampfgruppen Brinkmann and Knaust', att: { ger_zug: 2, ger_pz: 1, ger_stugs: 1, ger_8cm: 2, ger_smgs: 2, ger_pak40: 1, ger_pion: 1, ger_snip: 1 } },
+        // whole companies less what was not there (`off`, `lost`): the setup screen would cut the guns lent to "so many platoons" (`n`)
+        1: { id: 'uk_para_44', n: 0, off: { 3: 1 }, lost: { '2:3': 1, 'a.uk_mmg.0:1': 1, 'a.uk_3in.0:1': 1 }, name: '2nd Parachute Battalion and brigade headquarters', att: { uk_6pdr: 2, uk_re: 1, uk_mmg: 1, uk_3in: 1, uk_snip: 1 } },
+        2: { id: 'ger_gren_44', n: 0, off: { 3: 1 }, name: 'Kampfgruppen Knaust and Brinkmann', att: { ger_zug: 1, ger_pion: 1, ger_8cm: 1, ger_pak40: 1, ger_snip: 1, ger_pzaus: 1 } },
       },
     },
     terrain: layDay(19),
@@ -212,20 +225,14 @@
       lose: 'The last houses are burning and the ammunition is gone. By morning they will have cleared the wrecks and their tanks will be rolling south to meet Second Army on the road.' },
     deploy: function (o) {
       var deploy = o.deploy, gx = o.gx, d = function (x, z, t, l) { deploy(gx(F(x)), gx(F(z)), t, l); };
-      // brigade headquarters and Frost's house; the Marktstraat; the School and the house below it; the house at the underpass
-      d(105, 102, 1, ['ukofficer', 'ukramc', 'uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukvickers', 'ukpiat', 'sniper']);
-      d(107, 95, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat']);
-      d(104, 122, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat', 'ukramc']);
-      d(100, 131, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat']);
-      d(126, 90, 1, ['uksten', 'uksapper', 'uksapper', 'uksapper', 'uksapper', 'uksapper', 'ukbren', 'ukbren', 'ukramc']);
-      d(130, 122, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat']);
-      d(105, 113, 1, ['qf6pdr', 'ukmortar3', 'ukpara', 'ukpara']); d(111, 107, 1, ['qf6pdr', 'ukpara']);
-      // Knaust on the Westervoortsedijk and the Boulevard Heuvelink, Brinkmann round the Markt, guns across the river
-      d(168, 113, 2, ['gerofficer', 'gersani', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42', 'panzerfaust']); d(176, 113, 2, ['panzer3', 'panzer3', 'panzer4']);
-      d(150, 64, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42', 'gerengineer']); d(156, 58, 2, ['panzer4', 'panzer3']);
-      d(74, 112, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'mg42', 'panzerfaust']); d(66, 128, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'schreck', 'pak75']);
-      d(96, 60, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'gersniper']); d(84, 52, 2, ['stug', 'stug', 'germortar', 'germortar']);
-      d(121, 226, 2, ['gerhalftrack', 'sdkfz222', 'gerss', 'gerss', 'mg42', 'flak38']);
+      garrison(d);
+      // Knaust on the Westervoortsedijk and the Boulevard Heuvelink; Brinkmann round the Markt; a post at the far end of the bridge. The missions read the ring and its front from
+      // these nine places and the men at each (`frame`): each keeps the share of his side it had
+      d(168, 113, 2, ['gerofficer', 'gersani', 'mg42', 'mg42', 'panzerfaust'].concat(men('germp40', 4), men('gergren', 15))); d(176, 113, 2, ['panzer3', 'panzer3', 'panzer3']);
+      d(150, 64, 2, ['gersani', 'mg42', 'mg42', 'panzerfaust'].concat(men('germp40', 4), men('gergren', 14))); d(156, 58, 2, ['panzer3', 'panzer4']);
+      d(74, 112, 2, ['gerofficer', 'mg42', 'mg42'].concat(men('germp40', 4), men('gergren', 15))); d(66, 128, 2, ['pak75', 'mg42', 'gersniper'].concat(men('germp40', 4), men('gergren', 14)));
+      d(96, 60, 2, ['gerofficer', 'gersani', 'mg42', 'mg42'].concat(men('germp40', 4), men('gergren', 15))); d(84, 52, 2, ['germortar', 'germortar', 'gerflame'].concat(men('gerengineer', 7)));
+      d(121, 226, 2, ['gersani', 'mg34', 'mg42', 'mg42'].concat(men('germp40', 3), men('gergren', 9)));
     },
   });
 
@@ -233,7 +240,7 @@
   (function () {
     var base = window.CITY_MAPS122[window.CITY_MAPS122.length - 1];
     window.CITY_MAPS122.push(Object.assign({}, base, {
-      name: 'Arnhem 1944 — the bridge rush', seed: 18944,
+      name: 'Arnhem 1944 — the bridge rush', seed: 18944, toe122: false,          // opens with its own column, vehicle by vehicle
       brief: {
         op: 'MARKET GARDEN', date: '18 September 1944', hour: 9 * 60 + 20, clock: 25,
         place: 'Arnhem · the road bridge',
@@ -257,12 +264,9 @@
         lose: 'They are through. The road into the town is open, and the houses at the bridge are cut in two.' },
       deploy: function (o) {
         var deploy = o.deploy, gx = o.gx, d = function (x, z, t, l) { deploy(gx(F(x)), gx(F(z)), t, l); };
-        d(105, 102, 1, ['ukofficer', 'ukramc', 'uksten', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukvickers', 'ukpiat', 'sniper']); d(107, 95, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat']);
-        d(104, 122, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat', 'ukramc']); d(100, 131, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat']);
-        d(126, 90, 1, ['uksten', 'uksapper', 'uksapper', 'uksapper', 'uksapper', 'uksapper', 'uksapper', 'ukbren', 'ukbren', 'ukramc']); d(130, 122, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat']);
-        d(105, 113, 1, ['qf6pdr', 'ukmortar3', 'ukpara', 'ukpara']); d(111, 107, 1, ['qf6pdr', 'ukpara']);
+        garrison(d);
         d(121, 178, 2, ['puma', 'sdkfz222']); d(121, 190, 2, ['sdkfz222', 'gerhalftrack', 'gerhalftrack']); d(121, 204, 2, ['stummel', 'gerhalftrack', 'gerhalftrack']); d(121, 218, 2, ['gerhalftrack', 'gertruck', 'gertruck']);
-        d(118, 228, 2, ['gerofficer', 'gersani', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(126, 230, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'germortar']);
+        d(118, 228, 2, ['gerofficer', 'gersani', 'germp40', 'germp40', 'mg42', 'panzerfaust'].concat(men('gerss', 7))); d(126, 230, 2, ['germp40', 'germp40', 'mg42', 'germortar'].concat(men('gerss', 7)));
       },
     }));
   })();

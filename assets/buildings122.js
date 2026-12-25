@@ -1158,7 +1158,7 @@
      *   held   nobody known in it for HOLD_S s and every storey walked: each man to a window. If the enemy holds another
      *          house of the objective, that one is next. When the section is sent on, a pair stays (`leave`).
      * Beaten back (the party down to one, or nobody in after RUSH_MAX s) it goes back to the fire, TRIES times. */
-    DR: { NEAR: 24, FIRE_MIN: 7, FIRE_MAX: 25, QUIET: 5, BEATEN: 0.3, WARY: 5, GIVE_UP: 60, RUSH_MAX: 45, JOIN: 4, HOLD_S: 5, SWEEP_MAX: 25, COVH: 0.5, FOLLOW: 1, LOW: 0, TRIES: 3, KNOW_S: 40, HELD_S: 8, SHUT: 0.6, SHUT_S: 30, ON: 0.5, PARTY: 5, VOLS: 6, HOLEN: 1 },
+    DR: { NEAR: 24, FIRE_MIN: 7, FIRE_MAX: 25, QUIET: 5, BEATEN: 0.3, WARY: 5, GIVE_UP: 60, RUSH_MAX: 45, JOIN: 4, HOLD_S: 5, SWEEP_MAX: 25, COVH: 0.5, FOLLOW: 1, LOW: 0, TRIES: 3, KNOW_S: 40, HELD_S: 8, SHUT: 0.6, SHUT_S: 30, ON: 0.5, PARTY: 5, VOLS: 6, HOLEN: 1, UPR: 1, STOREY: 1, MATE: 2.2, OUT_S: 6 },
     /* THE TANKS FIRST (main's decision, 25 Dec; `Tanks122.laidOn`, `Tanks122.shells`). With a tank laid on the house, or on its way to a
      * place from where it can be, the storm party comes no nearer than OFF u (30 m) till the house has had SHELLS shells or S s have gone. It waits out of
      * sight (`_apPlan`: the start line; BACK u of way to one behind it at most), and the section fires on the windows meanwhile. Nothing of the sort about:
@@ -1256,13 +1256,42 @@
       }
       return n;
     },
+    /** INSIDE, ON HIS FEET. (Traced, Cologne: four men in the house with calm nerves and orders to run crawled about its ground floor for 45 seconds, and one man two storeys up shot them
+     *  through the broken floors, one after another. The section's bounds had told half of them off to lie and cover the rest, and nothing got them up again.) */
+    _inUp: function (inH) {
+      if (!this.DR.UPR) return; for (var i = 0; i < inH.length; i++) { var u = inH[i]; if (!u.path.length || u._stack || u.suppState === 'Pinned') continue; if (u._overwatch) { u._overwatch = false; u._owStart = 0; u.hold = false; } if (u.posture === 'prone') u.posture = 'normal'; u._proneReflex = false; u._downNoCover = false; }
+    },
+    /** The storey a known enemy was seen on: the highest floor under his eye. */
+    lvlOf: function (g, f) { var x = worldToCell(f.x), z = worldToCell(f.z), S = g.structures, b = 0; if (!inGrid(x, z)) return 0; for (var L = 1; L < window.Structures.LEVELS; L++) if (S.floorMat(x, z, L) && g.groundYAt(f.x, f.z, L) < f.y - 0.03) b = L; return b; },
+    /** Is known enemy `f` in the room of a man in cell (x, z) of storey L? (By the plan of the house alone, whoever stood under him had him in his room, and nobody was sent on.) */
+    sameRoom: function (g, f, x, z, L) { return Math.abs(worldToCell(f.x) - x) <= 1 && Math.abs(worldToCell(f.z) - z) <= 1 && (!this.DR.STOREY || this.lvlOf(g, f) === L); },
+    /** How good a room (x, z, L) is for man `u` to go to next, with `foes` known in the house: near the enemy who is nearest to HIM, a storey counting as three cells. The old mark took three off
+     *  for each storey and none for being under him: as long as he was known up there, nobody went up. */
+    roomToward: function (g, u, foes, x, z, L) {
+      if (!this.DR.STOREY) return null; var R = u._rt122, i, ux = worldToCell(u.pos.x), uz = worldToCell(u.pos.z);
+      if (!R || R.t !== g.time || R.n !== foes.length) { R = u._rt122 = { t: g.time, n: foes.length, x: 0, z: 0, L: 0 }; var bd = Infinity; for (i = 0; i < foes.length; i++) { var fx = worldToCell(foes[i].x), fz = worldToCell(foes[i].z), fl = this.lvlOf(g, foes[i]), d = hyp(fx - ux, fz - uz) + Math.abs(fl - (u.lvl | 0)) * 4; if (d < bd) { bd = d; R.x = fx; R.z = fz; R.L = fl; } } }
+      return -(hyp(R.x - x, R.z - z) + Math.abs(R.L - L) * 3) * 2 - hyp(x - ux, z - uz) * 0.1;
+    },
+    /** One of `team` stands within MATE u of (x, z), in the same house and on the same storey: no grenade there. */
+    mateNear: function (g, team, x, z, L) {
+      var M = this.DR.MATE, h; if (!M) return false; h = this._hid(g, worldToCell(x), worldToCell(z)); if (!h) return false;
+      for (var i = 0; i < g.units.length; i++) { var o = g.units[i]; if (o.alive && !o.downed && o.team === team && (o.lvl | 0) === (L | 0) && hyp(o.pos.x - x, o.pos.z - z) < M && this._hid(g, worldToCell(o.pos.x), worldToCell(o.pos.z)) === h) return true; }
+      return false;
+    },
+    /** A street door of a house our own men are in is walked through: no stack at it, no grenade into it. (Traced: two men waiting at the hole in the wall were killed by a third, who took the
+     *  door of the house they stood in for the enemy's.) */
+    friendlyDoor: function (g, u, door) {
+      if (!this.DR.MATE) return false; var h = this._hid(g, door.ix, door.iz); if (!h) return false;
+      for (var i = 0; i < g.units.length; i++) { var o = g.units[i]; if (o !== u && o.alive && !o.downed && o.team === u.team && !o.def.vehicle && this.inHouse(g, o, h)) return true; }
+      return false;
+    },
     /** THROUGH THE HOLE, A GRENADE FIRST. The men who waited for a hole in the party wall were walked through it the moment it was cut, one after another, into a room the
      *  side knew to be held. Now the nearest of them with a grenade in hand puts one through it, and they go in on its burst: the seconds they wait; 0 when nobody
      *  is known in that house, or nobody has one. (A charge is its own grenade.) `h` is the hole of `_mouseHole119`: cell (x, z) of the next house, wall e, ours beyond it. */
     holeNade: function (g, h) {
       if (!this.DR.HOLEN || h.charge || !g._held117) return 0; var d = EDGE_D[h.e], hx = cellCenter(h.x) + d[0] * TILE * 0.5, hz = cellCenter(h.z) + d[1] * TILE * 0.5, who = null, bd = 3;
       for (var i = 0; i < h.men.length; i++) { var u = h.men[i].u; if (!u.alive || u.downed || u._strSpot !== h.men[i].key || !(u.nades > 0) || !u.def.grenade || u.grenadeCd > 0 || u.suppState === 'Pinned') continue; var l = hyp(u.pos.x - hx, u.pos.z - hz); if (l < bd) { bd = l; who = u; } }
-      if (!who || !g._held117(who.team, h.x, h.z, true)) return 0;
+      if (!who || !g._held117(who.team, h.x, h.z, true) || this.mateNear(g, who.team, cellCenter(h.x), cellCenter(h.z), 0)) return 0;
       var from = new THREE.Vector3(hx + d[0] * TILE * 0.18, who.pos.y + who.def.size * 1.1, hz + d[1] * TILE * 0.18);
       if (!who._throwGrenade(hx - d[0] * TILE * 0.6, hz - d[1] * TILE * 0.6, 1.4, from)) return 0;
       g._holeNades122 = (g._holeNades122 || 0) + 1; return clamp(g._burstIn117(who), 0.1, 4);
@@ -1327,8 +1356,9 @@
         }
       }
       if (d.phase === 'in') {
+        if (inH.length) d.inT = now; else if (this._stepOut(g, d, live, b, now)) return true;
         if (!inH.length) { if (++d.tries >= D.TRIES) { d.phase = null; d.over = true; return false; } this._again(g, d, live, b, now); return true; }
-        var m = g._roomStep119(inH.filter(function (q) { return q._strSpot != null && !q._stack; }), foes);
+        this._inUp(inH); var m = g._roomStep119(inH.filter(function (q) { return q._strSpot != null && !q._stack; }), foes);
         if (m) g._clearRoom119(m, b.cx, b.cz, 18);
         if (!d.joined && out.length && now - d.t >= D.JOIN && (inH.length >= 2 || !foes.length)) { d.joined = now; this._fpFree(out); this._follow(g, d, out.filter(function (q) { return !KIND_EMPLACED.has(q.def.kind) && q._strSpot == null; }), b, now); }
         else if (!d.joined && foes.length) g._squadFire(out.filter(function (q) { return q._strSpot == null; }), b.cx, b.cz, false, true);
@@ -1336,8 +1366,9 @@
         if (foes.length) d.quiet = now; else { if (d.quiet == null) d.quiet = d.t; this._sweep(g, d, inH, now); }
         if (!foes.length && now - d.quiet >= D.HOLD_S && (!d.left || now - d.quiet > D.SWEEP_MAX)) { d.phase = 'held'; d.t = d.held = now; g._held122 = (g._held122 || 0) + 1; if (d.task && live[0].squad) live[0].squad._had122 = { b: b, t: now }; if (say) say('held', inH.length); }
       } else if (d.phase === 'held') {
+        if (inH.length) d.inT = now; else if (this._stepOut(g, d, live, b, now)) return true;
         if (!inH.length) { d.joined = null; this._again(g, d, live, b, now); return true; }
-        if (foes.length) { d.phase = 'in'; d.t = now; d.quiet = now; return true; }
+        if (foes.length) { d.phase = 'in'; d.t = now; d.quiet = now; return true; } this._inUp(inH);
         var lw = D.LOW ? (d.team = team, this._low(g, d, inH, now)) : false, w = lw ? null : g._roomStep119(inH.filter(function (q) { return q._strSpot != null && !q._stack; }), []);
         if (w) g._clearRoom119(w, b.cx, b.cz, 18);
         for (var j = 0; j < inH.length; j++) { var h = inH[j]; if (h._strSpot == null && !h.path.length && !h._stack) { g._clearRoom119(h, b.cx, b.cz, 18); break; } if (g._atStrSpot(h) && !h.hold) { h.hold = true; h.posture = 'defend'; h.anchor.copy(h.pos); h.path = []; } }
@@ -1432,6 +1463,14 @@
       u._strSpot = best.key; u.explicit = false; u._pendingCover = true; (g._entryMen119 || (g._entryMen119 = new Set())).add(u); u._entryN119 = 0; u._entryT119 = g.time;
       g._innerPlan119(u, best.key, cellCenter(best.x), cellCenter(best.z), L, 'fast', null);
       return true;
+    },
+    /** A STEP OUTSIDE IS NOT A DEFEAT. A man's way from one room to the next can lead through the hole into the house beside and in again. With nobody in the house for that one look the drill
+     *  took itself for beaten back, and after three of them it was called off (8 of 48 streets of Cologne, with up to six men left; five of the eight houses were not held). Somebody of
+     *  ours was in it less than OUT_S ago, and one of them, near it, is still on his way to a room of it: it goes on. */
+    _stepOut: function (g, d, live, b, now) {
+      var S = this.DR.OUT_S, me = this, C = b.cells; if (!S || d.inT == null || now < d.inT || now - d.inT >= S) return false;
+      var on = live.some(function (u) { if (!u.path.length || u._strSpot == null || u.suppState === 'Pinned' || me._rectD(b, u.pos.x, u.pos.z) > 4) return false; var k = u._strSpot % (GRID * GRID), x = k % GRID, z = (k - x) / GRID; return C.some(function (c) { return c.x === x && c.z === z; }); });
+      if (on && d.outN !== d.inT) { d.outN = d.inT; g._stepOut122 = (g._stepOut122 || 0) + 1; } return on;
     },
     /** Out of the house, or never into it. With two men still within 25 m of its wall they go again now, the rest covering;
      *  else the section starts over with its fire. */
@@ -1600,7 +1639,7 @@
     reset: function (g) {
       g._shell122 = null; g._celT122 = 0; g._cellar122 = 0; g._steps122 = 0; g._gave122 = 0; if (g._inCel122) g._inCel122.clear(); this._cels = null;
       g._late122 = null; g._drs122 = null; g._close122 = 0; g._shift122 = 0; g._legs122 = 0; g._screen122 = 0; g._rush122 = 0; g._held122 = 0; g._rushFail122 = 0; g._gaveUp122 = 0; this._fronts = null; g._kept122 = 0; g._wDownN122 = 0; g._backblast122 = 0;
-      this._marks = null; g._tkWait122 = 0; g._tkOver122 = null; g._next122 = 0; g._vols122 = 0; g._late122n = 0; g._holeNades122 = 0;
+      this._marks = null; g._tkWait122 = 0; g._tkOver122 = null; g._next122 = 0; g._vols122 = 0; g._late122n = 0; g._holeNades122 = 0; g._stepOut122 = 0;
       if (g.shell122 === true && g.structures) g.structures._hid119 = null;                 // the houses are numbered when the map is finished, not while it is being laid
     },
     /** The computer's assault onto a house: from `Game._squadRun`'s 'assault' case. False: no house, or not near it yet. */
