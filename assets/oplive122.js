@@ -209,7 +209,32 @@
     var D9 = W.Deploy122;
     if (!g.deployment || !g.mission122 || !D9.auto) return;
     D9.auto(g, p);
+    indoors(g, g.mission122.dt);
     g.squads.forEach(function (s) { if ((s.members || []).some(function (u) { return u.team === p; })) s._byHand122 = false; });
+  }
+
+  /** AN AMBUSH OUT OF HOUSES THAT HAVE TO BE KEPT IS LAID IN THEM. The manual puts an ambush behind cover beside the road, to hit and be gone: at the bridge on the 18th that left four of 126 men
+   *  indoors, among houses that look down on the ramp. Every section with legs goes to the windows of the best house near its post: in its own zone, with a window for
+   *  two men in three, close to the stretch of road where the column is to be hit. Returns how many sections went in. */
+  function indoors(g, T) {
+    var m = g.mission122, B = W.Buildings122, D9 = W.Deploy122, road = m && m.route && m.kill ? m.route.slice(m.kill.i0, m.kill.i1 + 1) : [], taken = {}, n = 0;
+    if (!road.length || !m.rules || !m.rules.stay || !B || !B.inRect || !D9 || !D9.place) return 0;
+    function near(x, z) { var b = null, bd = 1e9; road.forEach(function (p) { var d = dist(p.x, p.z, x, z); if (d < bd) { bd = d; b = p; } }); return { p: b, d: bd }; }
+    g.squads.forEach(function (sq) {
+      var r = rec9(sq, T), need, best = null, bd = 1e9, a;
+      if (!r || r.live.some(function (u) { return !u.def || u.def.vehicle || u.def.towed || u.def.kind === 'mortar' || u.def.kind === 'artillery'; })) return;
+      need = Math.ceil(r.live.length * 0.67);
+      (B.inRect({ x0: r.cx - 34, z0: r.cz - 34, x1: r.cx + 34, z1: r.cz + 34 }) || []).forEach(function (b) {
+        if (!(b.spots - (taken[b.id] | 0) >= need) || (D9.inZone && !D9.inZone(g, T, b.cx, b.cz))) return;
+        var e = near(b.cx, b.cz), d = dist(b.cx, b.cz, r.cx, r.cz) + Math.max(0, e.d - 14) * 1.5 + (taken[b.id] ? 12 : 0);
+        if (e.d < 46 && d < bd) { bd = d; best = b; a = e.p; }
+      });
+      if (!best || !D9.place(g, sq, best.cx, best.cz, { lvl: -1, face: Math.atan2(a.x - best.cx, a.z - best.cz) })) return;
+      taken[best.id] = (taken[best.id] | 0) + r.live.length;
+      r.live.forEach(function (u) { u.posture = 'hide'; u.hold = true; u.target = null; });      // down, and quiet until it opens
+      n++;
+    });
+    return n;
   }
 
   /** Into battle `b` of campaign `st`. False when it cannot be fought here (the staff has it then). */
@@ -266,6 +291,8 @@
    *    wearing the defence down either. (An objective that goes to and fro is not ground gained: at Nijmegen one flag did, and a spent attack stood in
    *    the street for a quarter of an hour. And an attack that costs the defence a tenth of its men every two minutes is getting on, whatever the
    *    flags say: at Arnhem one was called off for standing still with the garrison down to a third.)
+   *    (With wings it is asked of each of them: at Oosterbeek two companies were marching on the ferry, and not a shot fired at them, when the attack was called off because the third had
+   *    been stopped. While one of them still gets nearer to its place the attack goes on, down to half its men.)
    *    the computer's DEFENCE pulls out at 58 %, with half as many again against it and two objectives lost; cut off, it gives in at a quarter;
    *    (how much of a side is left is the lower of two figures, its strength as the missions count it and its men on foot: eleven armoured cars, each
    *    worth four men there, kept an attack going at Arnhem that had lost six in ten of its infantry)
@@ -277,7 +304,7 @@
    *  them. The battle is over when nobody has told on them for a minute, or when they are all away (`parted`).
    *  Whatever was taken by then is kept: the campaign reads the flags. Asked once a second (`_checkVictory`), and nothing at all without a
    *  campaign's battle. */
-  var DAY = { spent: 0.65, dry: 150, still: 480, step: 8, wear: 0.1, finish: 3, out: 0.58, over: 1.5, foot: 2, gaveUp: 0.25, warn: 0.6, quiet: 60, away: 15, late: 480, stuck: 45, hands: 10, again: 0.12, near: 70, off: 9 };
+  var DAY = { spent: 0.65, dry: 150, still: 480, step: 8, wear: 0.1, finish: 3, out: 0.58, over: 1.5, foot: 2, gaveUp: 0.25, warn: 0.6, quiet: 60, away: 15, late: 480, stuck: 45, hands: 10, again: 0.12, near: 70, off: 9, floor: 0.52 };
   /** Pure, for the tests. `D`: { att, me (the side nobody ends), way: {1, 2} (has a way out), p0: {1, 2}, n0: {1, 2} (men on foot) }, kept from call to call;
    *  `q`: { t, p: {1, 2}, n: {1, 2}, own: [side], g: [the campaign's ground now], near (how far the
    *  attack still is from the next objective), busy (the attack is about to win) }. Returns { by, how, got } or null; what it would have said of the
@@ -293,6 +320,7 @@
       if (f[s] <= D.low[s] - DAY.wear) { D.low[s] = f[s]; if (a !== s) D.turn = q.t; }                    // the other side is being worn down
     }
     if (q.near != null && q.near < D.best - DAY.step) { D.best = q.near; D.turn = q.t; }
+    if (q.on) { D.on = q.t; D.turn = q.t; }                          // one of its wings has come nearer to its own place, whatever has become of the others
     D.tell = null;
     if (!a && q.t - D.turn >= DAY.still) { s = D.me ? (D.me === 2 ? 1 : 2) : f[1] < f[2] ? 1 : 2; return { by: s, how: 'run down', got: q.g ? q.g[s - 1] : n[s] }; }      // both came on, and neither is getting anywhere
     if (q.g) { n[1] = q.g[0]; n[2] = q.g[1]; }
@@ -302,7 +330,8 @@
         if (D.way[s] && f[s] <= DAY.out && q.p[e] >= DAY.over * q.p[s] && n[e] >= DAY.foot) v = { by: s, how: 'pulled out', got: n[e] };
         else if (!D.way[s] && f[s] <= DAY.gaveUp && q.p[e] >= 2 * q.p[s]) v = { by: s, how: 'gave in', got: n[e] };
       } else if (!q.busy) {
-        if (f[s] <= DAY.spent && q.t - D.gain[s] >= DAY.dry && q.p[s] < DAY.finish * q.p[e]) v = { by: s, how: 'broken off', got: n[s] };
+        w = f[s] <= DAY.floor ? D.gain[s] : Math.max(D.gain[s], D.on || 0);      // (down to half it is over even so)
+        if (f[s] <= DAY.spent && q.t - w >= DAY.dry && q.p[s] < DAY.finish * q.p[e]) v = { by: s, how: 'broken off', got: n[s] };
         else if (q.t - D.turn >= DAY.still) v = { by: s, how: 'run down', got: n[s] };      // however strong he still is: he is not getting on
       }
       if (v && s === D.me) D.tell = v; else if (v && !r) r = v;
@@ -400,7 +429,7 @@
       if ((q.back.end = parted(q.back, goingOf(g, q.back, t)))) { over(g, { by: q.back.by, how: q.back.how, got: (groundOf(g) || [0, 0])[(q.back.how === 'pulled out' || q.back.how === 'gave in' ? 3 - q.back.by : q.back.by) - 1], back: q.back }); return; }
       rail(g); return;
     }
-    r = ends(D, { t: t, p: P, n: N, own: (g.victoryPoints || []).map(function (v) { return v.owner; }), g: groundOf(g), near: D.att ? reach(g, D.att) : null, busy: !!(m.st.hold || m.st.link || m.type === 'ambush') });
+    r = ends(D, { t: t, p: P, n: N, own: (g.victoryPoints || []).map(function (v) { return v.owner; }), g: groundOf(g), near: D.att ? reach(g, D.att) : null, on: !!(q.staff && t - q.staff.gain < 2), busy: !!(m.st.hold || m.st.link || m.type === 'ambush') });
     if (!r && m.st.spent && D.att && D.att === m.at && D.att !== me) r = { by: D.att, how: 'broken off', got: (groundOf(g) || [0, 0])[D.att - 1] };      // two fifths left: the mission's own measure, whatever it has just taken
     if (r) { turnBack(g, r, t); rail(g); return; }
     if (D.att && D.att !== me) attack(g, D.att, t);
@@ -421,7 +450,7 @@
    *  objective" on a ring forty metres wide round a house nobody had taken, and the mortars had them (Oosterbeek, 17 September: 107 of 148). A wing is three or
    *  four rifle sections that stand together, with the machine guns, anti-tank teams and tanks nearest to them; the tubes, the guns on wheels and the headquarters stay with
    *  the commander. Taken, it goes on to the next place; broken, it stays where it is; stopped for good, it tries another one. */
-  var WING = { size: 4, next: 20, other: 45, held: 150, stuck: 120 };
+  var WING = { size: 4, next: 20, pair: 30, other: 90, held: 150, stuck: 120 };
   function wings(g, T) {
     var m = g.mission122, X = m.axis || { lx: 1, lz: 0 }, Z = (m.zones && m.zones[T]) || [], foot = [], more = [], out = [], by = {}, k;
     g.squads.forEach(function (sq) {
@@ -443,13 +472,14 @@
     more.forEach(function (r) { var b = null, bd = 1e9; out.forEach(function (w) { var d = dist(w.x, w.z, r.cx, r.cz) + w.more * 20; if (d < bd) { bd = d; b = w; } }); if (b) { b.sq.push(r.sq); b.more++; } });
     return out;
   }
-  /** The place wing `w` goes for: the nearest that is not ours, each other wing on its way there counting as so much farther, and so does having been stopped before it. */
+  /** The place wing `w` goes for: the nearest that is not ours. TWO WINGS GO FOR ONE PLACE rather than each for its own (mass where it is to be decided: one company against a held house and its
+   *  neighbours is no better than one to one), a third one looks elsewhere; a place it has been stopped before counts as so much farther. */
   function aim9(g, S, w, T) {
     var b = -1, bd = 1e9;
     (g.victoryPoints || []).forEach(function (v, i) {
       if (v.owner === T) return;
-      var d = dist(v.x, v.z, w.x, w.z) + (w.bad[i] | 0) * WING.stuck;
-      S.w.forEach(function (o) { if (o !== w && o.v === i && o.id) d += WING.other; });
+      var d = dist(v.x, v.z, w.x, w.z) + (w.bad[i] | 0) * WING.stuck, k = S.w.filter(function (o) { return o !== w && o.v === i && o.id; }).length;
+      d += k === 1 ? -WING.pair : k > 1 ? (k - 1) * WING.other : 0;
       if (d < bd) { bd = d; b = i; }
     });
     return b;
@@ -468,7 +498,7 @@
   function attack(g, T, t) {
     var q = L.on, D9 = W.Deploy122, m = g.mission122, S = q.staff, V = g.victoryPoints || [];
     if (q.plain || !D9 || !D9.addArrow || !m.roles || m.roles[T] !== 'attack' || m.type === 'crossing' || m.type === 'breakthrough' || m.type === 'armour') return;
-    if (!S) { D9.clearArrows(g, T); S = q.staff = { by: T, w: wings(g, T), i: -1, log: q.orders || (q.orders = []) }; }
+    if (!S) { D9.clearArrows(g, T); S = q.staff = { by: T, w: wings(g, T), i: -1, gain: -99, log: q.orders || (q.orders = []) }; }
     if (!S.w.length) return;
     S.i = (S.i + 1) % S.w.length;
     (function (w, i) {
@@ -476,6 +506,7 @@
       if (!L9.length) { w.id = null; return; }
       L9.forEach(function (o) { n += o.live.length; x += o.cx * o.live.length; z += o.cz * o.live.length; });
       w.x = x / n; w.z = z / n;
+      if (r && V[w.v] && r.state !== 'back' && r.state !== 'done') { x = dist(V[w.v].x, V[w.v].z, w.x, w.z); if (x < w.near - DAY.step) { w.near = x; S.gain = t; } }
       if (r) {
         if (r.state === 'back') return;
         if (r.state === 'done') { if (w.done == null) w.done = t; if (t - w.done < WING.next) return; }
@@ -487,7 +518,7 @@
       p = way9(g, w, V[v]);
       if (!p) { w.bad[v] = (w.bad[v] | 0) + 3; return; }
       if (a) D9.removeArrow(g, w.id);
-      w.v = v; w.done = null;
+      w.v = v; w.done = null; w.near = dist(V[v].x, V[v].z, w.x, w.z);
       w.id = D9.addArrow(g, { team: T, group: { name: 'Wing ' + (i + 1), squads: L9.map(function (o) { return o.sq; }) }, kind: 'assault', pts: p, target: v, start: { at: 'H' } });
       S.log.push([Math.round(t), i + 1, V[v].label || V[v].name || v, n]);
     })(S.w[S.i], S.i);
@@ -877,5 +908,5 @@
     return true;
   }
 
-  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, quit: quit, again: again, leaveOff: leaveOff, ends: ends, parted: parted, rims: rims, letOut: letOut, pieces: pieces, wings: wings, attack: attack, gridN: gridN, cell: function (i) { return L.G.cellCenter(i); }, backward: backward, DAY: DAY, asTheyAre: asTheyAre, LOAD: LOAD, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
+  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, quit: quit, again: again, leaveOff: leaveOff, ends: ends, parted: parted, rims: rims, letOut: letOut, pieces: pieces, indoors: indoors, wings: wings, attack: attack, gridN: gridN, cell: function (i) { return L.G.cellCenter(i); }, backward: backward, DAY: DAY, asTheyAre: asTheyAre, LOAD: LOAD, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
 })();

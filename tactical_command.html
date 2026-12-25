@@ -1625,6 +1625,7 @@ body.fpv #tacMap { display: none !important; }
 <script src="assets/opscreens122.js"></script>   <!-- (round 122) its screens: OpScreens122.open -->
 <script src="assets/oplive122.js"></script>   <!-- (round 122) its battles in the game, its save and the picker's entry: OpLive122 -->
 <script src="assets/maps/citymap122.js"></script>   <!-- (round 122) city maps to scale from real street plans (tools/citymap122): CityMap122.lay, the far level of building chunks (game.cityLod122) -->
+<script src="assets/maps/lanes122.js"></script>   <!-- (round 122) a lane drawn along its line, not cell by cell (window.Lanes122): in the ground's own shader, only on the maps that call it (Groesbeek) -->
 <script src="assets/maps/cologne122.data.js"></script>
 <script src="assets/maps/cologne122.js"></script>   <!-- (round 122) Cologne, 5-7 March 1945: window.CITY_MAPS122 -->
 <script src="assets/maps/arnhem122.data.js"></script>
@@ -10175,7 +10176,7 @@ const MORTAR_ADJ_K = { fo: 0.4, seen: 0.6, none: 0.92 };
  *      ends there before the last round: the best of the points that are safe, not the best and then nothing (`_safePick122`);
  *   c. the ranging rounds are laid OVER, on the far side of the target from his own men (`_layOver122`);
  *   d. a round under which his own men have come is held, "check firing", and after SAFE_FIRE_HOLD s the mission ends.
- *  What the player calls with his own hand is his business: a and c hold for it, b and d do not. */
+ *  What the player calls with his own hand is his business: of these only c holds for it. */
 const SAFE_FIRE_T = 120, SAFE_FIRE_MOVE = 2, SAFE_FIRE_HOLD = 20;
 /** (round 116) Fragments a low line (sandbags, a low wall) stops between a burst and a man behind it. */
 const FRAG_LINE116 = 0.15;
@@ -28120,6 +28121,17 @@ const FRAG_WALL_MASONRY = 0.08;
  *  of the muzzle and 0.10-0.32 u to the side of the line. For his own side the body is a man's half-width (`body`, 28 cm)
  *  at the muzzle and the old one from `near` (12 m) on, and nobody level with the muzzle or behind it is in the way. */
 const OWN122 = { body: 0.07, near: 3 };
+/** (round 122, `game.clear122`; the fault found by CITY-B on Cologne) WHO IS IN THE WAY OF HIS ROUND. `Unit._friendlyInLine` holds a man's fire while one
+ *  of his own is in the way. Its corridor was laid out for the drawn man of the old scale: 0.55 u and 35 mils, at life size 2.7 m to each side at the muzzle
+ *  and 6 m at a hundred, where an aimed round has gone by a metre at most since round 105 (`errHit`, K_FIG); and it was a corridor on the map: a man at a window
+ *  upstairs held his fire for the comrade on the floor below and for everybody in the street under him. A first cure (`lane122`: one narrow corridor for all fire)
+ *  gave 1.4 times the rounds and 27 men struck by their own side for 8 (30 battles, 25 Dec): area fire goes three times as wide as aimed fire, and a shaken
+ *  man's twice as wide again. So, for men on foot, the corridor is what `Projectiles.fireBullet` may throw THIS round by (`_laneCone122`), never wider than the old one;
+ *  and a comrade on another storey is in it only where the round passes at his height (`_laneHeight122`).
+ *  THE MEN WHO ARE DOWN: the check never asked about them, and the sweep struck them as if they stood (two metres of him), friend and foe alike. A round
+ *  goes over a man on the ground (`CLEAR122.lie` of his size); a man who lies as low himself does not fire through him.
+ *  Tanks' machine guns keep their own lane (`_mgLane`), and vehicles in the way their old width. */
+const CLEAR122 = { lie: 0.3 };
 // (round 115) ENTRY UNDER FIRE (`Game._entryPlan`): a known enemy within
 // STACK_R of a doorway (world u) and the men stack beside it; off the doorway's
 // middle by STACK_OFF, the next pair STACK_STEP further along the wall; in one
@@ -33143,7 +33155,7 @@ class Projectiles {
             if ((cx - u.pos.x) ** 2 + (cz - u.pos.z) ** 2 > r * r) continue;
             const cy = lerp(prevPos.y, pos.y, tt);
             const dy = cy - u.pos.y;
-            if (dy < -0.2 * K_FIG || dy > u.def.size * 1.6) continue;
+            if (dy < -0.2 * K_FIG || dy > u.def.size * (u.downed && p.kind === 'bullet' && game.clear122 === true ? CLEAR122.lie : 1.6)) continue;   // (round 122) a round goes over a man on the ground
             if (tt >= bestT) continue;
             bestT = tt; bestU = u; bestHit = null; bx = cx; by = cy; bz = cz;
           }
@@ -36269,7 +36281,7 @@ class Unit {
     this._vdV = undefined; this._aiInitT = undefined; this._incomingT = undefined; this._bzStamp = undefined;
     this._fireArcs = undefined; this._charging = undefined; this._contactT = undefined; this._contactAt = undefined; this._shot119 = undefined; this._wH122 = undefined; this._wHT122 = undefined; this._wDown122 = undefined; this._wWas122 = undefined; this._rush122 = undefined; this._keep122 = undefined; this._cel122 = undefined; this._celIn122 = undefined;
     this._fearWhy = undefined; this._aiSmokeT = undefined; this._maskT = undefined; this._maskBear = undefined;
-    this._tracerN = undefined; this._pathPartial = undefined; this._garT122 = undefined; this._kept122 = false; this.limbered = undefined; this.setupT = undefined;
+    this._tracerN = undefined; this._pathPartial = undefined; this._garT122 = undefined; this._kept122 = false; this._post122 = undefined; this.limbered = undefined; this.setupT = undefined;
     this.crew = undefined; this.maxCrew = undefined; this._limberIdleT = undefined; this._gpOf = undefined;
     this._gp = undefined; this._gunL = undefined; this._gunAim = undefined; this._reg = undefined; this._call122 = undefined; this._laid122 = undefined; this._burstLeft = undefined;
     this._shellScanT = undefined; this._softScanT = undefined; this._softT = undefined; this._shellT = undefined;
@@ -37673,7 +37685,7 @@ class Unit {
     // has to live. See `_refuseReason`.
     const no = this._refuseReason(wx, wz, mode);
     if (no) { if (!this._byAI()) this._lastOrderT = this.game.time; this._refuse(no); return; }
-    if (this.game.stayIn122 === true && this._garT122 !== undefined) { if (this.team === this.game.playerTeam && !this._byAI()) this._garT122 = undefined; else if (this._keepsIn122(wx, wz)) return; }   // (round 122) the player's word takes him out, a rule of the computer's does not
+    if ((this.game.stayIn122 === true || this._post122 === true) && this._garT122 !== undefined) { if (this.team === this.game.playerTeam && !this._byAI()) this._garT122 = undefined; else if (this._keepsIn122(wx, wz)) return; }   // (round 122) the player's word takes him out, a rule of the computer's does not
     this._strSpot = null;                // gives up any reserved position in a building
     this._gunSpot = null;                // …and any claim on a gun line
     if (!this._byAI()) this._lastOrderT = this.game.time;   // a DIRECT order suspends the autopilot for a while
@@ -37762,7 +37774,7 @@ class Unit {
    *  is deliberately sending this man upstairs. The route out of a building is
    *  found the same way as the route into one: the search knows the stairs. */
   _setPathTo(wx, wz, wlvl) {
-    if (this.game.stayIn122 === true && this._garT122 !== undefined && this._keepsIn122(wx, wz)) { this.path = []; this.pathIdx = 0; this._pathPartial = false; this._kept122 = true; this._releaseMove(); return; }
+    if ((this.game.stayIn122 === true || this._post122 === true) && this._garT122 !== undefined && this._keepsIn122(wx, wz)) { this.path = []; this.pathIdx = 0; this._pathPartial = false; this._kept122 = true; this._releaseMove(); return; }
     // WHO MOVES A TANK: A CENSUS, AND A COMMITMENT THAT DID NOT HELP.
     //
     // THREE separate systems order every tank to move, several times a second.
@@ -37883,7 +37895,7 @@ class Unit {
    *  The house he is kept in, or 0. */
   _keptHouse122() {
     const g = this.game, now = g.time, t = this._garT122, S = g.structures;
-    if (t === undefined || !(t <= now && now - t < 1.5) || !S || !S.any || this.def.vehicle || this.downed || this.surrendered || this._assault || /medic/.test(this.type || '')) return 0;
+    if (t === undefined || !(t <= now && now - t < (this._post122 === true ? 4 : 1.5)) || !S || !S.any || this.def.vehicle || this.downed || this.surrendered || this._assault || /medic/.test(this.type || '')) return 0;
     if (((CCSTATE[this.ccState] || CCSTATE.steady).rank | 0) >= 5) return 0;
     const L = this.lvl | 0, gx = worldToCell(this.pos.x), gz = worldToCell(this.pos.z);
     if (!S.has(gx, gz) || S.insideAt(gx, gz, L) < 0.5) return 0;
@@ -47914,6 +47926,7 @@ class Unit {
     // own infantry walking beside them. See `Unit._mgLane`.
     const cone = coneArg || FIRE_CONE;
     const ux = dx / len, uz = dz / len;
+    const own122 = this.game.clear122 === true && !from && !coneArg && !this.def.vehicle, c122 = own122 ? this._laneCone122(overshoot > FIRE_OVERSHOOT, len) : 0;      // (round 122) a man on foot: see LANE122
     // THE LANE IS A CORRIDOR AND THE GRID ALREADY HOLDS IT. This walked
     // `game.units` — the whole army — on every call, and at three hundred and
     // thirty men that is fifteen thousand iterations a frame for the forty-odd
@@ -47934,10 +47947,14 @@ class Unit {
     }
     for (let i = 0; i < list.length; i++) {
       const o = list[i];
-      if (o === this || !o.alive || o.downed || o.team !== this.team) continue;
+      if (o === this || !o.alive || (o.downed && !own122) || o.team !== this.team) continue;
       if (o.embarkedIn || o.garrison) continue;
       const ox = o.pos.x - fx, oz = o.pos.z - fz;
       const along = ox * ux + oz * uz;
+      if (o.downed) {   // (`clear122`) the round goes over him, unless this man lies as low as he does
+        if (along > 0.05 && along < len + (overshoot || 0) && Math.abs(ox * uz - oz * ux) < (o.def.size || 1) * 0.5 + 0.15 * K_FIG + along * c122 && this._laneHeight122(o, tx, tz, along / len, along * c122)) return true;
+        continue;
+      }
       // (round 122, `window122`) A MATE A PACE IN FRONT OF THE MUZZLE is in the way: the half unit skipped below is two
       // metres at true scale, and in the stack at a door the second man shot the first in the back
       // (`own122`: what the round will do is asked, from the muzzle it leaves by, so nobody holds his fire for the man beside him)
@@ -47953,9 +47970,26 @@ class Unit {
       // that resolves a round's hits starts at the muzzle, not a pace ahead.
       if (along <= (from ? -0.2 : 0.5) || along >= len + (overshoot || 0)) continue;
       const lat = Math.abs(ox * uz - oz * ux);
+      if (own122 && !o.def.vehicle) {
+        const w = (o.def.size || 1) * 0.45; if (lat >= Math.min(0.55 * K_FIG + w + along * c122, 0.55 + w + along * cone)) continue;
+        if ((o.lvl | 0) !== (this.lvl | 0) && !this._laneHeight122(o, tx, tz, along / len, along * c122)) continue;
+        return true;
+      }
       if (lat < 0.55 + (o.def.size || 1) * 0.45 + along * cone) return true;
     }
     return false;
+  }
+  /** (round 122, `clear122`) Does the round pass at this comrade's height? Asked of a man on another storey (from the window above, the street and the floor below
+   *  lie under the line) and of one who is down; `k` how far along it he is (1 = at the target), `slack` what the round may part from the line by there. */
+  _laneHeight122(o, tx, tz, k, slack) {
+    const t = this.target, man = t && t.pos && Math.abs(t.pos.x - tx) + Math.abs(t.pos.z - tz) < 0.5;
+    const y1 = man ? t.pos.y + (t.def.size || 1) * 0.55 : this.game.terrain.heightAt(tx, tz) + 0.5 * K_FIG, y0 = this.game.projectiles._gunOrigin(this, tx, tz).y, y = y0 + (y1 - y0) * k, m = 0.05 + slack * 0.45;
+    return y > o.pos.y - m && y < o.pos.y + (o.def.size || 1) * (o.downed ? CLEAR122.lie : 1.6) + m;
+  }
+  /** (round 122, `clear122`) What a round of his may part from the line by for each unit of way: the terms of `Projectiles.fireBullet`, at their widest. */
+  _laneCone122(area, len) {
+    const k = this.def.kind, sp = area ? (k === 'rifle' ? 0.045 : 0.055) : k === 'sniper' ? 0.005 : k === 'hmg' || k === 'apc' ? 0.035 : 0.018;
+    return sp * COMBAT.accuracyMul * 1.4 * (1 + (this.suppression || 0) * 1.6) * rangeSpread(this.def, len) * this._aimSteady() * K_FIG;
   }
 
   /** OWN TROOPS ON THE FALL OF SHOT.
@@ -63908,7 +63942,7 @@ class Game {
       }
     }
     if (!cands.length) return false;
-    const keep122 = this.stayIn122 === true && !place ? u._keptHouse122() : 0;      // (round 122) in a house and the enemy about: a window of that house or none
+    const keep122 = (this.stayIn122 === true || u._post122 === true) && !place ? u._keptHouse122() : 0;      // (round 122) in a house and the enemy about: a window of that house or none
     if (keep122) { const own = cands.filter(c => this._house117(c.x, c.z) === keep122); if (!own.length) return false; cands.length = 0; for (const c of own) cands.push(c); }
     cands.sort((p, q) => q.sc - p.sc);
     // (session 5, `udPlace119`) A PREPARED DEFENCE IS IN PLACE WHEN THE BATTLE STARTS: the best position by the same
@@ -67800,11 +67834,12 @@ class Game {
 
   /** Everything the player can call right now, for the support panel. */
   supportOptions(team) {
+    const wait = team ? this._gunsWait122(team) : 0;   // (round 122) asked without a side: the player's own panel, whose guns fire when he says so
     team = team || this.playerTeam;
     const a = (this.support && this.support[team]) || {};
     return Object.keys(a).filter(k => FIRE_SUPPORT[k]).map(k => ({
       key: k, def: FIRE_SUPPORT[k], n: a[k].n || 0,
-      cd: Math.max(0, (a[k].cdUntil || 0) - this.time, this._gunsWait122(team)),
+      cd: Math.max(0, (a[k].cdUntil || 0) - this.time, wait),
     }));
   }
   /** (round 122, `game.safeFire122`) Seconds until the batteries of a side may open; 0 = now. */
@@ -67823,8 +67858,6 @@ class Game {
       this.ui.toast(def.name + ' — battery reloading (' + Math.ceil(slot.cdUntil - this.time) + 's)');
       return;
     }
-    const w122 = this._gunsWait122(team);
-    if (w122 > 0) { this.ui.toast(def.name + ' — the guns are being laid (' + Math.ceil(w122) + 's)'); return; }
     this.pendingSmoke = false; this.pendingMove = null; this.pendingFace = false;
     this.pendingEngineer = null; this.pendingAssault = false; this.pendingReinforce = null;
     if (this.ccArmed && this.ccCancel) this.ccCancel();
@@ -67912,7 +67945,7 @@ class Game {
         if (team === this.playerTeam) this.ui.toast(def.name + ' — battery reloading (' + Math.ceil(slot.cdUntil - this.time) + 's)');
         return false;
       }
-      const w122 = this._gunsWait122(team);
+      const w122 = opts.safe === true || team !== this.playerTeam ? this._gunsWait122(team) : 0;   // (round 122) the commander's missions wait for the guns, not what the player calls with his own hand
       if (w122 > 0) { if (team === this.playerTeam) this.ui.toast(def.name + ' — the guns are being laid (' + Math.ceil(w122) + 's)'); return false; }
       slot.n -= 1;
       slot.cdUntil = this.time + def.cd;
@@ -79311,6 +79344,7 @@ Game.prototype.openPost122 = false;    // (round 122, DEPLOY) Defend given in th
 Game.prototype.press122 = true;    // (round 122, DEPLOY) an attack by arrow presses on: only aimed fire or an enemy close by makes a platoon on foot stop and fight (mortar bombs make it double forward), six sections in ten at the end of the arrow are enough to go in, it gets its breath before the rush, and digs in on what it has taken; false = every shot or bomb stops the whole platoon
 Game.prototype.occupy122 = false;      // (round 122, DEPLOY) a place taken or held by arrow is held from the windows of its houses (`Deploy122`, garrison); false = a line across the arrow's head
 Game.prototype.shelter122 = false;     // (round 122, DEPLOY) a group on an arrow that waits for its start, or has broken off, gets into a house or out of the enemy's sight; a base of fire takes windows that see the target; all of them dig
+Game.prototype.clear122 = false;      // (round 122, main) a man holds his fire for a comrade his round may strike, not for one well beside it or on another floor; and rounds go over the men who are down (CLEAR122)
 Game.prototype.stayIn122 = false;     // (round 122, main) a garrison does not leave its house by itself while the enemy is about (`Unit._keepsIn122`), and the player's on Auto gets its windows (`_udGarrison119`)
 Game.prototype.ownWin122 = false;     // (round 122, main) the computer's men change windows within their own house, to one that sees the enemy, or not at all (`Deploy122.side`)
 Game.prototype.posts122 = null;       // (round 122, DEPLOY) the men the player put at a post before the battle (`Deploy122.post`); null = none
@@ -79443,7 +79477,7 @@ Game.prototype.concealKnow119 = true;   // (round 119) ON by main's decision (15
 Game.prototype.arcFight119 = true;   // (round 119) ON by main's decision (15 Nov): a casemate or tail gun in range of armour stops, turns its hull and fights from a position; it never flanks. Rounds per contact-minute up beyond the floor on 3 of 4 maps, flanking 2.2 -> 0; kills, losses and flags inside the floor. `game.arcFight119 = false` is the old behaviour
 Game.prototype.drill122 = false;    // (round 122, BUILDINGS) a section takes a house by the drill: fire on the windows, half of it across together while the rest cover, in by the door, room by room, held (`Buildings122.assaultHouse`)
 Game.prototype.alarm122 = false;    // (round 122, HOUSE) nobody walks alone to the last contact reported: a man whose section has a task stays with it, a section with none goes as one (`Game._alarm122`); false = every idle man of the computer's, by himself
-Game.prototype.safeFire122 = false;   // (round 122, CITY-A) no battery off the map fires in a battle's first two minutes, and none where a round can reach its own side's men (`Game._safePick122`, `_layOver122`, `_checkFiring122`); OFF until battles prove it
+Game.prototype.safeFire122 = true;   // ON (main, 25 Dec, after CITY-A's 18 battles; the player's own calls do not wait: main). (round 122, CITY-A) no battery off the map fires in a battle's first two minutes, and none where a round can reach its own side's men (`Game._safePick122`, `_layOver122`, `_checkFiring122`); OFF until battles prove it
 Game.prototype.fireMission122 = false;   // (round 122, main) a mortar section under the computer stays on one group of known enemies until its fire mission is fired (`Game._fireMission122`); OFF until battles prove it
 Game.prototype.pass122 = false;     // (round 122, main) men of one side who block each other in a passage squeeze by (`Unit._undone122`)
 Game.prototype.legs122 = false;     // (round 122, main) near a house a man walks only lines that are free from where he stands (`Unit._legs122`, `_legFree122`)

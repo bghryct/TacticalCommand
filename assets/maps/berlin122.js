@@ -38,9 +38,10 @@
   }
 
   /** THE EMBANKMENTS OF THE SPREE along their real lines: the wall down into the water, its coping, the paved edge behind it.
-   *  One mesh; drawing only. Each line runs with the water on its left (tools/citymap122/berlin/build.py). */
+   *  One mesh, hung on the tracks' own and taken down with it (as Nijmegen's: drawn in `lod122.rw` itself it kept the yard's seven
+   *  tracks from being laid); drawing only. Each line runs with the water on its left (tools/citymap122/berlin/build.py). */
   function quays(S, C, off) {
-    var Q = C.D.quays; if (!Q || !window.THREE || !S.mat || !S.lod122 || S.lod122.rw) return;
+    var Q = C.D.quays, rw = S.lod122 && S.lod122.rw; if (!Q || !window.THREE || !S.mat || !rw || rw._quay) return;
     var P = [], Nn = [], Cc = [], I = [], n = 0, low = C.D.water * HSCALE - 0.45, W = function (g) { return cellCenter(g + off) - TILE * 0.5; };
     function quad(a, b, c, d, nx, ny, nz, r, g, bl) { [a, b, c, d].forEach(function (v) { P.push(v[0], v[1], v[2]); Nn.push(nx, ny, nz); Cc.push(r, g, bl); }); I.push(n, n + 1, n + 2, n, n + 2, n + 3); n += 4; }
     Q.forEach(function (L) {
@@ -55,8 +56,10 @@
     });
     if (!n) return; var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
     for (var q = 0; q < I.length; q += 3) { var a = I[q] * 3, b = I[q + 1] * 3, c = I[q + 2] * 3, e1 = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], e2 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]], cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; if (cr[0] * Nn[a] + cr[1] * Nn[a + 1] + cr[2] * Nn[a + 2] < 0) { var s = I[q + 1]; I[q + 1] = I[q + 2]; I[q + 2] = s; } }
-    g.setIndex(I); g.computeBoundingSphere(); var M = S.lod122.rw = new THREE.Mesh(g, S.mat); M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); S.group.add(M);        // `lod122.rw`: taken down with the map
+    g.setIndex(I); g.computeBoundingSphere(); var M = rw._quay = new THREE.Mesh(g, S.mat); M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); rw.add(M);
+    var gone = function () { rw.geometry.removeEventListener('dispose', gone); g.dispose(); }; rw.geometry.addEventListener('dispose', gone);
   }
+  var tracks = CM.railway; CM.railway = function (S) { tracks.call(CM, S); var V = CM.live; if (!V || V.key !== 'berlin') return; var mk = function () { quays(S, V.C, V.off); }; if (window.cosmeticScope) window.cosmeticScope(mk); else mk(); };
 
   // ---- barricades, wrecks, the crossings of the cutting ---------------------------------------------------------------------
   function dress(c, C, off) {
@@ -105,43 +108,55 @@
     CM._roof = function (S, cells, on, f, style, gone, r) { return style === 'flat' ? was._roof(S, cells, on, f, style, gone, r) : roof(S, cells, on, f, gone); };
     try { CM.lay(c, 'berlin', { bombs: 60, dress: dress, trams: [[-640, 437, -13], [-420, 288, -44], [238, 330, 92], [120, 424, 15], [170, -72, 9]].map(function (t) { return [(t[0] - X0) / 6, (Y1 - t[1]) / 6, t[2]]; }) }); } finally { for (var k in was) CM[k] = was[k]; }
     c.T._dryEdge122 = window.game && window.game.mapDef;                              // nobody walks off the edge of the two diagonal decks (`Unit._dryStep122`)
-    if (window.document) { C.main = straight(C); var mk = function () { quays(c.STR, C, CM.live.off); }; if (window.cosmeticScope) window.cosmeticScope(mk); else mk(); }
+    if (window.document) C.main = straight(C);
   }
 
   // ---- the battle -------------------------------------------------------------------------------------------------------------
   // Sources: en.wikipedia "Battle in Berlin", "Moltke Bridge"; Beevor, Berlin, ch. 26; warhistory.org "Final Assault on the
   // Reichstag"; berliner-kurier.de, day by day. See .claude/wip122/berlin/NOTES.md, with what they disagree on.
   (window.CITY_MAPS122 = window.CITY_MAPS122 || []).push({
-    name: 'Berlin 1945 — the Reichstag', era: 'The Eastern Front', seed: 30445, relief: 0, fold: 0, grid: N, city122: 'berlin', fixedSize: true, air122: 0.55, ready: false,
+    name: 'Berlin 1945 — the Reichstag', era: 'The Eastern Front', seed: 30445, relief: 0, fold: 0, grid: N, city122: 'berlin', fixedSize: true, air122: 0.55, ready: false, toe122: true,   // toe122: the setup opens with `hist122.forces` (whole squads), not with the men of `deploy`
     wrecks122: ['t3485', 't3485', 'stug', 'panther', 'opelblitz', 'sdkfz222', 'panzer4'],
-    credits: 'Every building\'s state from the survey "Gebäudeschäden 1945", plan from the air photographs of 1928 and "Berlin um 1940": Geoportal Berlin, Datenlizenz Deutschland – Zero – Version 2.0 · streets © OpenStreetMap contributors (ODbL)',
+    credits: 'Every building\'s state from the survey "Gebäudeschäden 1945", plan from the air photographs of 1928 and "Berlin um 1940": Geoportal Berlin, Datenlizenz Deutschland – Zero – Version 2.0 · streets © OpenStreetMap contributors (ODbL) · who held the bridge and the Swiss Legation that afternoon: Russian Wikipedia, “Штурм Рейхстага” (CC BY-SA 4.0), and the Swiss National Museum, “The Swiss Embassy in Berlin”',
     brief: {
       op: 'BERLIN', date: '29 April 1945', hour: 15 * 60, clock: 60,
       place: 'Berlin · from the Moltke Bridge to the Reichstag',
       weather: 'overcast', player: 1, attacker: 1,
-      situation: 'We are over the Spree. The bridge was mined and they fired the charges at dusk, but the middle held, and by midnight two divisions had a foothold in the corner houses on the far side. Across the street from them stands the Ministry of the Interior, which the men call Himmler’s House; they have been trying to break into it since seven this morning. Beyond it is an open square, and on the other side of the square the building the whole army has been told to take.',
-      mission: 'Clear Himmler’s House and the legations, cross the square, and take the Reichstag. Get the guns and the assault guns over the bridge first: its walls are thicker than anything a rifle company carries.',
+      situation: 'We are over the Spree. The bridge was mined and they fired the charges at dusk, but the middle held, and by midnight two divisions had a foothold in the corner houses on the far side. This morning two companies cleared the Swiss Legation, the last house before the open ground. Across the street from it stands the Ministry of the Interior, which the men call Himmler’s House; they have been trying to break into it since seven. South of both is an open square, and on the other side of the square the building the whole army has been told to take.',
+      mission: 'Hold the bridge and the Legation. Clear Himmler’s House, cross the square, and take the Reichstag. Get the guns and the assault guns over the bridge first: its walls are thicker than anything a rifle company carries.',
       intel: 'About a thousand men in and round the Reichstag: SS, sailors who were flown in, flak crews, boys and old men with Panzerfausts. Machine guns in the Kroll Opera look along the whole square. A cutting for a tunnel runs across the middle of it and has filled from the river. The big guns on the Zoo flak tower, two kilometres away, can reach anything that moves in daylight.',
       history: 'The Ministry fell at four in the morning on 30 April after a day and a night, room by room. Two rushes over the square that morning failed in the fire from the Opera; the third was stopped at the flooded cutting by the flak tower. At six in the evening, with ninety guns firing on the building, three regiments got up the steps. The fight on the stairs and in the cellars went on for two more days. (Every building stands here as the city’s survey of 1945 records it.)',
     },
     hist122: {
       type: 'urban', attacker: 1, clockMin: 90, date: '29 April 1945', key: 'Reichstag',
+      // THE BRIDGE AND THE LEGATION ARE SOVIET THAT AFTERNOON. Russian Wikipedia, "Shturm reykhstaga": the embassy facing the square was
+      // cleared on the morning of the 29th by the companies of Pankratov and Grankin; the Swiss National Museum, from the Foreign Ministry's
+      // papers: the assault of the 30th set out from it. Five of the seven are left to take.
+      held122: { 1: ['Moltke Bridge', 'Swiss Legation'] },
       zones: {
-        // The bridgehead of the 29th is the block of corner houses at the bridge, standing in 1940 and destroyed by 1945: its courts are seen by none to
-        // three of the defenders' windows, the bare building land east of it by nine and more. What it cannot hold waits across the river, the guns and
-        // all the armour with it, and comes over the bridge as the second wave.
-        // THE START GROUND MUST HOLD EVERY SECTION, ten units apart, with half as much again to spare, in rectangles of thirteen units and more:
-        // MISSIONS drops a thinner one, and a zone with room for twelve left eight of seventeen where the map had put them, one with room for
-        // twenty-four still one (test_round122_berlin.js counts the room).
-        // The block is given ONCE: a side is shared out by the root of its rectangles' size, and given twice it was dealt more sections than it holds
-        // (one of seventeen was left out on seeds 7, 11 and 23). No more than two samples of street in it, or tanks are put there.
-        1: [r(-426, 354, -330, 438), r(-800, 420, -608, 600)],
-        // the Ministry, the legations, the Opera and the Zelten, the square and the Reichstag, the government quarter, the Gate
-        2: [r(-482, 142, -380, 312, true), r(-344, 246, -60, 300, true), r(-600, -90, -484, 140, true), r(-480, -90, 62, 140, true), r(62, -400, 330, 60, true), r(-480, -330, 90, -90)],
+        // The bridgehead: the northern courts of the quarter of corner houses at the bridge, standing in 1940 and destroyed by 1945. Drawn to what is
+        // hidden (.claude/wip122/berlin/drivers/sight_mx.js: who sees whom, cell by cell) and tried on six seeds: nobody hit in the first twenty
+        // seconds. The Legation is Soviet by its flag alone: with men in its courts at Begin somebody was hit on every seed, by the machine guns in
+        // the Ministry and the guns on the square. What the quarter cannot hold waits across the river, the guns and all the armour with it, and
+        // comes over the bridge as the second wave.
+        // A START GROUND MUST HOLD ITS SECTIONS, ten units apart, with half as much again to spare, in rectangles of thirteen units and more:
+        // MISSIONS drops a thinner one. Each is given ONCE: a side is shared out by the root of its rectangles' size, and a block given twice was
+        // dealt more sections than it holds. No more than two samples of street in either, or tanks are put there.
+        1: [r(-414, 378, -346, 440), r(-820, 420, -602, 632)],
+        // The Ministry's southern and western rooms: no window there sees the start ground, while from the north-eastern corner an MG 42 hit the
+        // first man after a second and a half (what is left of the house lies between the two sides); the Opera and the Zelten; the square up to the
+        // Reichstag's own front (a gun in the strip north of that sees the corner quarter); the government quarter and the Gate; the Tiergarten
+        2: [r(-482, 142, -412, 230, true), r(-600, -90, -484, 110, true), r(-480, -90, 62, 64, true), r(62, -400, 330, 60, true), r(-480, -330, 90, -90)],
       },
+      // WHO FOUGHT HERE: 130 men and 7 tanks and assault guns against 45 and two StuG (main, 25 Dec: two to three attackers for each defender of a
+      // held town; it was 102 against 78, and the attack took one to three of seven). The sources give about a thousand men in and round the
+      // Reichstag and two rifle divisions against them, and no strength for a single street: the numbers here are a model, the kinds are sourced.
+      // Three storm groups with their sappers, Maxims and a ZiS-3 for open sights; against them two groups of the SS guards, two groups of
+      // Volkssturm, one of the 8.8 cm guns before the Reichstag, a sniper pair. No mortars on either side: no source has any here.
+      // Whole companies with what is not here left out (`off`, `lost`), NOT "so many platoons" (`n`): see cologne122.js.
       forces: {
-        1: { id: 'sov_storm_45', name: '150th and 171st Rifle Divisions, 79th Rifle Corps', att: { sov_isus: 1, sov_heavy: 1, sov_t34s: 1, sov_sus: 1, sov_zis: 2, sov_smgs: 1, sov_82: 1, sov_snip: 1 } },
-        2: { id: 'ger_vsturm_45', name: 'The garrison of the government quarter', att: { ger_zug: 2, ger_smgs: 2, ger_f20: 2, ger_88: 1, ger_schreck: 2, ger_pion: 1, ger_snip: 2, ger_stugs: 0.67 } },
+        1: { id: 'sov_storm_45', n: 0, name: '150th and 171st Rifle Divisions, 79th Rifle Corps', att: { sov_isus: 1, sov_heavy: 1, sov_t34s: 1, sov_zis: 1, sov_snip: 1, sov_sap: 1 } },
+        2: { id: 'ger_ss_44', n: 0, str: 0.7, off: { 0: 1, 2: 1, 3: 1, 4: 1 }, lost: { '1:3': 1, 'a.ger_vspl.0:3': 1 }, name: 'The garrison of the government quarter', att: { ger_vspl: 1, ger_88: 1, ger_snip: 1, ger_stugs: 0.67 } },
       },
     },
     terrain: lay,
@@ -154,23 +169,21 @@
       lose: 'The square is still theirs. Everything that has tried to cross it is lying in it, and at first light the flak tower will begin again.' },
     deploy: function (o) {
       var deploy = o.deploy, gx = o.gx, d = function (x, y, t, l) { deploy(gx(F((x - X0) / 6)), gx(F((Y1 - y) / 6)), t, l); };
-      // the first wave in the courts of the corner houses; the second, the guns and the armour across the river
-      d(-398, 384, 1, ['sovofficer', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovdp28', 'sovsapper', 'sovsapper', 'sovsanin']);
-      d(-404, 398, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim', 'sovsniper']);
-      d(-392, 420, 1, ['sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsapper', 'sovsapper']);
-      d(-388, 376, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovdp28']);
-      d(-352, 420, 1, ['sovofficer', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovdp28', 'sovsapper', 'sovsapper', 'sovsanin']);
-      d(-692, 474, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']);
-      d(-634, 480, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']);
-      d(-372, 428, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim']); d(-384, 396, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsniper']);
-      d(-656, 500, 1, ['zis3', 'zis3', 'sovmortar', 'sovmortar', 'sovsapper']);
-      d(-634, 444, 1, ['isu152', 'isu152', 't3485']); d(-664, 462, 1, ['is2', 't3485', 't3485']); d(-632, 524, 1, ['su76', 'su76']);
-      // Himmler's House; the legations; the Opera; the square; the Reichstag; the Gate and the Tiergarten
-      d(-430, 190, 2, ['gerofficer', 'gersani', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42', 'panzerfaust']); d(-464, 268, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'panzerfaust']);
-      d(-330, 274, 2, ['germp40', 'gervolks', 'gervolks', 'mg42']);
-      d(-540, 6, 2, ['germp40', 'gerss', 'gerss', 'mg42', 'mg42', 'schreck']); d(-410, 40, 2, ['flak38', 'gervolks']);
-      d(-8, 0, 2, ['gerofficer', 'gersani', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42', 'mg42', 'panzerfaust', 'gersniper']); d(-142, 40, 2, ['flak88', 'gervolks']); d(-140, -36, 2, ['pak75', 'gervolks']);
-      d(64, 10, 2, ['stug']); d(80, -190, 2, ['germp40', 'gerss', 'gerss', 'mg42']); d(-120, -276, 2, ['germortar', 'gervolks']);
+      // The same men as `hist122.forces`. The loader pads the riflemen of a list to whole sections of nine (`Game._atEstablishment`):
+      // 50 Germans in small posts stood there as 78. So every list has as many riflemen as stay as they are: a multiple of the section and less than
+      // half of one more, or a single one, or none (submachine gunners and light machine gunners count as riflemen). Where they stand also tells a mission where each side's front is (`frame`).
+      var men = function () { for (var o = [], i = 0; i < arguments.length; i += 2) for (var n = arguments[i]; n-- > 0;) o.push(arguments[i + 1]); return o; };
+      var storm = men(13, 'sovppsh', 4, 'sovsapper'), fire = men(2, 'sovppsh', 3, 'sovsapper', 2, 'sovdp28', 9, 'sovrifle', 1, 'maxim');
+      d(-398, 384, 1, storm); d(-372, 410, 1, fire);                                                                      // the first storm group, in the courts of the corner houses
+      d(-392, 432, 1, storm); d(-360, 396, 1, fire);                                                                      // the second, beside it
+      d(-650, 470, 1, storm); d(-690, 474, 1, fire);                                                                      // the third and all the armour, across the river
+      d(-700, 520, 1, men(17, 'sovrifle', 1, 'sovppsh', 3, 'sovsapper')); d(-404, 398, 1, men(2, 'sovofficer', 1, 'sovppsh', 2, 'sovsanin', 1, 'sovsniper')); d(-656, 500, 1, ['zis3']);
+      d(-634, 444, 1, ['isu152', 'isu152']); d(-664, 462, 1, ['is2', 'is2']); d(-640, 524, 1, ['t3485', 't3485', 't3485']);
+      // Himmler's House; the Reichstag; the Opera; the gun on the square; the Gate; the StuG by the Reichstag's corner
+      d(-440, 210, 2, men(1, 'gerofficer', 1, 'gersani', 1, 'germp40', 2, 'mg42', 9, 'gerss'));
+      d(-8, 0, 2, men(2, 'germp40', 1, 'gersani', 2, 'mg42', 5, 'gerss', 2, 'gervolks', 1, 'schreck', 1, 'gersniper'));
+      d(-540, 6, 2, men(1, 'germp40', 1, 'mg34', 2, 'panzerfaust', 8, 'gervolks')); d(-142, 40, 2, ['flak88']);
+      d(80, -190, 2, men(1, 'germp40', 1, 'mg34', 2, 'panzerfaust')); d(64, 10, 2, ['stug']); d(-20, -70, 2, ['stug']);
     },
   });
 })();

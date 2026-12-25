@@ -67,11 +67,20 @@
     return L;
   }
   function paint(c, C, off) {
-    var T = c.T, V = C.cov, Y = TYPE, L = lots(C), I = [], W = [], O = []; if (!T || !T.mesh) return;
-    for (var z = 0; z < N; z++) for (var x = 0; x < N; x++) { var i = z * N + x, l = L[i]; if (!l) continue; var v = V[i], n = clump(x, z, 4, 41), h = hsh(l, 3, 77), g = (z + off) * c.G + x + off, t;
-      if (v === STUBBLE) t = h < 0.62 ? (n < 0.80 ? Y.sand : Y.dirttrack) : h < 0.88 ? (n < 0.50 ? Y.dirttrack : Y.sand) : (n < 0.52 ? Y.sand : Y.drygrass);       // clean straw; trodden, the weeds coming; an older one going green
-      else if (v === TURNIP) t = n < 0.72 ? Y.pasture : n < 0.90 ? Y.grass : Y.sand; else if (v === POTATO) t = n < 0.58 ? Y.heath : Y.mud; else if (v === BEET) t = n < 0.70 ? Y.roughgrass : Y.wetmeadow; else if (v === CLOVER) t = n < 0.62 ? Y.grass : Y.pasture; else continue;
+    var T = c.T, V = C.cov, K_ = C.kind, Y = TYPE, L = lots(C), I = [], W = [], O = []; if (!T || !T.mesh) return;
+    // LARGE PATCHES, FEW SURFACES: the ground's shader pays for every surface that touches a pixel, each cell takes a little from its four neighbours, and `grass` alone is four of them. In clumps of four
+    // cells every pixel had three to six, and the ground cost 12 of 21 ms zoomed out (25 Dec); thirteen cells are 78 m
+    for (var z = 0; z < N; z++) for (var x = 0; x < N; x++) { var i = z * N + x, l = L[i], v = V[i]; if (K_[i] !== YARD) continue; var n = clump(x, z, 13, 41), h = hsh(l, 3, 77), g = (z + off) * c.G + x + off, t;
+      if (v === STUBBLE) t = h < 0.62 ? (n < 0.76 ? Y.sand : Y.dirttrack) : h < 0.88 ? (n < 0.50 ? Y.dirttrack : Y.sand) : (n < 0.52 ? Y.sand : Y.drygrass);       // clean straw; trodden, the weeds coming; an older one going green
+      else if (v === TURNIP) t = n < 0.72 ? Y.pasture : Y.roughgrass; else if (v === POTATO) t = n < 0.58 ? Y.heath : Y.ploughed; else if (v === BEET) t = n < 0.70 ? Y.roughgrass : Y.pasture; else if (v === CLOVER) t = n < 0.62 ? Y.grass : Y.pasture;
+      else if (v === PASTURE) t = n < 0.68 ? Y.pasture : Y.roughgrass; else if (v === HAY) t = n < 0.46 ? Y.grass : n < 0.74 ? Y.pasture : Y.roughgrass; else if (v === ORCHARD) t = Y.pasture; else if (v === PINE) t = Y.pinefloor; else continue;
       if (t === T.type[g]) continue; I.push(g); W.push(T.type[g]); O.push(t); }
+    if (window.Lanes122 && C.D.lanes) {                                           // a lane's cells are drawn as the ground beside them: the lane itself is drawn along its line (lanes122.js)
+      var as = new Uint8Array(N * N), K = C.kind, k; for (k = 0; k < N * N; k++) as[k] = T.type[(((k / N) | 0) + off) * c.G + k % N + off]; for (k = 0; k < I.length; k++) as[((I[k] / c.G | 0) - off) * N + I[k] % c.G - off] = O[k];
+      for (z = 0; z < N; z++) for (x = 0; x < N; x++) { i = z * N + x; if (K[i] !== STREET) continue; var votes = {}, best = -1; g = (z + off) * c.G + x + off;
+        for (var r = 1; r < 4 && best < 0; r++) for (var b = -r; b <= r; b++) for (var a = -r; a <= r; a++) { var X = x + a, Z = z + b, j = Z * N + X; if (X < 0 || Z < 0 || X >= N || Z >= N || K[j] === STREET) continue; var y = as[j]; if (y === Y.mud || y === Y.rubble || y === Y.water || y === Y.gravel) continue; votes[y] = (votes[y] || 0) + 1; if (best < 0 || votes[y] > votes[best]) best = y; }
+        if (best < 0) best = Y.grass; if (best !== T.type[g]) { I.push(g); W.push(T.type[g]); O.push(+best); } }
+    }
     T._drawOv120 = { idx: Int32Array.from(I), was: Uint8Array.from(W), to: Uint8Array.from(O) };
   }
   /** a saddle roof along the longer side of a larger building: the runtime's hip leaves a slot over an odd width */
@@ -263,6 +272,7 @@
         .concat(C.D.chutes.filter(function (v) { return v[2] <= GLIDERS; }).map(function (v) { return { k: 'chute', x: v[0] + o_, z: v[1] + o_, s: H_[v[3]] }; })));
     }
     if (window.document) paint(c, C, CM.live && CM.live.off || 0);
+    if (window.document && window.Lanes122 && C.D.lanes) { var x0_ = cellCenter(0) + ((CM.live && CM.live.off || 0) - 0.5) * TILE; Lanes122.lay(c.T, { lanes: C.D.lanes, x0: x0_, z0: x0_, cell: TILE, n: N }); }
     if (window.document) C.main = new Uint8Array(N * N);                          // and no kerbs on a sand lane
   }
   function layFor(day, lifts) { return function (c) { DAY = day; GLIDERS = lifts | 0; lay(c); }; }

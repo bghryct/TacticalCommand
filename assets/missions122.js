@@ -2170,10 +2170,19 @@
         if (r.arm === 'indirect') return;
         var close = near(K, r.cx, r.cz, 40), wide = near(K, r.cx, r.cz, 65);
         // A POST THE MAP NAMES has its own reason to be there: three men known a hundred and sixty metres off are none to leave it. It comes in
-        // when it has done its work: ten seconds after its first shot, at once when it is shot at, or when one of them is within sixty metres
-        if (j.post && j.shotT == null && r.live.some(function (u) { return u._lastShotT != null && now - u._lastShotT < 5; })) j.shotT = now;
-        var due = j.post ? near(K, r.cx, r.cz, 15) > 0 || (j.shotT != null && now - j.shotT >= 10) || r.live.some(function (u) { return u._attackedT != null && now - u._attackedT < 10; }) : close >= Math.max(2, r.str * 0.75);
-        if (!j.back && (due || (r.supp > 0.35 && wide > 1) || (r.str < j.str * 0.7 && wide > 0))) {
+        // when it has done its work: three quarters of a minute after its first shot, or when one of them is within sixty metres. NOT BECAUSE IT IS SHOT AT
+        // (main; it was so until 10:40, and four of five fell to mortars in the street in front of the house that would have kept them): whatever the
+        // reason, it slips away in a lull, five seconds without a round at it; after seventy-five seconds, or with the enemy at the door, it goes all the same
+        // (the first shot: `_shot119` is stamped by every round of `Projectiles.fire*`, rifles and machine guns too; `_lastShotT` only by the big guns)
+        if (j.post && j.shotT == null && r.live.some(function (u) { return now - Math.max(u._shot119 == null ? -99 : u._shot119, u._lastShotT == null ? -99 : u._lastShotT) < 5; })) j.shotT = now;
+        var due = j.post ? near(K, r.cx, r.cz, 15) > 0 || (j.shotT != null && now - j.shotT >= 45) : close >= Math.max(2, r.str * 0.75), why = due || (r.supp > 0.35 && wide > 1) || (r.str < j.str * 0.7 && wide > 0);
+        if (j.post && !j.back) {
+          var hot = r.live.some(function (u) { return (u._attackedT != null && now - u._attackedT < 5) || (u._incomingT || 0) > now; });
+          if (!why) j.wantT = null; else if (j.wantT == null) j.wantT = now;
+          if (why && hot && now - j.wantT < 75 && !near(K, r.cx, r.cz, 8)) why = false;
+          r.live.forEach(function (u) { u._garT122 = now; u._post122 = !why; });       // …and until then nothing sends them out of their house (`Unit._keepsIn122`)
+        }
+        if (!j.back && why) {
           j.back = true; j.goT = now; note(m, g, 'outpost in', { s: +s.toFixed(0), str: r.str }); say(g, C.T, '↩ The outposts are coming in.');
           var ne = nearest(K, r.cx, r.cz); if (ne) smoke(C, r, ne.e.x, ne.e.z);
         }

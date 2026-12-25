@@ -2492,7 +2492,7 @@
       var shell = { fresh: now - lastBoom < R119.freshS, wide: now - lastBoom < R119.shellS };
       var threat = this._riderThreat(rider, live, lx, lz);
       var shotAt = (now - (sq.fireT || -99)) < RIDER.contact;
-      var fired = (now - (rider._lastShotT || -99)) < RIDER.contact;
+      var fired = (now - Math.max(rider._lastShotT || -99, rider._shot119 || -99)) < RIDER.contact;   // (round 122) `_lastShotT` is a tank's or a gun's; a rifle or a machine gun stamps `_shot119`
       if (threat && (shotAt || fired || rider.suppression > 0.2)) {
         var tx = threat.pos.x - rider.pos.x, tz = threat.pos.z - rider.pos.z, tl = sqHyp(tx, tz) || 1;
         st.wx = tx / tl; st.wz = tz / tl;
@@ -2671,7 +2671,7 @@
       // has fired, or something hostile is close enough to matter.
       var threat = this._riderThreat(rider, live, lx, lz);
       var shotAt = (now - (sq.fireT || -99)) < RIDER.contact;
-      var fired = (now - (rider._lastShotT || -99)) < RIDER.contact;
+      var fired = (now - Math.max(rider._lastShotT || -99, rider._shot119 || -99)) < RIDER.contact;   // (round 122) `_lastShotT` is a tank's or a gun's; a rifle or a machine gun stamps `_shot119`
       var inContact = !!threat && (shotAt || fired || rider.suppression > 0.2);
 
       if (inContact) this._riderFireSupport(sq, rider, others, threat, lx, lz);

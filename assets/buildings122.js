@@ -1561,10 +1561,12 @@
       return d.phase === 'rush' || d.phase === 'in' || (d.phase === 'held' && u.game.time - d.held < 20);
     },
     /* A TAKEN HOUSE IS KEPT. A section sent on gave up every claim it held, walked out, and the enemy walked back in behind
-     * it. Now one man of a section of five, two of eight, stay at its windows (`u._keep122`) while the enemy is known
-     * within KEEP.NEAR: out of the doctrine's hands (`_aiSquadRecs`, `keepers`), with their claim, until nobody has been
-     * known there for KEEP.T s; then they follow their section. */
-    KEEP: { MIN: 5, NEAR: 45, T: 60, MAX: 420 },
+     * it. So two men of a section of eight or more (MIN) stay at its windows (`u._keep122`) while the enemy is known
+     * within KEEP.NEAR: out of the doctrine's hands (`_aiSquadRecs`, `keepers`), with their claim. They cover the next
+     * bound from there, and they follow when their section holds its next house (JOIN s after), when it leaves a new pair
+     * elsewhere, when nobody has been known near for KEEP.T s, or when one of them falls: NOBODY STAYS ALONE (PAIR). (One man
+     * of a section of five used to stay: 38 of the 84 left behind on 312 streets were alone in the house.) */
+    KEEP: { MIN: 8, PAIR: 1, JOIN: 8, NEAR: 45, T: 60, MAX: 420 },
     leave: function (g, rec, kind) {
       var d = rec.sq._dr122; if (!d || !d.b || d.over || d.phase !== 'held') return;
       rec.sq._had122 = null; if (kind !== 'withdraw') this._keep(g, rec, d.b);
@@ -1578,8 +1580,18 @@
       var me = this, live = rec.live, S = g.structures, n = 0; if (live.length < this.KEEP.MIN || !g._knownFoeAt(live[0].team, b.cx, b.cz, this.KEEP.NEAR, 90)) return 0;
       var fv = function (u) { return S.firingValue(worldToCell(u.pos.x), worldToCell(u.pos.z), u.lvl | 0); };
       var men = live.filter(function (u) { return u._strSpot != null && u !== rec.sq.leader && !KIND_EMPLACED.has(u.def.kind) && !u._keep122 && me.inHouse(g, u, b.id) && g._atStrSpot(u) && fv(u) > 0; }).sort(function (p, q) { return fv(q) - fv(p) || p.id - q.id; });
-      for (var i = 0; i < men.length && i < (live.length >= 8 ? 2 : 1); i++) { men[i]._keep122 = { id: b.id, x: b.cx, z: b.cz, t: g.time, seen: g.time }; g._kept122 = (g._kept122 || 0) + 1; n++; }
+      if (this.KEEP.PAIR) { if (men.length < 2) return 0; (rec.sq.members || []).forEach(function (u) { if (u._keep122 && u._keep122.id !== b.id) me._relieve(u); }); }
+      for (var i = 0; i < men.length && i < (this.KEEP.PAIR || live.length >= 8 ? 2 : 1); i++) { men[i]._keep122 = { id: b.id, x: b.cx, z: b.cz, t: g.time, seen: g.time }; g._kept122 = (g._kept122 || 0) + 1; n++; }
+      if (n === 2) { men[0]._keep122.mate = men[1]; men[1]._keep122.mate = men[0]; }
       return n;
+    },
+    /** Off guard: he follows his section. */
+    _relieve: function (u) { u._keep122 = null; u._strSpot = null; u.hold = false; if (this.KEEP.PAIR && u.posture === 'defend') u.posture = 'normal'; },
+    /** His comrade is gone, or their section holds the house the two covered from here. */
+    _relieved: function (g, u, k) {
+      var K = this.KEEP, m = k.mate, d = u.squad && u.squad._dr122;
+      if (K.PAIR && m && (!m.alive || m.downed || !m._keep122 || m._keep122.id !== k.id)) return true;
+      return !!(K.JOIN && d && d.b && !d.over && d.b.id !== k.id && d.phase === 'held' && g.time - d.held > K.JOIN);
     },
     /** Closed up in the house it took: SHUT of its men on foot are in it, or SHUT_S s have gone. */
     _shut: function (g, d, live) {
@@ -1605,7 +1617,7 @@
         var u = g.units[i], k = u._keep122; if (u._vol122 && u.team === T) { if (g.time - u._vol122.t > 3 || g.time < u._vol122.t || !u.alive) { u._vol122 = null; u._fol122 = null; if (u._strSpot == null) { u.hold = false; if (u.posture === 'defend') u.posture = 'normal'; } } else claimed.add(u); } if (u._post122 && u.team === T && g.time - u._post122.s > 5) { if (u._strSpot == null) this._unpost(u); else u._post122 = null; } if (u._jump122 != null && u.team === T) this._letGo(u, true); else if (u._gunSpot && u._gunSpot.s122 != null && u.team === T && g.time - u._gunSpot.s122 > 5) { u._gunSpot = null; if (u._strSpot == null) u.hold = false; } if (!k || u.team !== T) continue;
         if (!u.alive || u.downed || u._strSpot == null) { u._keep122 = null; continue; }
         if (g._knownFoeAt(T, k.x, k.z, this.KEEP.NEAR, 20)) k.seen = g.time;
-        if (g.time - k.seen > this.KEEP.T || g.time - k.t > this.KEEP.MAX) { u._keep122 = null; u._strSpot = null; u.hold = false; continue; }
+        if (g.time - k.seen > this.KEEP.T || g.time - k.t > this.KEEP.MAX || this._relieved(g, u, k)) { this._relieve(u); continue; }
         if (!u.hold && g._atStrSpot(u)) { u.hold = true; u.posture = 'defend'; u.path = []; }
         claimed.add(u);
       }
