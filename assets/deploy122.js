@@ -819,6 +819,15 @@
     ASSAULT_R: 34,       // u: from here the assault goes in (the company doctrine's own figure)
     LAG: 13,             // u: the second line behind the first
     ARRIVE: 9,           // u
+    OFF: 24,             // u off the line that still counts as on it, for a group that arrives fighting
+    LOW: 0.3,            // suppression over which a man on the move stays down
+    DOUBLE: 95,          // u from a known enemy inside which a group goes at the double: he can see it, and call his mortars on it
+    BEHIND: 14,          // u behind its place in the group from which a section doubles to catch up
+    CREEP: 24,           // u from a known enemy inside which a flank that has not been found goes on its belly
+    SMOKE_S: 6,          // s a thrown smoke takes to stand between them and the place (it lasts three times that and more)
+    FELT: 0.1,           // a section's mean suppression from which their fire tells…
+    FELT_S: 10,          // …s it counts as telling after the last of it
+    CLOSE: 28,           // u: an enemy this near is a fight whatever his fire has done so far
     LATE_S: 30,          // s without two units gained after which a section far behind the others is not waited for
     TAKEN_S: 12,         // s with nobody known on it before a place counts as taken
     CONTACT_S: 12,       // s without contact before a group marches again
@@ -835,6 +844,7 @@
     PUSH_S: 26,          // s after the smoke in which nobody waits for the fire to tell
     LIFT: 15,            // u: our men this near the objective, and the base of fire lifts beyond it
     WATCH_S: 12,         // s a reconnaissance watches at each corner of its route
+    BACK: 30,            // u further back a broken-off group goes each time fire still finds it at its rallying place
     BREAK: 26,           // u it goes back when it is fired on
     SBF_R: 150,          // u: how far a support group's target may lie
     SHELTER_R: 22,       // u looked over for a house or a hidden place by a group that waits or has broken off
@@ -938,7 +948,7 @@
     run.inC = P.t - run.conT < X.CONTACT_S;
     // ---- mauled: it breaks off, one corner back, and digs in there --------------------
     if (run.str0 > 0 && a.kind !== 'hold' && a.kind !== 'withdraw' && run.state !== 'back' && run.state !== 'done' && strength(recs) < run.str0 * X.MAULED) {
-      run.state = 'back'; run.sh = run.hs = null; var L = cornerBefore(a.pts, run.s); run.back = pathAt(a.pts, L); event(g, a, run, 'mauled');
+      run.state = 'back'; run.sh = run.hs = null; var L = cornerBefore(a.pts, run.s); run.backS = L; run.back = pathAt(a.pts, L); event(g, a, run, 'mauled');
     }
     for (i = 0; i < recs.length; i++) recs[i].sq._say122 = null;
     if (run.state === 'back') { fallBack(g, a, run, recs); return; }
@@ -955,12 +965,17 @@
   /** The last corner of the arrow at least 12 u behind `s`, as a distance along it. */
   function cornerBefore(p, s) { var at = 0, b = 0; for (var i = 1; i < p.length; i++) { at += hy(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z); if (at < s - 12) b = at; } return b; }
   function fallBack(g, a, run, recs) {
+    // (`press122`) NOT WHERE THE BOMBS FALL. It lay down at its last corner, sixty metres back, and the mortar that had broken it went on with it: twenty of its last
+    // twenty-four men, "holding after a mauling" (Ortona, seed 7). While fire still tells on it there, it goes another bound back, at the double, till it is out of it.
+    if (pressed(g, recs) && run.backS > 0 && run.t - (run.backT == null ? run.t0b || (run.t0b = run.t) : run.backT) > 8 && recs.some(function (r) { var n = 0; r.live.forEach(function (u) { if (g.time - (u._attackedT || -99) < 5) n++; }); return n > 1 || (n && r.supp > 0.3); })) {
+      run.backT = run.t; run.backS = Math.max(0, run.backS - X.BACK); run.back = pathAt(a.pts, run.backS); run.sh = run.hs = null; recs.forEach(function (r) { if (run.lane[r.sq.uid]) run.lane[r.sq.uid].home = false; });
+    }
     var q = run.back, f = foeNear(g, a, q.x, q.z, 160, 60), n = recs.length;
     for (var i = 0; i < n; i++) {
       var r = recs[i], L = run.lane[r.sq.uid] || { off: (i - (n - 1) / 2) * 10 }, x = q.x - q.dz * L.off, z = q.z + q.dx * L.off;
       if (shelter(g, a, run, r, 'after a mauling', true)) continue;             // into a house or out of his sight, near where it was hit, before the long way back to the corner
       if (hy(r.cx - x, r.cz - z) < X.ARRIVE) L.home = true;
-      if (L.home) stay(g, r, 'after a mauling'); else g._squadTask(r, 'withdraw', x, z, f ? { from: { x: f.x, z: f.z } } : {});
+      if (L.home) stay(g, r, 'after a mauling'); else { g._squadTask(r, 'withdraw', x, z, f ? { from: { x: f.x, z: f.z } } : {}); if (g.press122 === true) onFeet(g, r, true, true, true); }
     }
   }
   /** Where it stands, holding: each man in his own place (`hold`, `inPlace`). */
@@ -1002,7 +1017,7 @@
     L.s = Math.max(L.s || 0, q.s); L.d = q.d;
     for (i = 0; i < r.live.length; i++) S.push(pathProj(a.pts, r.live[i].pos.x, r.live[i].pos.z, lo, hi).s);
     S.sort(function (x, y) { return y - x; }); n = Math.max(1, Math.round(S.length / 3)); for (i = 0; i < n; i++) t += S[i];
-    r.sf = Math.max(L.s, Math.min(t / n, L.s + 14));
+    r.sf = Math.max(L.s, Math.min(t / n, L.s + 14)); r.at = q.s;           // (`at`: where its middle is now, not the furthest it has been)
     if (L.gS == null || r.sf > L.gS + 2) { L.gS = r.sf; L.gT = run.t; }
     r.late = run.t - L.gT > X.LATE_S;                       // it has not come on for a while: the others do not wait for it
     return L.s;
@@ -1028,13 +1043,53 @@
     return null;
   }
   D.openNear = openNear;
+  function onFoot(r) { return r.live.every(function (u) { return !u.def.vehicle && !u.def.towed; }); }
+  /** `game.press122` is for men on foot: a group of vehicles or of towed guns goes its way as before (the tanks have rules of their own). */
+  function pressed(g, recs) { return g.press122 === true && recs.some(onFoot); }
+  /** ON THEIR FEET (`game.press122`). A man who has lain down in a bare field stays down when he is given his next leg, and crawls it at a third of a
+   *  walk with nobody shooting at him: a platoon on an arrow made 40 u in 800 s on Village, its suppression 0.00 the whole time and five to twelve men
+   *  of each section flat. The page leaves it so on purpose (`_hugCoverOne`: on shelled ground the crawl saves lives). A group that has been SENT
+   *  somewhere gets up and goes, and lies down when it is shot at. `rush`: the half that moves while the other shoots goes at a run. */
+  function onFeet(g, r, rush, go, bombs) {
+    for (var i = 0; i < r.live.length; i++) {
+      var u = r.live[i], d = u.def;
+      if (go && !d.vehicle && !d.towed && u.path.length && !u._assault) u._m122Go = Math.max(u._m122Go || 0, g.time + X.EVERY * 2.5);      // he does not stop for a target: others are shooting, or nobody is shooting at him (`Missions122.going`)
+      if (d.vehicle || d.towed || !u.path.length || u._assault || u.garrison || (u.suppression || 0) > (bombs ? 0.6 : X.LOW) || g.time - (u._attackedT || -99) < (bombs ? 1.5 : 3) || u._cc().rank >= 3) continue;
+      if (u.posture === 'prone') { u.posture = 'normal'; u._proneReflex = false; u._downNoCover = false; }
+      if (rush ? u.moveMode !== 'fast' && u.fatState !== 'Winded' && u.fatState !== 'Fatigued' : u.moveMode === 'sneak') u.moveMode = rush ? 'fast' : 'normal';
+    }
+  }
+  /** IS THEIR FIRE DOING ANYTHING TO IT? A group is "in contact" when one man of it has somebody to shoot at, at any range; it went over to fire and
+   *  movement there and then, and took ten minutes over the last two hundred metres with nobody hit. An advance to contact goes on until AIMED fire tells
+   *  (`_directT`), or the enemy is near enough for his to tell next. A mortar is not that: there is nobody to shoot at, and the drill under it is to
+   *  double out of the beaten zone (`Game._directContact`, round 111). Ortona, seed 7: 45 of 47 men fell to one, most of them bounding by halves or
+   *  waiting at the end of the arrow. Held for ten seconds, so that it does not flicker. */
+  function felt(g, a, run, recs) {
+    if (run.hotT != null && run.t - run.hotT < X.FELT_S) return true;
+    for (var i = 0; i < recs.length; i++) {
+      var r = recs[i], n = 0; r.live.forEach(function (u) { if (g.time - (u._directT || -99) < 6) n++; });
+      if (n > 1 || (n && r.supp > X.FELT) || foeNear(g, a, r.cx, r.cz, X.CLOSE, 20)) { run.hotT = run.t; return true; }
+    }
+    return false;
+  }
+  /** BY RUNS, WITH A BREATHER. A man runs for three quarters of a minute under his load; walking on he does not get it back, lying still he has it in
+   *  five seconds. So a section that is blown stops, all of it, and goes on when it has its breath: a hundred and twenty metres at a time. */
+  function winded(L, r) {
+    var n = 0, f = 0; r.live.forEach(function (u) { f += u.fatigue || 0; if (u.fatState === 'Winded' || u.fatState === 'Fatigued') n++; });
+    L.breath = L.breath ? f / r.live.length > 0.25 : n * 2 > r.live.length; return L.breath;
+  }
+  /** Bombs among them, and nobody they could shoot at. */
+  function shelled(g, r) { return r.supp > 0.05 || r.live.some(function (u) { return g.time - (u._attackedT || -99) < 12; }); }
   /** Send one section to its lane at `s`; `kind` when the caller knows it. Between houses the lanes close up to the street,
    *  and nobody is sent into a room or a walled yard on the way. Returns whether it is there. */
   function send(g, a, run, r, s, o) {
     var L = run.lane[r.sq.uid], p = pathAt(a.pts, Math.max(0, s)), k = o.narrow || builtUp(g, p.x, p.z) > 0.2 ? 0.4 : 1, x = p.x - p.dz * L.off * k, z = p.z + p.dx * L.off * k, c = openNear(g, x, z, 7, !r.live[0].def.vehicle, r);
     if (c) { x = c.x; z = c.z; }
     r.d = hy(r.cx - x, r.cz - z);
-    g._squadTask(r, o.kind || (o.sneak ? 'move' : legKind(g, a, r)), x, z, { sneak: !!o.sneak, screen: false });
+    var press = g.press122 === true && !o.sneak && !o.noFight && onFoot(r), cold = press && !run.hot, sh = !!cold && shelled(g, r), dbl = cold && (sh || (r.behind || 0) > X.BEHIND || !!foeNear(g, a, r.cx, r.cz, X.DOUBLE, 60));
+    if (dbl && !sh && winded(L, r)) { stay(g, r, 'to get their breath'); return r.d < X.ARRIVE; }
+    g._squadTask(r, o.kind || (o.sneak || cold ? 'move' : legKind(g, a, r)), x, z, { sneak: !!o.sneak, screen: false });
+    if (press) onFeet(g, r, !!o.rush || dbl, o.rush || sh || (cold && run.inC), sh);
     return r.d < X.ARRIVE;
   }
 
@@ -1065,8 +1120,16 @@
     var lead = 0; movers.forEach(function (q) { lead = Math.max(lead, q.sf); });
     movers.forEach(function (q) { if (!run.lane[q.sq.uid].lag && !q.pinned && !(q.late && lead - q.sf > 14)) min = Math.min(min, run.lane[q.sq.uid].got === run.s ? Math.max(q.sf, run.s) : q.sf); });      // (`got`: it stands at its point; at a bend its place along the line can lie short of it for good)
     if (min === Infinity) min = lead;
-    if (run.inC && !o.sneak && !o.noFight && movers.length > 1 && fight(g, a, run, movers, end)) return false;
-    run.s = Math.max(run.s, Math.min(end, pathReach(a.pts, min, run.inC ? X.STRIDE_C : X.STRIDE, X.CUT)));
+    movers.forEach(function (q) { q.behind = lead - q.sf - run.lane[q.sq.uid].lag; });
+    var press = pressed(g, movers);
+    // (`press122`) IT ARRIVES, IN A FIGHT OR OUT OF ONE. With the enemy in front of them two sections at their assault position went on taking turns to shoot and to
+    // get up, for thirty minutes, till they had no rounds left; and out of contact it waited for each to stand within 9 u of its own spot, which a
+    // section among houses never did. Six in ten of them at the end of the line are the group; one left far behind is not waited for.
+    var up = movers.filter(function (q) { return q.at >= end - X.ARRIVE && run.lane[q.sq.uid].d < X.OFF; }), rest = movers.filter(function (q) { return up.indexOf(q) < 0 && !q.late; });
+    if (press && up.length && (up.length >= Math.ceil(movers.length * 0.6) || !rest.length)) return true;
+    run.hot = run.inC && felt(g, a, run, movers);
+    if (run.inC && !o.sneak && !o.noFight && movers.length > 1 && (run.hot || !press) && fight(g, a, run, movers, end)) return false;
+    run.s = Math.max(run.s, Math.min(end, pathReach(a.pts, min, run.inC && !(press && !run.hot) ? X.STRIDE_C : X.STRIDE, X.CUT)));
     movers.forEach(function (q) { var L = run.lane[q.sq.uid], on = send(g, a, run, q, run.s - L.lag, o); L.got = on ? run.s : null; if (on && run.s >= end - 0.5) there++; });
     return there >= Math.max(1, Math.ceil(movers.length * 0.6));
   }
@@ -1104,8 +1167,9 @@
     if (run.fm !== 'move') { run.fm = 'move'; run.swapT = run.t; }
     var holdS = 0, movS = Infinity, supp = 0; hold.forEach(function (q) { holdS = Math.max(holdS, q.s); }); mov.forEach(function (q) { movS = Math.min(movS, q.s); supp = Math.max(supp, q.supp); });
     var aim = Math.min(end, pathReach(a.pts, Math.max(movS, Math.min(holdS, movS + 8)), X.BOUND, X.CUT)); run.s = Math.max(run.s, aim);
-    // the half that moves
-    var up = 0; mov.forEach(function (q) { if (q.supp > (push ? 0.8 : 0.62)) { shoot(g, a, q, foe); return; } if (send(g, a, run, q, aim, { kind: 'bound' })) up++; });
+    // the half that moves: whole sections, with whole sections firing for them (they used to alternate inside themselves as well: one man in four was moving)
+    var whole = pressed(g, recs) && halves[1].length > 0;
+    var up = 0; mov.forEach(function (q) { if (q.supp > (push ? 0.8 : 0.62)) { shoot(g, a, q, foe); return; } if (send(g, a, run, q, aim, whole && onFoot(q) ? { kind: 'move', rush: true } : { kind: 'bound' })) up++; });
     // the half that shoots — and comes on when it can reach nothing from where it is
     hold.forEach(function (q) { var d = hy(foe.x - q.cx, foe.z - q.cz); if (planted(q)) stay(g, q, 'to cover them'); else if (d > reachOf(g, q) * 1.12 && q.s < run.s - 6) send(g, a, run, q, Math.min(run.s - 4, q.s + X.BOUND), { kind: 'bound' }); else shoot(g, a, q, foe); });
     if (up === mov.length || run.t - run.swapT > (supp > 0.62 ? X.SWAP_S * 0.5 : X.SWAP_S)) { run.half ^= 1; run.swapT = run.t; run.fm = push ? 'move' : 'fire'; }
@@ -1264,7 +1328,8 @@
       var r = recs[i], L = run.lane[r.sq.uid], x = e.x - dz * L.off - dx * L.lag * 0.6, z = e.z + dx * L.off - dz * L.lag * 0.6, h = (at ? houseFor(g, a, run, r, at.x, at.z, at.r + 4, null, a.kind === 'follow') : houseFor(g, a, run, r, x, z, X.HOUSE_R + 2)) || null;
       if (h) { L.set = true; holdHouse(g, run, r, h, dx, dz, label); continue; }
       if (hy(r.cx - x, r.cz - z) < X.ARRIVE + 3 || L.stay) L.set = true;
-      if (L.set) stay(g, r, label); else g._squadTask(r, 'hold', x, z, { r: 9, label: label, inPlace: false, stay122: false });
+      if (L.set) { stay(g, r, label); if (g.press122 === true) scrape(g, r); }      // taken, and his mortar has the range of it: 46 of Village's 73 fell holding it, above ground
+      else g._squadTask(r, 'hold', x, z, { r: 9, label: label, inPlace: false, stay122: false });
     }
   }
   function endOf(a) { return a.pts[a.pts.length - 1]; }
@@ -1293,6 +1358,16 @@
       if (hy(p.x - t.x, p.z - t.z) < 30) return o;
     }
     return null;
+  }
+  /** SMOKE BETWEEN THEM AND THE PLACE. One man throws it; it is asked for again when that one has thinned out; true when it stands, or when there is none
+   *  to be had and it has been waited for long enough. */
+  function screened(g, a, run, recs, e) {
+    var men = [], i; if (run.scT == null) run.scT = run.t;
+    if (run.smA != null) { if (run.t - run.smA < X.SMOKE_S) return false; if (run.t - run.smA < X.SMOKE_S * 3) return true; run.smA = null; }
+    recs.forEach(function (q) { men = men.concat(q.live); });
+    var had = men.reduce(function (n, u) { return n + (u.smokeAmmo > 0 ? 1 : 0); }, 0), cmd = commander(g, a.team), was = cmd.smokeT;
+    if (had) { g._aiAssaultSmoke(cmd, men, e.x, e.z); if (cmd.smokeT !== was) run.smA = run.t; }
+    return run.smA == null && run.t - run.scT > X.SOFT_S;
   }
   /** Is somebody of the side going in there now? The support group beats the place while they cross to it. */
   function goingIn(g, a, t) {
@@ -1329,7 +1404,11 @@
         if (sup && run.t - run.fireT < X.GUNS_S) { run.softT = null; recs.forEach(function (q) { if (planted(q) || !known) stay(g, q, 'until the guns are up'); else shoot(g, a, q, e); }); return; }
         if (run.softT == null) run.softT = run.t;
         // nobody SEEN on it is not nobody on it: the place is beaten first all the same, for half the time
-        if (!known && run.t - run.softT > X.SOFT_S * 0.5 || down != null && down >= X.SOFT && run.t - run.softT > 4 || run.t - run.softT > X.SOFT_S) { run.state = 'in'; run.inT = run.t; event(g, a, run, 'in'); }
+        var beaten = !known && run.t - run.softT > X.SOFT_S * 0.5 || down != null && down >= X.SOFT && run.t - run.softT > 4, due = run.t - run.softT > X.SOFT_S;
+        // (`press122`) THE GUNS HAVE NOT PUT THEM DOWN AND THE CLOCK HAS RUN OUT. It got up and went across the open into men who were shooting (61 of 77 at Stalingrad). It goes
+        // through smoke instead: thrown now, crossed when it has thickened; a second one if that has gone; and only a group with none left goes as it is.
+        if (due && !beaten && pressed(g, recs)) due = screened(g, a, run, recs, e);
+        if (beaten || due) { run.state = 'in'; run.inT = run.t; event(g, a, run, 'in'); }
         else { recs.forEach(function (q) { if (planted(q)) stay(g, q, 'to cover them'); else if (known) shoot(g, a, q, e); else beat(g, a, q, e.x, e.z); }); return; }
       }
       var near = 0, close = Infinity;
@@ -1347,7 +1426,7 @@
         else g._squadTask(q, 'assault', e.x, e.z, { r: e.r });
       });
       if (near && quiet(g, a, run, e.x, e.z, e.r + 4)) { event(g, a, run, 'taken'); run.state = 'done'; return; }
-      if (run.t - run.inT > 200 && !near) { run.state = 'fire'; run.fireT = run.t; run.softT = null; }     // it has not got in: fire again, and then again in
+      if (run.t - run.inT > 200 && !near) { run.state = 'fire'; run.fireT = run.t; run.softT = null; run.scT = null; }     // it has not got in: fire again, and then again in
     },
     /** To the firing position, and the target's heads kept down: on what is seen there, and on the place itself while the
      *  others cross to it. Lifted beyond when they are near it. */
@@ -1396,7 +1475,9 @@
     flank: function (g, a, run, recs) {
       if (run.state === 'go') {
         var fc = D.centre(recs.map(function (r) { return r.sq; })), tg = aimOf(g, a);
-        if (!march(g, a, run, recs, { sneak: !run.inC && (hy(fc.x - tg.x, fc.z - tg.z) < 70 || eyesNear(g, a, fc.x, fc.z, 95)), narrow: true, end: Math.max(0, pathLen(a.pts) - X.ASSAULT_R) })) return;
+        // (`press122`) it crept from 280 m out, at a hundred metres in a quarter of an hour, and was still "working round" when the battle ended: it walks the way that was drawn, and creeps the last of it
+        var creep = pressed(g, recs) ? !!foeNear(g, a, fc.x, fc.z, X.CREEP, 20) : hy(fc.x - tg.x, fc.z - tg.z) < 70 || eyesNear(g, a, fc.x, fc.z, 95);
+        if (!march(g, a, run, recs, { sneak: !run.inC && creep, narrow: true, end: Math.max(0, pathLen(a.pts) - X.ASSAULT_R) })) return;
         event(g, a, run, 'arrived'); run.state = 'lie'; run.lieT = run.t;
       }
       if (run.state === 'lie') {
@@ -1476,7 +1557,7 @@
   };
   /** The next line to fall back to: a corner of the arrow, or 30 u on where the corners are further apart. */
   function nextLine(p, s) { var at = 0, tot = pathLen(p); for (var i = 1; i < p.length; i++) { at += hy(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z); if (at > s + 10) return Math.min(at, s + 34 < at - 8 ? s + 30 : at); } return tot; }
-  D._x = { cellFor: cellFor, openNear: openNear, started: started, lanes: lanes, march: march, KIND: KIND, nextLine: nextLine, cornerBefore: cornerBefore, legKind: legKind, shelter: shelter, fallBack: fallBack };
+  D._x = { cellFor: cellFor, openNear: openNear, started: started, lanes: lanes, march: march, KIND: KIND, nextLine: nextLine, cornerBefore: cornerBefore, legKind: legKind, shelter: shelter, fallBack: fallBack, felt: felt, onFeet: onFeet, screened: screened };
 
   // what the player is told, once each: his own arrows only
   D.onEvent = function (g, a, name) {
