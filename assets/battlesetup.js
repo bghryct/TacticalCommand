@@ -530,14 +530,32 @@
   /** Does it need that room: a vehicle, or a gun on its wheels? */
   function isHull(t) { var d = DEF(t); return !!(d && (d.vehicle || d.towed)); }
   /** `spawnSquad`'s `clear` for a side: men anywhere in the zone, hulls where they fit. */
+  /** (round 122) OPEN GROUND ONLY, with formations. A cell in a sealed yard or a closed ruin is passable, and nobody who stands there can leave it: three of the player's
+   *  ten squads at Remagen, a machine gun at Pegasus Bridge. By the deployment phase's own flood on foot (`Deploy122.openGround`); a piece of ground is open from a
+   *  twentieth of the largest on (two banks without a bridge are both open). null: not asked. */
+  var PIECES = new WeakMap();
+  function openAt(g, G) {
+    var D = window.Deploy122, C = g.toe122 === true && D && D.openGround ? D.openGround(g) : null, n, i, k = 0;
+    if (!C || !C.id || C.id.length !== G * G) return null;
+    n = PIECES.get(C);
+    if (!n) {
+      for (i = 0; i < C.id.length; i++) if (C.id[i] > k) k = C.id[i];
+      n = new Int32Array(k + 1);
+      for (i = 0; i < C.id.length; i++) n[C.id[i]]++;
+      PIECES.set(C, n);
+    }
+    return function (x, z) { var p = C.id[z * G + x]; return p > 0 && n[p] >= C.n / 20; };
+  }
   function clearFor(g, rects, G, fwd) {
-    return function (x, z, type, tight) { return x > 1 && z > 1 && x < G - 2 && z < G - 2 && (!rects || inCells(rects, x, z)) && (!isHull(type) || hullRoom(g, x, z, G, tight, fwd)); };
+    var open = openAt(g, G);
+    return function (x, z, type, tight) { return x > 1 && z > 1 && x < G - 2 && z < G - 2 && (!open || open(x, z)) && (!rects || inCells(rects, x, z)) && (!isHull(type) || hullRoom(g, x, z, G, tight, fwd)); };
   }
   function settle(g, spots, rects, G, fwd) {
-    var pf = g.pathfinder, T = g.terrain, W = A.waterType == null ? -1 : A.waterType, taken = [], hull = false, tight = 0;
+    var pf = g.pathfinder, T = g.terrain, W = A.waterType == null ? -1 : A.waterType, taken = [], hull = false, tight = 0, open = openAt(g, G);
     var good = function (x, z, gap) {
       if (hull && !hullRoom(g, x, z, G, tight, fwd)) return false;
       if (x < 2 || z < 2 || x > G - 3 || z > G - 3) return false;
+      if (open && !open(x, z)) return false;
       if (rects && !inCells(rects, x, z)) return false;
       if (pf && pf.passable && !pf.passable(x, z)) return false;
       if (W >= 0 && T && T.type && T.type[z * G + x] === W) return false;
@@ -964,6 +982,8 @@
     }
     // the player's own field stays as he placed it; so does one he kept, now or the last time
     if (st.edited || (m && new122 && m.mode === 'map') || (!mem && reason === 'restart')) return;
+    // (main, 25 Dec) a city laid to scale was fought and balanced with the men that stand on it: it opens with them, the formation one click away. `toe122: true` on the map when its formations are balanced too
+    if (g.mapDef && g.mapDef.city122 && g.mapDef.toe122 !== true) return;
     var th = X.thereOf(g.mapDef, T, st.when), army = th ? X.FORMATIONS[th.id].nat : armyOfSide(g.units, T) || s.army;
     s.mode = 'toe'; s.army = army; s.preset = null; s.toe = freshToe(g, st, T, army, true);
   }

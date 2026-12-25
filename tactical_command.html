@@ -78919,7 +78919,7 @@ Game.prototype.plan122 = null;        // (round 122, DEPLOY) the big arrow order
 Game.prototype.playerGuns122 = true;   // (round 122, MISSIONS) Auto never spends the player's off-map fire missions: it suggests them (assets/guns122.js); `game.autoArty122` gives them back
 Game.prototype.reseat122 = true;    // (round 122, main) a prop that was hit goes back into its batch at once: `PropBatcher.reseat122`
 Game.prototype.hulk122 = false;   // (round 122, main) a vehicle's route goes round a hull that will not move again: `_hulkGrid122`
-Game.prototype.board122 = false;   // (round 122, main) half-tracks that lift: `_tryBoard122`, `_aiLift122`
+Game.prototype.board122 = true;    // (round 122, main) half-tracks that lift: `_tryBoard122`, `_aiLift122`
 Game.prototype.range122 = true;    // (round 122, MISSIONS) a mortar's or howitzer's ranging round is credited when it bursts, and the next one waits for it (`Projectiles.fireMortar`, `Unit._rangeWait122`)
 Game.prototype.wp122 = true;   // ON (main, 24 Dec 20:05 UTC: white phosphorus was killing every man within 30 m, dug in or not; now by distance (M64 0.61 kg)).       // (round 122, MISSIONS) a white phosphorus shell is a burst that holes and walls shelter from (`Game.explode`)
 /** (round 122) DOES BURNING PHOSPHORUS LAND ON HIM, `d` units from the burst? For the 75 mm M64 (1.34 lb, 0.61 kg of WP,
@@ -78935,7 +78935,7 @@ Game.prototype._wpOn122 = function (u, d, cut, kind) {
 Game.prototype.missions122 = true;    // (round 122, MISSIONS) the battle setup offers fifteen kinds of battle beside the standard one, which is the default and sets no mission; false = no row
 Game.prototype.mission122 = null;     // …and the mission this battle is fought under: null = none, today's battle byte for byte. Only the player's path sets one
 Game.prototype.op122 = false;         // (round 122, CAMPAIGN) the Campaign picker offers Operation Market Garden day by day on an operations map (assets/op122.js, oplive122.js); false = the seven operations as they were
-Game.prototype.toe122 = false;        // (round 122) the battle setup picks a FORMATION (assets/toe122.js: companies from the armies' own tables, by date); false = the round 111-121 list
+Game.prototype.toe122 = true;         // (round 122) the battle setup picks a FORMATION (assets/toe122.js: companies from the armies' own tables, by date); false = the round 111-121 list
 // (round 122, CITY-B) three long frames of the page's own work; drawing only, the picture and the battle the same (tools/test_round122_hitches.js)
 Game.prototype.lmStep122 = true;      // ON (24 Dec 23:58 UTC: seeded battle OFF/ON/OFF identical with the loop drawn; every vertex the same). A landmark's piece hit by a shell is drawn again a little a frame (45-116 ms in one before; assets/landmarks122.js `_steps`)
 Game.prototype.waterCells122 = true;  // ON (24 Dec 23:58 UTC: OFF/ON/OFF identical at Arnhem and on Purple Heart Lane; every buffer the same). A crater on a map with water touches the water's data at its own cells (15-30 ms at every shell before), and the skyline is read a little a frame

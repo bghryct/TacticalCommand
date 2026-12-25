@@ -138,6 +138,21 @@
       else { var mz = (fz + oz) / 2; if (fz > oz) z.z1 = Math.min(z.z1, mz); else z.z0 = Math.max(z.z0, mz); }
     }
     for (i = 0; i < own.length; i++) { u = own[i]; z.x0 = Math.min(z.x0, u.pos.x - 4); z.x1 = Math.max(z.x1, u.pos.x + 4); z.z0 = Math.min(z.z0, u.pos.z - 4); z.z1 = Math.max(z.z1, u.pos.z + 4); }
+    // (round 122) AND NOBODY DEPLOYS AMONG THE ENEMY. The line half way cuts one axis only; a force that faces its enemy across a corner had some of him in its box (nine men at Pegasus
+    // Bridge with formations). Each is cut off on the side that costs the least ground, never past one's own men; one who stands between them stays: no box is without him.
+    var b = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
+    own.forEach(function (q) { b.x0 = Math.min(b.x0, q.pos.x - 4); b.x1 = Math.max(b.x1, q.pos.x + 4); b.z0 = Math.min(b.z0, q.pos.z - 4); b.z1 = Math.max(b.z1, q.pos.z + 4); });
+    g.units.forEach(function (q) {
+      if (!q.alive || !(q.team > 0) || !areHostile(T, q.team)) return;
+      var x = q.pos.x, y = q.pos.z, c = [];
+      if (x < z.x0 || x > z.x1 || y < z.z0 || y > z.z1) return;
+      if (x + 2 <= b.x0) c.push([(x + 2 - z.x0) * (z.z1 - z.z0), 'x0', x + 2]);
+      if (x - 2 >= b.x1) c.push([(z.x1 - x + 2) * (z.z1 - z.z0), 'x1', x - 2]);
+      if (y + 2 <= b.z0) c.push([(y + 2 - z.z0) * (z.x1 - z.x0), 'z0', y + 2]);
+      if (y - 2 >= b.z1) c.push([(z.z1 - y + 2) * (z.x1 - z.x0), 'z1', y - 2]);
+      c.sort(function (p, r) { return p[0] - r[0]; });
+      if (c.length) z[c[0][1]] = c[0][2];
+    });
     var lim = HALF - 3;
     return { x0: cl(z.x0, -lim, lim), x1: cl(z.x1, -lim, lim), z0: cl(z.z0, -lim, lim), z1: cl(z.z1, -lim, lim), prep: g._defendingSide ? !!g._defendingSide(T) : false };
   };
