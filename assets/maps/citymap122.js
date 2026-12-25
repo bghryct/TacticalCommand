@@ -304,10 +304,15 @@
     var M = window.Structures, G = GRID, dist = {}, q = [], i, e, a, b;
     for (i = 0; i < cells.length; i += 2) for (e = 0; e < 4; e++) { a = cells[i]; b = cells[i + 1]; if (!on[(b + ED[e][1]) * G + a + ED[e][0]]) { var k = b * G + a; if (dist[k] === undefined) { dist[k] = [0, e]; q.push(k); } } }
     for (i = 0; i < q.length; i++) for (e = 0; e < 4; e++) { var n = q[i] + ED[e][1] * G + ED[e][0]; if (on[n] && dist[n] === undefined) { dist[n] = [dist[q[i]][0] + 1, dist[q[i]][1]]; q.push(n); } }
-    for (i = 0; i < q.length; i++) {
-      if (r() < gone) continue; a = q[i] % G; b = (q[i] / G) | 0; var D = dist[q[i]];
-      if (style === 'flat') S.setRoof(a, b, f - 1, M.M_CONCRETE, M.R_FLAT, 0); else S.setRoof(a, b, f - 1, M.M_TILE, 1 + D[1], Math.min(4, D[0]));
-    }
+    // Each cell lies `dist` courses up and falls toward its nearest wall. Over an ODD depth nothing meets the middle row from the other side:
+    // its upper end stood open over the course behind it, a slot the whole length of the building. So a cell takes, at its own height, the one
+    // of the six shapes (four slopes, two ridges) that leaves the least open against the roofs beside it; no dice, and nothing else changes.
+    var at = function (s, h, u, v) { return h + (s === 1 ? v : s === 3 ? 1 - v : s === 2 ? 1 - u : s === 4 ? u : s === 5 ? Math.min(v, 1 - v) : Math.min(u, 1 - u)); }, kept = {}, left = [], turn;
+    for (i = 0; i < q.length; i++) if (r() >= gone) { left.push(q[i]); kept[q[i]] = [1 + dist[q[i]][1], Math.min(4, dist[q[i]][0])]; }
+    var gap = function (k, s) { var h = kept[k][1], sum = 0; for (e = 0; e < 4; e++) { var n = k + ED[e][1] * G + ED[e][0], o = kept[n]; if (!o && on[n]) continue;
+      for (var t = 0.1; t < 1; t += 0.2) { var u = e === 1 ? 1 : e === 3 ? 0 : t, v = e === 2 ? 1 : e === 0 ? 0 : t, mine = at(s, h, u, v); sum += o ? Math.abs(mine - at(o[0], o[1], e & 1 ? 1 - u : u, e & 1 ? v : 1 - v)) : s < 5 && ((e + 2) & 3) === s - 1 ? mine : 0; } } return sum; };
+    if (style !== 'flat') for (turn = 0; turn < 4; turn++) for (i = 0; i < left.length; i++) { var c = kept[left[i]], was = gap(left[i], c[0]) - 0.01, best = c[0]; if (was > 0) for (var s = 1; s < 7; s++) { var now = gap(left[i], s); if (now < was) { was = now - 0.01; best = s; } } c[0] = best; }
+    for (i = 0; i < left.length; i++) { a = left[i] % G; b = (left[i] / G) | 0; if (style === 'flat') S.setRoof(a, b, f - 1, M.M_CONCRETE, M.R_FLAT, 0); else S.setRoof(a, b, f - 1, M.M_TILE, kept[left[i]][0], kept[left[i]][1]); }
   };
 
   /** EVERY ROOM HAS A WAY IN. The city is flooded as a man walks (the climb, walls, doors, stairs) from its streets; a
@@ -597,13 +602,16 @@
       '}'].join('\n');
   };
   CM.farDetail = { value: 1 };
+  /** x: the streaks' strength; y: how fast they fade with the width of a pixel in cells, z: what is left of them; w: 1 = burnt-out windows are
+   *  mostly dark, some with the lit wall behind, some with sky, in the measured mean's place (0: all in the mean, each a little lighter or darker). */
+  CM.farLook = { value: [1, 26.8, 0.25, 1] };
   CM.farMat = function () {
     if (CM._farMat) return CM._farMat; var P = window.PaintedMaterial, m = CM._farMat = P ? new P({ vertexColors: true }) : new THREE.MeshLambertMaterial({ vertexColors: true }); m.name = 'city122 far';
     if (!CM.tone.value) CM.tone.value = CM.TONE.map(function (c) { return new THREE.Vector3(c[0], c[1], c[2]); });
     m.onBeforeCompile = function (sh) {
-      var FD = (window.Fabric && window.Fabric.defaults) || { weather: 2.57, fallen: 0.69, streak: 0.26 }, f4 = function (v) { return (+v).toFixed(4); }; sh.uniforms.uCityTone = CM.tone; sh.uniforms.uCityDet = CM.farDetail; sh.uniforms.uFabSky = window.Fabric ? window.Fabric.sky : { value: 3.6 };
+      var FD = (window.Fabric && window.Fabric.defaults) || { weather: 2.57, fallen: 0.69, streak: 0.26 }, f4 = function (v) { return (+v).toFixed(4); }; sh.uniforms.uCityTone = CM.tone; sh.uniforms.uCityDet = CM.farDetail; sh.uniforms.uCityFar = CM.farLook; sh.uniforms.uFabSky = window.Fabric ? window.Fabric.sky : { value: 3.6 };
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 cw;\nvarying vec4 vCw;\nvarying vec2 vCwN;\nvarying vec3 vCwP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCw = cw * vec4(0.25, 0.5, 1.0, 0.5); vCwN = vec2(abs(normal.y), abs(normal.x)); vCwP = position;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uCityTone[6];\nuniform float uFabSky;\nuniform float uCityDet;\nvarying vec2 vCwN;\nvarying vec3 vCwP;\n' + CM.openings() + ['', 'float cwH3(vec3 p) { p = fract(p * 0.3183099 + vec3(0.41, 0.17, 0.83)); p *= 23.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }',
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uCityTone[6];\nuniform float uFabSky;\nuniform float uCityDet;\nuniform vec4 uCityFar;\nvarying vec2 vCwN;\nvarying vec3 vCwP;\n' + CM.openings() + ['', 'float cwH3(vec3 p) { p = fract(p * 0.3183099 + vec3(0.41, 0.17, 0.83)); p *= 23.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }',
         'float cwNz(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
         '  return mix(mix(mix(cwH3(i), cwH3(i + vec3(1.0, 0.0, 0.0)), f.x), mix(cwH3(i + vec3(0.0, 1.0, 0.0)), cwH3(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),',
         '    mix(mix(cwH3(i + vec3(0.0, 0.0, 1.0)), cwH3(i + vec3(1.0, 0.0, 1.0)), f.x), mix(cwH3(i + vec3(0.0, 1.0, 1.0)), cwH3(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z); }'].join('\n'))
@@ -611,11 +619,11 @@
           '  vec2 cwW = max(fwidth(vCw.xy), vec2(1e-4)); float cwT = fwidth(vCw.w), cwR = (diffuseColor.r - diffuseColor.g) / (diffuseColor.r + 1e-4), cwL = (diffuseColor.r + diffuseColor.g + diffuseColor.b) / 3.0;',
           '  if (vCwN.x > 0.3) diffuseColor.rgb *= vCwN.x > 0.97 ? uCityTone[2] : uCityTone[3]; else if (cwR > 0.35) diffuseColor.rgb *= uCityTone[1]; else if (cwL > 0.5) {',
           '    if (uCityDet > 0.5) { if (cwL > 0.66 && cwNz(vCwP * ' + f4(1 / (0.42 * FD.weather)) + ' + 31.0) * 0.7 + 0.15 > ' + f4(FD.fallen - 0.02) + ') diffuseColor.rgb = vec3(0.30, 0.265, 0.21);',
-          '      else diffuseColor.rgb *= 0.9 * (1.0 - ' + f4(FD.streak * 1.15) + ' * smoothstep(0.42, 0.8, cwNz(vCwP * vec3(' + [1 / (0.11 * FD.weather), 1 / (1.3 * FD.weather), 1 / (0.11 * FD.weather)].map(f4).join(', ') + ')))); } else diffuseColor.rgb *= 0.84;',
+          '      else diffuseColor.rgb *= 0.9 * (1.0 - ' + f4(FD.streak * 1.15) + ' * uCityFar.x * clamp(1.25 - uCityFar.y * cwW.x, uCityFar.z, 1.0) * smoothstep(0.42, 0.8, cwNz(vCwP * vec3(' + [1 / (0.11 * FD.weather), 1 / (1.3 * FD.weather), 1 / (0.11 * FD.weather)].map(f4).join(', ') + ')))); } else diffuseColor.rgb *= 0.84;',
           '    diffuseColor.rgb *= uCityTone[0]; }',
           '  if (vCw.z > 0.5) { bool cwX = vCwN.y > 0.5; vec3 cwK = vec3(floor((cwX ? vCwP.z : vCwP.x) / 0.75), floor((cwX ? vCwP.x : vCwP.z) / 1.5 + 0.5), floor(vCw.y)); float cwH = fract(sin(dot(cwK, vec3(12.9898, 78.233, 37.719)) + (cwX ? 5.1 : 0.0)) * 43758.5453);',
-          '    cwH = mix(1.0, 0.35 + 1.3 * cwH, clamp(1.6 - 3.0 * cwW.x, 0.0, 1.0));',      // one window from the next, until they are a pixel wide
-          '    diffuseColor.rgb = mix(diffuseColor.rgb, vCw.z > 2.5 ? vec3(0.08, 0.066, 0.055) : (vCw.z > 1.5 ? uCityTone[5] : uCityTone[4]) * cwH, cwOpen(cwW)); }',
+          '    float cwH0 = cwH; cwH = mix(1.0, 0.35 + 1.3 * cwH, clamp(1.6 - 3.0 * cwW.x, 0.0, 1.0));',      // one window from the next, until they are a pixel wide
+          '    diffuseColor.rgb = mix(diffuseColor.rgb, vCw.z > 2.5 ? vec3(0.08, 0.066, 0.055) : (vCw.z > 1.5 ? uCityTone[5] * cwH : uCityFar.w > 0.5 ? (cwH0 < 0.58 ? vec3(0.17, 0.145, 0.125) : uCityTone[4] * (cwH0 < 0.86 ? 0.8 : 1.35)) : uCityTone[4] * cwH), cwOpen(cwW)); }',
           '  if (vCw.w < 90.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.27, 0.165, 0.075), 0.85 * clamp((' + CM.EDGE.toFixed(3) + ' - vCw.w) / max(cwT, 1e-4) + 0.5, 0.0, 1.0));', '}'].join('\n'))
         .replace('#include <lightmap_fragment>', '#include <lightmap_fragment>\n\treflectedLight.indirectDiffuse *= uFabSky;');
     };
@@ -723,6 +731,13 @@
   };
   CM._farFloor = function (p) { var h = p.m ? window.Structures.MATS[p.m].color : 0x584138, k = p.m ? 0.92 * (1 - (1 - p.sh) * 0.55) * SOOT * 1.15 : 0.62, col = hx(h, k); B.flat(p.x0, p.z0, p.x1, p.z1, p.y, col[0], col[1], col[2]); };
   CM._farWall = function (o, horiz, TH, T2, q, H) { var u0 = -T2 + o.c0 * q; B.wall(o.wx, o.wz, horiz, u0, u0 + o.len * q, o.y0, o.y0 + o.h * H * 0.5, TH, o.r, o.g, o.b, o.c0, o.c0 + o.len, o.h, o.k, o.free); };
+  /** THE DAMAGE A FAR WALL SHOWS (0..1, in tenths): a third its own cell's, two thirds the mean of the wall two cells to each side. Of its own chunk only,
+   *  so a chunk that is hit is the one that is laid again. Each cell by itself was one step lighter or darker over the whole height of the house, and a burnt-out street looked like a fence of planks. */
+  CM.farSoft = true;
+  function wallHurt(wM, wH, gx, gz, L, e, horiz, i, m) {
+    for (var s = 0, n = 0, k = -2; k <= 2; k++) { var x = horiz ? gx + k : gx, z = horiz ? gz : gz + k, j; if (x < 0 || z < 0 || x >> 3 !== gx >> 3 || z >> 3 !== gz >> 3) continue; j = ((L * GRID + z) * GRID + x) * 4 + e; if (wM[j] === m) { s += wH[j]; n++; } }
+    return Math.round((1 - (wH[i] + (n ? 2 * s / n : 2 * wH[i])) / 765) * 10) / 10;
+  }
   /** One cell's edge as pieces of wall, each of one material and one kind of opening; what cannot be joined to a neighbour (a heap,
    *  a broken top, a hole) is drawn at once. */
   CM._farRuns = function (S, gx, gz, e, horiz, out) {
@@ -737,7 +752,7 @@
       if ((wK[i] & 7) === M.K_RUBBLE) { col = brown(hx(wallHex(m, lk), 0.8)); var r0 = col[0], g0 = col[1], b0 = col[2], rh = (0.34 + 0.2 * hsh(gx, gz, e + L)) * s; B.wall(wx, wz, horiz, -T2, T2, y0, y0 + rh, TH * 1.8, r0, g0, b0, 0, 0, 0, 0, false);
         if (horiz) B.flat(wx - T2, wz - TH * 1.8, wx + T2, wz + TH * 1.8, y0 + rh, r0, g0, b0); else B.flat(wx - TH * 1.8, wz - T2, wx + TH * 1.8, wz + T2, y0 + rh, r0, g0, b0); L++; continue; }
       var n = 1; while (L + n < LV) { var i2 = (((L + n) * G + gz) * G + gx) * 4 + e; if (wM[i2] !== m || (wK[i2] & 7) === M.K_RUBBLE || shared(L + n)) break; n++; }
-      var dm = Math.round((1 - wH[i] / 255) * 5) / 5; col = brown(hx(wallHex(m, lk), 1 - dm * 0.55)); var r = col[0], g = col[1], b = col[2];
+      var dm = CM.farSoft ? wallHurt(wM, wH, gx, gz, L, e, horiz, i, m) : Math.round((1 - wH[i] / 255) * 5) / 5; col = brown(hx(wallHex(m, lk), 1 - dm * 0.55)); var r = col[0], g = col[1], b = col[2];
       var free = L + n >= LV || !wM[(((L + n) * G + gz) * G + gx) * 4 + e], tb = free && wO ? wO[(((L + n - 1) * G + gz) * G + gx) * 4 + e] & 255 : 0, whole = n;
       if (tb & 240) {                         // a broken top: the storey in its four columns, each to its own height
         whole = n - 1; var kt = kind(L + n - 1), yt0 = y0 + whole * H;
@@ -1216,6 +1231,8 @@
     }
     t = performance.now() - t0; st.ms += t; if (t > st.maxMs) st.maxMs = t;
   };
+  /** the cities whose windows have no shutters (key: true): read by structures.js, `bareFront` */
+  CM.BARE = {};
   /** counts for a probe: chunks near and far, triangles and bytes on the graph now */
   LOD.count = function (S) {
     S = S || game.structures; var o = { near: 0, far: 0, tris: 0, MB: 0, draws: 0, tiles: 0 }, add = function (m) { if (!m) return; var g = m.geometry, n = g.drawRange && isFinite(g.drawRange.count) ? g.drawRange.count : g.index.count; o.MB += (g.attributes.position.count * (g.attributes.cw ? 24 : 36) + g.index.count * (g.attributes.cw ? 8 : 4)) / 1e6; o.tris += n / 3; o.draws++; };

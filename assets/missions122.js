@@ -548,7 +548,7 @@
       if (r.cells) for (k in o) o[k] = o[k] / G * W - H;
       else if (Math.max(r.x0, r.z0, r.x1, r.z1) <= 1 && Math.min(r.x0, r.z0, r.x1, r.z1) >= 0) for (k in o) o[k] = o[k] * W - H;
       var x0 = Math.min(o.x0, o.x1), x1 = Math.max(o.x0, o.x1), z0 = Math.min(o.z0, o.z1), z1 = Math.max(o.z0, o.z1);
-      return { x0: clamp(x0, -H + 4, H - 4), z0: clamp(z0, -H + 4, H - 4), x1: clamp(x1, -H + 4, H - 4), z1: clamp(z1, -H + 4, H - 4), part: r.part || 'main', prep: !!r.prep, who: r.who || null, face: r.face == null ? null : r.face };
+      return { x0: clamp(x0, -H + 4, H - 4), z0: clamp(z0, -H + 4, H - 4), x1: clamp(x1, -H + 4, H - 4), z1: clamp(z1, -H + 4, H - 4), part: r.part || 'main', prep: !!r.prep, stay: !!r.stay, who: r.who || null, face: r.face == null ? null : r.face };
     });
   }
 
@@ -1566,6 +1566,9 @@
     if (kind === 'hold' && !sq._task && r.live.some(function (u) { return u._strSpot != null; })) sq._task = { kind: 'hold', x: x, z: z, t: C.g.time, boundT: 0, half: 0, slots: null, slotAt: null };
     return C.g._squadTask(r, kind, clamp(x, -H, H), clamp(z, -H, H), Object.assign({ inPlace: false, go122: null, m122: true }, o || {}));
   }
+  /** (`game.backHome122`) A SECTION THAT IS GIVING GROUND IS LET ALONE, as the broken are, until it is out of his sight and has had its time there. The commander gave the
+   *  order and its clock is his (`Game._homeStands122`): it is asked here, not kept a second time. */
+  function givesGround(C, r) { var g = C.g, q = r.sq; return g.backHome122 === true && !!q._home122 && !!q._task && g._homeStands122(r); }
   /** …and one of this module's: every man straight to his place there (`march`, below). */
   function go(C, r, x, z, o) {
     var was = r.sq._m122Goal, fresh = !was || hyp(was.x - x, was.z - z) > 4;
@@ -1957,7 +1960,10 @@
     });
     var PF = g.pathfinder, hm = J(r).house || { x: r.cx, z: r.cz, id: 0 };
     if (PF && PF.find) Q.foes.slice(0, WAY.COME).forEach(function (e) {
-      comesUp(g, PF.find(wc(e.x), wc(e.z), wc(hm.x), wc(hm.z)) || [], hm.id).forEach(function (p) { if (!Q.foes.some(function (o) { return hyp(o.x - p.x, o.z - p.z) < 4.5; })) Q.foes.push({ x: p.x, z: p.z, y: T0.heightAt(p.x, p.z) + 0.4, r: e.r, come: true }); });
+      // (`postWay122`) the game's search gives a way without the place it begins at: the leg from him to his first corner was missing, and nothing was ever found
+      // (CITY-B, 25 Dec: 115 questions, not one point)
+      var up = PF.find(wc(e.x), wc(e.z), wc(hm.x), wc(hm.z)) || []; if (g.postWay122 === true && up.length) up = [{ x: e.x, z: e.z }].concat(up);
+      comesUp(g, up, hm.id).forEach(function (p) { if (!Q.foes.some(function (o) { return hyp(o.x - p.x, o.z - p.z) < 4.5; })) Q.foes.push({ x: p.x, z: p.z, y: T0.heightAt(p.x, p.z) + 0.4, r: e.r, come: true }); });
     });
     if (S && S.fires) S.fires.forEach(function (f) { if (!f.L) for (var i = -1; i <= 1; i++) for (var j = -1; j <= 1; j++) Q.seen.set((f.gz + j) * G + f.gx + i, 1); });
     var put = function (x, z, l, hole) { var k = z * G + x; if (Q.l.has(k) && Q.l.get(k) <= l) return; Q.l.set(k, l); Q.p.set(k, -1); if (hole) Q.hole.set(k, hole); else Q.hole.delete(k); push(Q, l + ahead(Q, m, x, z), k); };
@@ -2257,7 +2263,7 @@
     var fight = K.length > 0 && near(K, key.x, key.z, 110) > 0;
     if (fight && !ag.contact) { ag.contact = g.battleClock || 0; note(m, g, 'contact', { team: C.T }); }
     mine.forEach(function (r) {
-      if (r.sq.state === 'broken') return;
+      if (r.sq.state === 'broken' || givesGround(C, r)) return;
       var d = hyp(r.cx - key.x, r.cz - key.z), ne = nearest(K, r.cx, r.cz);
       // on the key ground it stays there; short of it with the enemy in front, it fixes him; otherwise it runs for it
       if (d < key.r * 1.6) task(C, r, 'hold', key.x, key.z, { r: key.r, label: key.label || key.name });
@@ -2271,7 +2277,7 @@
       mine.forEach(function (r) { cs += sOf(m, { x: r.cx, z: r.cz }); n++; });
       cs = n ? cs / n : null;
       var dir = C.T === m.at ? 1 : -1, ks = sOf(m, key), kt = tOf(m, key);
-      C.recs.forEach(function (r) { if (!r.taken && ['rifle', 'assault', 'support', 'armour', 'at', 'recon'].indexOf(r.arm) >= 0) H.push(r); });
+      C.recs.forEach(function (r) { if (!r.taken && !givesGround(C, r) && ['rifle', 'assault', 'support', 'armour', 'at', 'recon'].indexOf(r.arm) >= 0) H.push(r); });
       H.forEach(function (r, i) {
         var lane = ((i % 5) - 2) * 26, want = cs == null ? ks - dir * 40 : cs - dir * 55, s = sOf(m, { x: r.cx, z: r.cz });
         want = dir > 0 ? Math.min(want, ks - 22) : Math.max(want, ks + 22);
@@ -2291,7 +2297,7 @@
       if (j.job) return;
       var z = rectsHave(m.zones[C.T] || [], r.cx, r.cz);
       j.job = z && z.part === 'outpost' ? 'outpost' : 'main'; j.str = r.str;
-      if (z && z.who && j.job === 'outpost') j.post = true;
+      if (z && z.who && j.job === 'outpost') { j.post = true; j.stay = !!z.stay; }
     });
     if (!m.resPicked) {
       m.resPicked = true;
@@ -2315,6 +2321,7 @@
     if (hl && hl.house119 && now - hl.t < 25) lost.push(m._hl && m._hl.t0 === hl.t ? m._hl : (m._hl = { x: hl.x, z: hl.z, r: 10, name: 'the house', owner: C.foe, t0: hl.t, house: true }));
     lost.sort(function (a, b) { return (b === g.victoryPoints[kf && kf.i] ? 1 : 0) - (a === g.victoryPoints[kf && kf.i] ? 1 : 0); });
     C.recs.forEach(function (r) {
+      if (givesGround(C, r)) return;
       var j = J(r), s = sOf(m, { x: r.cx, z: r.cz }), t = tOf(m, { x: r.cx, z: r.cz });
       if (j.job === 'outpost') {
         if (r.arm === 'indirect') return;
@@ -2331,7 +2338,8 @@
           if (!why) j.wantT = null; else if (j.wantT == null) j.wantT = now;
           // AND ONLY BY A WAY THAT NOBODY LOOKS DOWN (`wayHome`; main, 13:32): with none it stays, fights from its house and asks again, until he is
           // in the house or it burns
-          if (why) { var cannot = postLost(C, r, j), wayBack = wayHome(C, r, j, cannot); if (!cannot && (!wayBack || near(K, r.cx, r.cz, WAY.DOOR) > 0 || (hot && now - j.wantT < 75))) why = false; } else { j.way = j.ask = null; }
+          // (`postStay122`: a post the map tells to `stay` holds its house whatever way there is, until it is lost)
+          if (why) { var cannot = postLost(C, r, j), w0 = wayHome(C, r, j, cannot), wayBack = j.stay && g.postStay122 === true ? null : w0; if (!cannot && (!wayBack || near(K, r.cx, r.cz, WAY.DOOR) > 0 || (hot && now - j.wantT < 75))) why = false; } else { j.way = j.ask = null; }
           r.live.forEach(function (u) { u._garT122 = now; u._post122 = !why; });       // …and until then nothing sends them out of their house (`Unit._keepsIn122`)
         }
         if (!j.back && why) {
@@ -2678,14 +2686,17 @@
   function doGarrison(C) {
     var g = C.g, m = C.m, k = m.objectives[0], v = k && g.victoryPoints[k.i], K = C.K, now = g.time;
     if (!v) return doDefend(C);
+    // (round 122, `garrison122`) the keep is retaken by the two sections nearest to it, not by every one within a hundred and fifty metres of streets; and a section that fights
+    // from its house stays in it: of twenty men who came out to draw the ring in eleven fell on the way (INTEGRATE2, eight battles)
+    var two122 = g.garrison122 === true, ctr = two122 ? C.recs.filter(function (r) { return r.arm !== 'indirect' && r.arm !== 'at' && r.arm !== 'support' && r.sq.state !== 'broken' && hyp(r.cx - v.x, r.cz - v.z) < 95; }).sort(function (a, b) { return hyp(a.cx - v.x, a.cz - v.z) - hyp(b.cx - v.x, b.cz - v.z) || a.sq.id - b.sq.id; }).slice(0, 2) : null;
     // the ring draws in: a section pressed on the outside comes back beside the keep, and the keep is retaken at once
     C.recs.forEach(function (r) {
       var j = J(r), d = hyp(r.cx - v.x, r.cz - v.z);
       if (j.str == null) j.str = r.str;
       if (r.arm === 'indirect' || r.sq.state === 'broken') return;
-      if (v.owner === C.foe || (v.capTeam === C.foe && v.cap > 0.3)) { if (d < 95 && r.arm !== 'at' && r.arm !== 'support') { if (!m.keepCtr || now - m.keepCtr > 60) { m.keepCtr = now; note(m, g, 'the keep retaken', {}); } task(C, r, d < 34 ? 'assault' : 'counter', v.x, v.z); return; } }
+      if (v.owner === C.foe || (v.capTeam === C.foe && v.cap > 0.3)) { if (d < 95 && r.arm !== 'at' && r.arm !== 'support' && (!ctr || ctr.indexOf(r) >= 0)) { if (!m.keepCtr || now - m.keepCtr > 60) { m.keepCtr = now; note(m, g, 'the keep retaken', {}); } task(C, r, d < 34 ? 'assault' : 'counter', v.x, v.z); return; } }
       // (a section in the house at another objective IS a strongpoint: it is not called in while it is a section)
-      if (!j.inn && d > 26 && (j.obj == null || r.str < j.str * 0.35) && (near(K, r.cx, r.cz, 30) >= r.str * 0.9 || r.str < j.str * 0.6)) { j.inn = true; j.goT = now; note(m, g, 'ring in', { d: +d.toFixed(0) }); var ne = nearest(K, r.cx, r.cz); if (ne) smoke(C, r, ne.e.x, ne.e.z); }
+      if (!j.inn && !(two122 && r.live.some(function (u) { return u._garT122 !== undefined && u._inRoom(); })) && d > 26 && (j.obj == null || r.str < j.str * 0.35) && (near(K, r.cx, r.cz, 30) >= r.str * 0.9 || r.str < j.str * 0.6)) { j.inn = true; j.goT = now; note(m, g, 'ring in', { d: +d.toFixed(0) }); var ne = nearest(K, r.cx, r.cz); if (ne) smoke(C, r, ne.e.x, ne.e.z); }
       if (j.inn && !j.set) {
         var a = Math.atan2(r.cz - v.z, r.cx - v.x), tk = go(C, r, v.x + Math.cos(a) * 13, v.z + Math.sin(a) * 13, { then: 'dig', label: 'Drawing in' });
         if ((tk && tk.there) || d < 17 || now - j.goT > 120) j.set = true;
@@ -2811,6 +2822,13 @@
       claim(C, a); claim(C, best);                          // it gets its orders as one section at the next look
     });
   }
+  /** (`worn122`) AN ATTACK THAT IS GIVEN UP KEEPS NO HOUSE. With no section left to send, no town at the objective or the attack spent, nobody looks after the houses
+   *  that were given out, and three of 295 stayed reserved to the end of the battle for sections breaking contact (first hearing, Stalingrad, 162 to 235 s). No failure
+   *  goes on the house's account: if the attack goes on after all, whoever comes first may have it at once. */
+  function quit(C) {
+    if (C.g.worn122 === true) (C.m.hs || []).forEach(function (h) { if (!h.by) return; if (h.by._m122 && h.by._m122.hs === h) h.by._m122.hs = null; h.by = null; C.m.houseFree = (C.m.houseFree || 0) + 1; });
+    return false;
+  }
   /** INTO THE TOWN (FM 31-50; MTP 55): along the streets toward the objective until he shows himself, then house by house. A
    *  house is assaulted when somebody has been seen in it (or the briefing puts him there), and at the objective itself when
    *  nobody has; what shows nothing on the way is passed. One section takes it, by BUILDINGS' house drill
@@ -2818,15 +2836,15 @@
    *  house from the one just taken. True when there is a town at the objective. */
   function doClear(C) {
     var g = C.g, m = C.m, all = houses(C), now = g.time, vp = C.cmd.vpTarget, W = half() * 0.95;
-    if (!vp || all.length < 3) return false;
+    if (!vp || all.length < 3) return quit(C);
     var toVp = function (x, z) { return hyp(x - vp.x, z - vp.z); }, near42 = 0;
     all.forEach(function (h) { if (toVp(h.x, h.z) < 42) near42++; });
-    if (near42 < (m.type === 'urban' ? 2 : 4)) return false;
-    var up = function (r) { return !r.taken && !r.sq._m122g && r.sq.state !== 'broken' && !r.live.some(function (u) { return u._echelon && !C.cmd._echGo; }); };
+    if (near42 < (m.type === 'urban' ? 2 : 4)) return quit(C);
+    var up = function (r) { return !r.taken && !r.sq._m122g && r.sq.state !== 'broken' && !givesGround(C, r) && !r.live.some(function (u) { return u._echelon && !C.cmd._echGo; }); };
     // `worn122`: what is left of two sections goes together; and a section that is at a house stays in the count until that is over
     var w122 = g.worn122 === true; if (w122) joinWorn(C, up);
     var foot = C.recs.filter(function (r) { return up(r) && (assaulter(r) || (w122 && J(r).hs && rifleSection(r))); });
-    if (!foot.length) return false;
+    if (!foot.length) return quit(C);
     var H = all.filter(function (h) { return h.by || toVp(h.x, h.z) < 60 || foot.some(function (r) { return Math.abs(r.cx - h.x) < 95 && Math.abs(r.cz - h.z) < 95; }); });
     H.forEach(function (h) { h.foe = 0; C.K90.forEach(function (e) { if (!e.veh && Math.abs(e.x - h.x) < h.rad + 3 && Math.abs(e.z - h.z) < h.rad + 3) h.foe += e.w; }); if (h.foe) h.fT = now; if (h.st === 'failed' && now > h.at) h.st = null; if (h.st === 'taken' && h.foe > 1) h.st = null; });
     // (`worn122`) A HOUSE KEPT FOR NOBODY: only a section fit to assault ever gave its house back, so one that was shot down before the door, broke or died kept it
@@ -2997,6 +3015,7 @@
     C.cx = x / Math.max(1, C.recs.length); C.cz = z / Math.max(1, C.recs.length);
     // spent: it stops where it is and digs, whichever it was (`judge` ends it)
     if (T === m.at && m.st.spent) {
+      quit(C);
       C.recs.forEach(function (r) { holdHere(C, r, 'where it stands'); r.live.forEach(function (u) { if (!u.def.vehicle && !u.def.towed && !u.dugin && !(u.digT > 0) && u._strSpot == null && !u.path.length && u.orderDigIn) u.orderDigIn(); }); });
       return true;
     }
@@ -3260,7 +3279,7 @@
     m.zones[T].forEach(function (r) {
       if (r.part !== 'outpost' || !r.who) return;
       for (var a in G) for (var i = 0; i < G[a].length; i++) if (String(G[a][i].name || '').indexOf(r.who) === 0) {
-        var c = { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 }, o = { part: 'outpost', job: 'outpost', house: 12, j: { post: true } };
+        var c = { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 }, o = { part: 'outpost', job: 'outpost', house: 12, j: { post: true, stay: !!r.stay } };
         if (r.face != null) o.face = r.face;
         P.put(G[a].splice(i, 1)[0], sOf(m, c), tOf(m, c), o); nR = G.rifle.length;
         return;

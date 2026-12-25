@@ -78,14 +78,14 @@
       + '</div>';
     document.body.appendChild(root);
     P.el = root;
-    // the same era-grouped list as the top bar's picker (`MAPS` is the page's)
+    // the same list as the top bar's picker (`mapOptions122` is the page's)
     var eras = [], by = {};
     (typeof MAPS !== 'undefined' ? MAPS : []).forEach(function (m, i) {
       var e = m.era || 'Other';
       if (!by[e]) { by[e] = []; eras.push(e); }
       by[e].push('<option value="' + (i + 1) + '">' + esc(m.name) + '</option>');
     });
-    root.querySelector('#p119Map').innerHTML = eras.map(function (e) {
+    root.querySelector('#p119Map').innerHTML = typeof mapOptions122 === 'function' ? mapOptions122() : eras.map(function (e) {
       return '<optgroup label="' + esc(e) + '">' + by[e].join('') + '</optgroup>';
     }).join('');
     root.addEventListener('click', function (ev) {

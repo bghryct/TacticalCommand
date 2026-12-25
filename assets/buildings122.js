@@ -236,24 +236,29 @@
      *  the best view only among them. (The view was worth more than the side, so half the squads put into Cologne's houses
      *  by hand looked on average more than a right angle away from where they were told to.) With no facing given the squad
      *  is spread round the house, most of it towards the enemy. `lastSeat` says how it came out: { house, asked, posts:
-     *  { front, flank, rear } the house has, men: { front, flank, rear }, facing: false when it has no opening that way }. */
+     *  { front, flank, rear } the house has, men: { front, flank, rear }, facing: false when it has no opening that way }.
+     *
+     *  FOR AN ORDER THAT IS WALKED (assets/houseorders122.js): `o.house` the house itself, `o.look` which way the enemy is without
+     *  asking for that side, `o.only` no storey but `o.lvl`, `o.give(u, p)` sends him there instead of putting him there: true he
+     *  goes, false no way to it (the next best opening, four in all), null he will not go at all. */
     lastSeat: null,
     ASKED: { front: 40, flank: 20, rear: 0 },
     seat: function (g, sq, x, z, o) {
       o = o || {};
-      var b = this.buildingAt(x, z, o.tol == null ? 1 : o.tol);
+      var b = o.house || this.buildingAt(x, z, o.tol == null ? 1 : o.tol);
       this.lastSeat = null;
       if (!b || !sq) return 0;
       var me = this, men = (sq.members || sq).filter(function (u) { return me.canSeat(u); });
       if (!men.length) return 0;
       if (b.prop) return this._seatProp(g, men, b, o);
-      var face = typeof o.face === 'number' ? o.face : this._faceFoe(g, b, men[0].team), fx = Math.sin(face), fz = Math.cos(face);
-      var lvl = o.lvl == null ? -1 : o.lvl | 0, P = this._spots(g, b), used = {}, perCell = {}, mine = new Set(men);
+      var face = typeof o.face === 'number' ? o.face : typeof o.look === 'number' ? o.look : this._faceFoe(g, b, men[0].team), fx = Math.sin(face), fz = Math.cos(face);
+      var lvl = o.lvl == null ? -1 : o.lvl | 0, P = this._spots(g, b), used = {}, perCell = {}, mine = new Set(men); if (o.only) P = P.filter(function (q0) { return q0.L === lvl; });
       // the openings and rooms others already hold
       for (var i = 0; i < g.units.length; i++) {
         var q = g.units[i]; if (!q.alive || q._strSpot == null || mine.has(q)) continue;
         perCell[q._strSpot] = (perCell[q._strSpot] || 0) + 1;
-        for (var j = 0; j < P.length; j++) if (P[j].key === q._strSpot && hyp(P[j].px - q.pos.x, P[j].pz - q.pos.z) < 0.35) used[j] = true;
+        var qp = q._ccArrive && q._ccArrive.win122 ? q._ccArrive : q.pos;      // where he stands, or is sent (assets/houseorders122.js)
+        for (var j = 0; j < P.length; j++) if (P[j].key === q._strSpot && hyp(P[j].px - qp.x, P[j].pz - qp.z) < 0.35) used[j] = true;
       }
       // what each opening is worth before anybody stands at it
       var twoSides = {};
@@ -268,7 +273,9 @@
       var have = { front: 0, flank: 0, rear: 0 }, taken = [], n = 0, asked = typeof o.face === 'number', posts = { front: 0, flank: 0, rear: 0 };
       for (var ps = 0; ps < P.length; ps++) posts[P[ps].side]++;
       for (var r = 0; r < roles.length; r++) {
-        var R = roles[r].r, pref = this.PREF[R] || this.PREF.rifle, best = -1, bs = -Infinity;
+        var R = roles[r].r, pref = this.PREF[R] || this.PREF.rifle, best, bs, goes = true, tries = o.give ? 4 : 1;
+        do {
+        best = -1; bs = -Infinity;
         for (var s = 0; s < P.length; s++) {
           var t = P[s];
           if (used[s] || (perCell[t.key] || 0) >= this.PER_CELL) continue;
@@ -283,9 +290,11 @@
           for (var w = 0; w < taken.length; w++) if (taken[w].L === t.L && taken[w].e === t.e && Math.abs(taken[w].x - t.x) + Math.abs(taken[w].z - t.z) < 3) sc -= 0.2;
           if (sc > bs) { bs = sc; best = s; }
         }
-        if (best < 0) continue;
+        if (best >= 0 && o.give) { goes = o.give(roles[r].u, P[best]); if (goes === false) used[best] = true; }
+        } while (best >= 0 && goes === false && --tries > 0);
+        if (best < 0 || !goes) continue;
         used[best] = true; perCell[P[best].key] = (perCell[P[best].key] || 0) + 1; have[P[best].side]++; taken.push(P[best]);
-        this._put(g, roles[r].u, P[best], o); n++;
+        if (!o.give) this._put(g, roles[r].u, P[best], o); n++;
       }
       this.lastSeat = { house: b.id, asked: asked, posts: posts, men: have, facing: !asked || posts.front > 0 };
       return n;
@@ -404,7 +413,7 @@
      *  in the rooms behind that wall, by how far along and up it they are. */
     nearWindow: function (g, p, pos, e) {
       if (!p.shooter || e == null || !g.unitGrid) return;
-      if (g.drill122 === true) this._onFront(g, p, pos, e);
+      if (g.drill122 === true || g._ord122 > 0) this._onFront(g, p, pos, e);
       var d = EDGE_D[e], c = this.cls(p), k = this.WF.K[c], r0 = this.WF.R0[c], R = Math.min(7, r0 * 3), out = this._near;
       g.unitGrid.query(pos.x, pos.z, R, out);
       for (var i = 0; i < out.length; i++) {
@@ -629,7 +638,7 @@
         if (!sm) continue;
         for (j = 0; j < n; j++) if ((sm >> j) & 1) { p = lane.P[j]; sn += len1(p); if (!smoke || smoke.occlusion({ x: s.px, y: ey, z: s.pz }, p) < smokeBlock()) so += len1(p); }
         var sw = { x: s.ox, y: s.oy, z: s.oz, cx: s.x, cz: s.z, L: s.L, e: s.e, nx: EDGE_D[s.e][0], nz: EDGE_D[s.e][1] };
-        out.push({ o: null, w: A.foes[i].w * fade, see: Math.min(1, sn), open: Math.min(1, so), win: sw, hot: Math.min(1, this.heatAt(g, team, sw) / this.WF.DOWN), veh: false, k: sk, sus: true });
+        out.push({ o: null, w: (A.quick ? this.CU.SUS : A.foes[i].w) * fade, see: Math.min(1, sn), open: Math.min(1, so), win: sw, hot: Math.min(1, this.heatAt(g, team, sw) / this.WF.DOWN), veh: false, k: sk, sus: true });
       }
       var E = 0; for (i = 0; i < out.length; i++) E += out[i].w * out[i].open * (1 - out[i].hot);
       out.id122 = d.b.id; d.thr = out; d.thrT = now; d.thrId = lane.id; d.E = E; return out;
@@ -659,7 +668,7 @@
     _lay: function (g, men, thr, now) {
       var me = this, load = new Map(), blind = [], i, j, T = thr.filter(function (t) { return !t.veh; }), add = function (k, u) { load.set(k, (load.get(k) || 0) + (KIND_EMPLACED.has(u.def.kind) || u.def.autoRifle ? 2 : 1)); };
       if (!T.length) return blind;
-      var can = men.filter(function (u) { var k = u.def.kind; return (k === 'rifle' || k === 'hmg' || k === 'officer' || k === 'engineer' || k === 'sniper') && !(u._post122 && u._post122.at == null) && (!u.path.length || (u._strSpot == null && !(u._shG122 != null && now - u._shG122 < 40) && !u._cel122)) && !u._assault && !u.embarkedIn && !u._stack && u.suppState !== 'Pinned' && !(u.ammo !== Infinity && u.ammo <= 0) && !me.holdsFire(u); });
+      var can = men.filter(function (u) { var k = u.def.kind; return (k === 'rifle' || k === 'hmg' || k === 'officer' || k === 'engineer' || k === 'sniper') && !(u._post122 && u._post122.at == null) && (!u.path.length || (u._strSpot == null && !(u._shG122 != null && now - u._shG122 < 40) && !u._cel122)) && !u._assault && !u.embarkedIn && !u._stack && u.suppState !== 'Pinned' && !(u.ammo !== Infinity && u.ammo <= 0) && !me.holdsFire(u) && !(me.BR.AT && me.closing(u)); });
       for (i = 0; i < can.length; i++) {
         var u = can[i], ga = u.groundAtk, cur = null; u._lay122 = null;
         // (a target he cannot see is no target: he held it for the rest of the fight and neither fired at it nor laid fire on anything)
@@ -714,7 +723,7 @@
       var P = d.fp, A = d.ap, C = this.FP, me = this, b = d.b, i, k; if (P && P.id !== b.id) P = d.fp = null;
       if (P === 0) return true;
       if (!P) {
-        if (!A || !A.ok || !A.foes || !A.foes.length) return true;                       // (nobody known or likely: nothing to cover)
+        if (!A || !A.ok || !A.foes || !A.foes.length || A.quick) return true;                       // (nobody known or likely: nothing to cover)
         var S = []; cov = cov.filter(function (u) { return u._underAI(); }); if (cov.length >= C.MIN) S.push(cov); this._helpers(g, d, sq, now).forEach(function (h) { if (h.men.length >= C.MIN) S.push(h.men); });
         if (!S.length) { d.fp = 0; return true; }
         var mx = 0, mz = 0, n = 0; S.forEach(function (m) { m.forEach(function (u) { mx += u.pos.x; mz += u.pos.z; n++; }); }); mx /= n; mz /= n;
@@ -902,7 +911,67 @@
      * sight if there is one: a room across the street, a corner, a yard. Each man walks his own way there, at a run where he can
      * be seen. The fire, the smoke and the rush are then about one short leg, and few windows look at it. No enemy known, no
      * way in, or nowhere to go: straight to the fire, as before. */
-    CU: { FAR: 45, LAST: 9, PAD: 10, HOLE: 2, DOOR: 10, EARLY: 1, LOOK: 70, FOES: 8, SEE: 3, ROOM: 0.35, HID: 0.25, T: 15, PACE: 0.4, TMAX: 170, LAG: 10, MAX: 64, SUSF: 6, SUS: 0.5, AGAIN: 3, LEGS: 6, LEG: 10, REST: 0.45, RESTS: 12 },
+    CU: { FAR: 45, LAST: 9, PAD: 10, HOLE: 2, DOOR: 10, EARLY: 1, LOOK: 70, FOES: 8, SEE: 3, ROOM: 0.35, HID: 0.25, T: 15, PACE: 0.4, TMAX: 170, LAG: 10, MAX: 64, SUSF: 6, SUS: 0.5, AGAIN: 3, LEGS: 6, LEG: 10, REST: 0.45, RESTS: 16, WAITS: 45, WMEN: 6, SUSQ: 0.04, SUSA: 1, STILL: 90 },
+    /* HE GETS HIS BREATH OUT OF SIGHT. A blown man goes at a third of a walk, and he does not recover while he goes (`Unit._updateFatigue`). The section's own rule puts him on the ground
+     * for a few seconds; the drill, which lets nobody lie down short of the wall he is running for, drove him on all the way to the start line too: at Ortona (seed 71) a party of four took
+     * ninety seconds over forty metres and came there at the end of its strength, and four fifths of all the time sections spent closing up was this. Fifteen seconds' rest and they run it.
+     * So: winded (AT) he halts in a place the enemy does not see, and half-way to it (EDGE) if his way comes in sight within AHEAD u; till he has it back (TO), MAX s at most. Blown in the
+     * open he lies where he is till his legs carry him, as everybody does. */
+    BR: { AT: 0.7, TO: 0.25, EDGE: 0.45, AHEAD: 7.5, MAX: 25, SAME: 12, FAR: 1.25, MAXT: 600, WORK: 300, HAND: 10, NEARBY: 5, HAND_S: 8 },
+    _breath: function (g, A, u, now) {
+      var B = this.BR, ft = u.fatigue || 0, me = this; if (!B.AT) return false;
+      var at = function (x, z) { var i = worldToCell(x) - A.x0, j = worldToCell(z) - A.z0; return i < 0 || j < 0 || i >= A.w || j >= A.h ? 0 : A.V[j * A.w + i] || 0; }, seen = at(u.pos.x, u.pos.z) > this.CU.HID;
+      if (u._br122 != null) { if (now >= u._br122 && now - u._br122 < B.MAX && (seen ? u._fatigued() : ft > B.TO)) { if (u.path.length) u.path = []; return true; } u._br122 = null; return false; }
+      var rest = u._fatigued() || (!seen && ft >= B.AT);
+      if (!rest && !seen && ft >= B.EDGE && u.path.length) {
+        var x = u.pos.x, z = u.pos.z, s = 0, k = u.pathIdx | 0;
+        while (s < B.AHEAD && k < u.path.length && !rest) { var w = u.path[k], l = hyp(w.x - x, w.z - z); if (l < 1e-3) { k++; continue; } var m = Math.min(TILE, l); x += (w.x - x) / l * m; z += (w.z - z) / l * m; s += m; if (m === l) k++; if (at(x, z) > me.CU.HID) rest = true; }
+      }
+      if (!rest) return false; u._br122 = now; u.path = []; if (u.state === 'move') u.state = 'idle'; if (u._ap122) u._ap122.r = (u._ap122.r | 0) + 1; g._breath122 = (g._breath122 || 0) + 1; return true;
+    },
+    /** AN ENEMY AT ARM'S LENGTH IS FOUGHT. A man on his way to the start line fires at nobody, which is right for a window across the street, the base of fire's business, and wrong for a man who
+     *  stands in the next yard: at Cologne 41 of 45 who fell on that way fell to somebody less than forty metres off. In the open within HAND u, anywhere within NEARBY u, and in his sight: he
+     *  stops and shoots, HAND_S s at most, and goes on. */
+    _atHand: function (g, u, now) {
+      var B = this.BR, G = g.unitGrid, T = null, bd = Infinity, i; if (!B.HAND || !G) return false;
+      if (u._hd122 != null && now >= u._hd122 && now - u._hd122 > B.HAND_S) { if (now - u._hd122 < B.HAND_S + 4) return false; u._hd122 = null; }      // (long enough; four seconds on his way before the next)
+      var L = G.query(u.pos.x, u.pos.z, B.HAND, this._hdL || (this._hdL = []));
+      for (i = 0; i < L.length; i++) {
+        var e = L[i]; if (!e.alive || e.downed || e.surrendered || e.def.vehicle || !(e.team > 0) || !areHostile(u.team, e.team)) continue;
+        var d = hyp(e.pos.x - u.pos.x, e.pos.z - u.pos.z); if (d > B.HAND || d >= bd || (d > B.NEARBY && this._hid(g, worldToCell(e.pos.x), worldToCell(e.pos.z)))) continue;
+        if (g.hasLOS(u, e)) { bd = d; T = e; }
+      }
+      if (!T) { u._hd122 = null; return false; }
+      if (u._hd122 == null) { u._hd122 = now; if (u._ap122) u._ap122.r = (u._ap122.r | 0) + 1; g._hand122 = (g._hand122 || 0) + 1; }
+      if (u.path.length) u.path = []; if (u.state === 'move') u.state = 'idle'; if (u.posture === 'normal') u.posture = 'defend'; u.hold = true; u._jump122 = now; u.target = T; return true;      // (`_apSend` sends him on, `keepers` lets him go if the drill ends)
+    },
+    /** His section is at a house and he has a place in it: he does not walk off to the last noise (`Unit.think`), neither while they wait for the fire nor on the way. */
+    placed: function (u) { if (this.bound(u)) return true; var d = this._drOf(u); return !!(this.BR.AT && d && d.b && !d.over && !u._keep122 && (d.phase === 'close' || d.phase === 'fire') && this._his(u, d)); },
+    /** Which houses this side has been through, and when. */
+    _been: function (g, team) { var M = g._been122 || (g._been122 = {}); return M[team] || (M[team] = {}); },
+    /** HE IS STILL IN THE CIRCLE. A flag goes to the side that stands in its circle alone. At Cologne (seed 61) two sections held the house at it for two minutes with nobody in sight, the flag
+     *  stayed the enemy's, and the platoon had "taken" the place. Contested, and nobody known: the nearest house of the circle that nobody of ours has been in for SEARCH s, or null. */
+    _search: function (g, team, t, b, now) {
+      var V = g.victoryPoints || [], S = g.structures, v = null, i, D = this.DR; if (!D.SEARCH || !S || !S.any) return null;
+      for (i = 0; i < V.length; i++) if (hyp(V[i].x - t.x, V[i].z - t.z) < 3) { v = V[i]; break; }
+      if (!v || v.owner === team || !v._contested) return null;
+      var W = this._been(g, team), gx = worldToCell(v.x), gz = worldToCell(v.z), R = Math.ceil(v.r / TILE), bx = null, bz = 0, bd = Infinity;
+      for (var dz = -R; dz <= R; dz++) for (var dx = -R; dx <= R; dx++) {
+        var c = gx + dx, e = gz + dz; if (!inGrid(c, e) || !S.has(c, e) || hyp(cellCenter(c) - v.x, cellCenter(e) - v.z) > v.r) continue;
+        var id = this._hid(g, c, e), s; if (!id || id === b.id || (W[id] != null && now - W[id] < D.SEARCH && now >= W[id])) continue;
+        s = hyp(cellCenter(c) - b.cx, cellCenter(e) - b.cz); if (s < bd && this._roofed(g, c, e) && S.standable(c, e, 0)) { bd = s; bx = c; bz = e; }
+      }
+      return bx == null ? null : this._house(g, bx, bz);
+    },
+    /** ONE OF THESE SECTIONS IS AT A HOUSE AND NOT IN POSSESSION OF IT YET (`KIND.assault` of deploy122.js). An arrow was over when nobody had been seen on the place for a few seconds
+     *  and a section stood near it: at Cologne (seed 61) with the storm party three metres short of a house nobody had been in, and the platoon held the ground before it for the
+     *  other twenty-three minutes. And after 200 s it went back to the fire, whoever was at the door. WORK s from the beginning of the drill at most. */
+    atWork: function (g, recs) {
+      var W = this.BR.WORK, now = g.time, me = this; if (!W || g.drill122 !== true) return false;
+      return recs.some(function (r) { var d = r.sq && r.sq._dr122; return !!(d && d.b && !d.over && d.task && d.task === r.sq._task && (d.phase === 'close' || d.phase === 'fire' || d.phase === 'rush' || d.phase === 'in' || (d.phase === 'held' && !!me._search(g, d.team != null ? d.team : r.live && r.live[0] ? r.live[0].team : 0, d.task, d.b, now))) && now >= d.at && now - d.at < 2 && now - d.t0 < W); });
+    },
+    /** Section `sq` is at its house: its task is not thrown away for being four minutes old (`Game._runSquadTasks`); after MAXT s it is. */
+    atIt: function (sq, now) { var d = sq._dr122; return !!(this.BR.SAME && d && !d.over && d.phase && d.task && d.task === sq._task && now >= d.at && now - d.at < 2 && now - d.t0 < this.BR.MAXT); },
     _apNew: function (g, d, out, team, now) {
       var b = d.b, C = this.CU, i, x0 = worldToCell(b.x0 + 0.1) - C.PAD, x1 = worldToCell(b.x1 - 0.1) + C.PAD, z0 = worldToCell(b.z0 + 0.1) - C.PAD, z1 = worldToCell(b.z1 - 0.1) + C.PAD;
       var all = out; d.team = team; if ((!d.fp || out.length < 8) && out.length && out[0].squad) this._helpers(g, d, d.sq || out[0].squad, now).forEach(function (h) { all = all.concat(h.men); });
@@ -912,7 +981,8 @@
       var A = d.ap = { id: b.id, st: 'look', x0: x0, z0: z0, w: x1 - x0 + 1, h: z1 - z0 + 1, k: 0, t: now, foes: [], held: {} };
       var F = g._foesKnown119(team, b.cx, b.cz, C.FAR, this.DR.KNOW_S, 40).filter(function (f) { return f.o && f.o.def; }); F.sort(function (p, q) { return p.d2 - q.d2; });
       for (i = 0; i < F.length && A.foes.length < C.FOES; i++) { var o = F[i].o, df = o.def, h = this._hid(g, worldToCell(F[i].x), worldToCell(F[i].z)); if (h) A.held[h] = 1; A.foes.push({ x: F[i].x, y: F[i].y, z: F[i].z, w: df.vehicle ? 2 : df.kind === 'hmg' || df.heavyMg || df.autoRifle ? 2.2 : 1 }); }
-      A.known = F.length; if (A.foes.length < C.SUSF) this._apSuspect(g, b, A, out, team);
+      A.known = F.length; A.quick = !!C.SUSQ && !F.length && (!C.STILL || (((d.sq || (out[0] && out[0].squad)) || {})._still122 || 0) >= C.STILL) && !(C.SUSA && g._knownFoeAt(team, b.cx, b.cz, this.WAY.ABOUT, 120));      // (NOBODY KNOWN ABOUT THE HOUSE, and the section has been at its houses for STILL s without a sign of him: straight there at a run. The first house of a quiet street is not an empty one: straight at it cost 7.0 men a street for 5.8, seeds 51-52. Every window of the street might hide somebody, and to go round them all took a minute and a half to a house forty metres off, a third of all closings-up at Ortona. The first man seen, and the way is chosen anew)
+      if (A.foes.length < C.SUSF) this._apSuspect(g, b, A, out, team);
       if (!A.foes.length || A.w > C.MAX || A.h > C.MAX) A.st = 'none'; else { A.V = new Float32Array(A.w * A.h); A.M = new Int32Array(A.w * A.h); }
       return A;
     },
@@ -924,7 +994,7 @@
       var L = this.inRect({ x0: b.cx - 20, z0: b.cz - 20, x1: b.cx + 20, z1: b.cz + 20 }).filter(function (q) { return q.id !== b.id && !ours[q.id] && q.spots >= 4 && hyp(q.cx - mx, q.cz - mz) > 8; }).slice(0, 4); L.unshift(b);
       for (i = 0; i < L.length; i++) {
         var P = this._spots(g, L[i]).map(function (p) { var l = hyp(mx - p.ox, mz - p.oz) || 1; return { p: p, s: (EDGE_D[p.e][0] * (mx - p.ox) + EDGE_D[p.e][1] * (mz - p.oz)) / l + p.L * 0.15 }; }).filter(function (q) { return q.s > 0.2 && q.p.kind !== 'door'; }).sort(function (p, q) { return q.s - p.s || p.p.key - q.p.key; });
-        for (j = 0; j < P.length && j < (i ? 1 : 2); j++) { var w = P[j * Math.max(1, Math.floor(P.length / 2))].p; A.foes.push({ x: w.px, y: g.groundYAt(w.px, w.pz, w.L) + EYE_H, z: w.pz, w: C.SUS, sus: true, p: w }); }
+        for (j = 0; j < P.length && j < (i ? 1 : 2); j++) { var w = P[j * Math.max(1, Math.floor(P.length / 2))].p; A.foes.push({ x: w.px, y: g.groundYAt(w.px, w.pz, w.L) + EYE_H, z: w.pz, w: A.quick ? C.SUSQ : C.SUS, sus: true, p: w }); }
       }
     },
     /** Can a man on foot stand in cell (x, z)? Not in house `no`, nor in one the enemy is known in. */
@@ -997,7 +1067,7 @@
       // place that far, if it is near; else where he is, if that is far enough; too near and nowhere to go, nobody waits
       A.line = A.stay = false; A.tk = this._tkWait(g, d, d.team, now);
       if (A.tk) {
-        var Kt = this.TK, far = function (q4) { return me._rectD(b, cellCenter(A.x0 + q4 % A.w), cellCenter(A.z0 + (q4 / A.w | 0))) >= Kt.OFF; }, R2 = [who], a2 = who, s2 = -1, L2 = -1; while (a2 !== J && To.p[a2] >= 0 && R2.length < 400) { a2 = To.p[a2]; R2.push(a2); }
+        var Kt = this.TK, far = function (q4) { return me._tkFar(g, b, cellCenter(A.x0 + q4 % A.w), cellCenter(A.z0 + (q4 / A.w | 0)), A.V[q4] > C.HID); }, R2 = [who], a2 = who, s2 = -1, L2 = -1; while (a2 !== J && To.p[a2] >= 0 && R2.length < 400) { a2 = To.p[a2]; R2.push(a2); }
         for (i = 0; i < R2.length && far(R2[i]); i++) if (A.V[R2[i]] <= C.HID) s2 = i;
         if (i < R2.length) {
           if (s2 > 3) { L2 = R2[s2]; A.free = true; for (i = 0; i < s2; i++) if (A.V[R2[i]] > C.HID) A.free = false; }
@@ -1068,6 +1138,8 @@
       return true;
     },
     /** Off with him, on his own way (or on again: something emptied it). */
+    /** A section with WMEN men up that has waited WAITS s for the fire to open the next leg goes: what is not beaten by then will not be. (The tanks have their own limit, TK.S.) */
+    _waited: function (g, d, live, now) { var C = this.CU; if (!C.WAITS || !d.task) return false; if (d.w0 == null || now < d.w0) { d.w0 = now; return false; } return now - d.w0 > C.WAITS && live.length >= C.WMEN; },
     _apSend: function (u, now) {
       var a = u._ap122, near = 0, bd = Infinity, i; if (!a || !a.pts.length) return;
       for (i = 0; i < a.pts.length; i++) { var q = hyp(a.pts[i].x - u.pos.x, a.pts[i].z - u.pos.z); if (q < bd) { bd = q; near = i; } }
@@ -1087,6 +1159,7 @@
     /** The section closes up. True: it is there (or there is nothing to close up to), and the fire can start. */
     _closeUp: function (g, d, out, live, team, foes, now, say) {
       if (!out.length) return true; var A = d.ap, me = this, D0 = this.DR, i; if (!A || A.id !== d.b.id) A = this._apNew(g, d, out, team, now);
+      if (A.quick) { A.st = 'none'; return true; }      // (NO START LINE FOR A QUIET HOUSE: the way to one was twenty units and up to ninety seconds long for a house eight units off (Ortona, seed 61). From further off than NEAR they come up as everybody does, `step`)
       if (A.st === 'look') { if (this._apLook(g, A, say ? 5 : 1)) A.st = 'plan'; return false; }                    // (the player's drill has two looks a second)
       if (A.st === 'plan') {
         // who goes and who fires, for the whole of it; a man off the map of it (far behind) is not picked to go
@@ -1095,11 +1168,11 @@
       }
       if (A.st === 'none') return true;
       // THE TANKS FIRST: the leg that would go nearer than TK.OFF is not walked till they have done; then the way on is planned from here, and the time waited was fire
-      if (A.st === 'wait') { var tk = this._tkWait(g, d, team, now); if (tk ? !A.tk && this._rectD(d.b, A.J.x, A.J.z) < this.TK.OFF : A.tk) { A.st = 'plan'; A.back = tk || !d.tk.t ? 0 : Math.min(D0.FIRE_MAX, now - d.tk.t); return false; } if (A.stay && d.tk.t == null) d.tk.t = now; }
-      if (this.FP.R && !say && d.task) { var up0 = !!(d.fp && d.fp.up); if (!this._fpStep(g, d, live[0].squad, out.filter(function (u) { return !d.told.go.has(u); }), now)) { if (A.st === 'wait' && !A.free) { if (!A.dash && (!d.fp || d.fp.st !== 'go')) return false; A.t0 = now; } } else if (!up0 && d.fp && d.fp.up) A.t0 = now; }
+      if (A.st === 'wait') { var tk = this._tkWait(g, d, team, now); if (tk ? !A.tk && !this._tkFar(g, d.b, A.J.x, A.J.z, A.J.v > this.CU.HID) : A.tk) { A.st = 'plan'; A.back = tk || !d.tk.t ? 0 : Math.min(D0.FIRE_MAX, now - d.tk.t); return false; } if (A.stay && d.tk.t == null) d.tk.t = now; }
+      if (this.FP.R && !say && d.task) { var up0 = !!(d.fp && d.fp.up); if (!this._fpStep(g, d, live[0].squad, out.filter(function (u) { return !d.told.go.has(u); }), now)) { if (A.st === 'wait' && !A.free && !this._waited(g, d, live, now)) { if (!A.dash && (!d.fp || d.fp.st !== 'go')) return false; A.t0 = now; } } else if (!up0 && d.fp && d.fp.up) A.t0 = now; }
       if (d.wonT != null && now >= d.wonT && now - d.wonT < 0.45) return false; d.wonT = now;
       // more of him has shown himself than the way was chosen for: look again
-      if (now - (A.goT || A.t0) > 6 && (d.re | 0) < this.CU.AGAIN && g._foesKnown119(team, d.b.cx, d.b.cz, this.CU.FAR, this.DR.KNOW_S, 40).length > A.known + 1) { d.re = (d.re | 0) + 1; d.ap = null; g._replan122 = (g._replan122 || 0) + 1; return false; }
+      if (now - (A.goT || A.t0) > (A.quick ? 1 : 6) && (d.re | 0) < this.CU.AGAIN && g._foesKnown119(team, d.b.cx, d.b.cz, this.CU.FAR, this.DR.KNOW_S, 40).length > A.known + (A.quick ? 0 : 1)) { d.re = (d.re | 0) + 1; d.ap = null; if (this.BR.AT) (A.men || []).forEach(function (u) { u._close122 = null; }); g._replan122 = (g._replan122 || 0) + 1; return false; }
       var D = this.DR, W = this.WAY, C = this.CU, lane = this._lane(g, d, out, now), thr = this._threats(g, team, d, lane, now), cov = out.filter(function (u) { return !d.told.go.has(u); }), blind;
       d.team = team; this._drill(g, d, team, live[0].squad, now); this._dash(cov, now); this._ours(A.st === 'wait' ? out : cov, now); this._help(g, d, live[0].squad, now);
       // FIRE FIRST: the whole section, till the windows that see the way are down or behind smoke. Then the party goes; the rest fire on
@@ -1111,10 +1184,10 @@
         if (d.E > max && el >= 2) this._screen(g, d, live, thr, lane, now);
         d.why = 'waiting E ' + d.E.toFixed(2) + ' of ' + thr.length + ' blind ' + blind.length + (d.fp ? ' posts ' + (d.fp.there | 0) + '/' + (d.fp.n | 0) + (d.fp.up ? '' : ' not up') : '');
         // (out of breath, out of sight: they rest first)
-        for (i = 0; i < A.men.length; i++) blown += (A.men[i].fatigue || 0) / A.men.length; if (blown > C.REST && el < C.RESTS && !A.dash) return false;
-        if (!A.dash && (el < need || (d.E > max && !(say && el >= D.FIRE_MAX)))) { if (el >= D.GIVE_UP && !say && d.task) { if (this._giveUp(g, d, team, now)) return false; A.t0 = now - Math.max(D.FIRE_MIN, D.GIVE_UP - 12); } return false; }
+        for (i = 0; i < A.men.length; i++) blown += (A.men[i].fatigue || 0) / A.men.length; var late = !!A.quick || this._waited(g, d, live, now); if (blown > C.REST && el < C.RESTS && !A.dash) return false;
+        if (!A.dash && !late && (el < need || (d.E > max && !(say && el >= D.FIRE_MAX)))) { if (el >= D.GIVE_UP && !say && d.task) { if (this._giveUp(g, d, team, now)) return false; A.t0 = now - Math.max(D.FIRE_MIN, D.GIVE_UP - 12); } return false; }
         for (i = 0; i < A.men.length; i++) this._apSend(A.men[i], now);
-        A.st = 'go'; A.goT = now; d.smokeN = Math.min(d.smokeN | 0, W.SMOKES - 2); g._close122 = (g._close122 || 0) + 1; return false;
+        if (late && !A.quick && d.E > max) g._late45 = (g._late45 || 0) + 1; d.w0 = null; A.st = 'go'; A.goT = now; d.smokeN = Math.min(d.smokeN | 0, W.SMOKES - 2); g._close122 = (g._close122 || 0) + 1; return false;
       }
       blind = this._lay(g, cov, thr, now); if (blind.length) this._shift(g, blind, thr, now);
       if (d.E > 0.7) this._screen(g, d, live, thr, lane, now);
@@ -1123,9 +1196,10 @@
         var u = A.men[i], a = u._ap122; if (!u.alive || u.downed || live.indexOf(u) < 0 || !a || a.id !== d.b.id || u._cc().rank >= 3) continue; n++;
         var l = hyp(u.pos.x - a.x, u.pos.z - a.z); if (l < 1.7 && (l < 0.6 || !u.path.length || u.pathIdx >= u.path.length - 1)) { there++; if (u.path.length && l < 0.6) u.path = []; if (!u.path.length) { u._close122 = null; u.hold = true; u._jump122 = now; if (u.state === 'move') u.state = 'idle'; if (u.posture === 'normal') u.posture = 'defend'; } continue; }
         if (u._gunSpot && u._gunSpot.s122 != null) u._gunSpot.s122 = now;
-        if (u.path.length) { u._rush122 = now; var q = (worldToCell(u.pos.z) - A.z0) * A.w + worldToCell(u.pos.x) - A.x0, v = A.V[q] || 0, ft = u.fatigue || 0, m = ft < (v > 0.15 ? 0.94 : 0.7) ? 'fast' : 'normal';      // (a run and ten seconds' rest are half the time of a walk)
+        if (this._atHand(g, u, now) || this._breath(g, A, u, now)) { u._close122 = now; continue; }
+        if (u.path.length) { u._rush122 = now; var q = (worldToCell(u.pos.z) - A.z0) * A.w + worldToCell(u.pos.x) - A.x0, v = A.V[q] || 0, ft = u.fatigue || 0, m = ft < (v > 0.15 ? 0.94 : this.BR.AT || 0.7) ? 'fast' : 'normal';      // (a run and ten seconds' rest are half the time of a walk)
          if (u.moveMode !== m && u.moveMode !== 'sneak') u.moveMode = m; if (u.posture !== 'normal' && u.suppState !== 'Pinned') { u.posture = 'normal'; u._proneReflex = false; } }
-        else if (u.suppState !== 'Pinned' && a.n < 4) this._apSend(u, now); else there += 0.5;
+        else if (u.suppState !== 'Pinned' && a.n < 4 + (a.r | 0)) this._apSend(u, now); else there += 0.5;
       }
       d.why = 'closing ' + there + ' of ' + n + ' to ' + A.J.last.toFixed(0) + ' u, E ' + d.E.toFixed(2) + ' of ' + thr.length;
       if (n < 2 && live.length >= 4 && !say && (d.formed = (d.formed | 0) + 1) < D.TRIES) { d.told = null; d.legs = 0; d.ap = null; return false; }      // (another party)
@@ -1158,12 +1232,15 @@
      *   held   nobody known in it for HOLD_S s and every storey walked: each man to a window. If the enemy holds another
      *          house of the objective, that one is next. When the section is sent on, a pair stays (`leave`).
      * Beaten back (the party down to one, or nobody in after RUSH_MAX s) it goes back to the fire, TRIES times. */
-    DR: { NEAR: 24, FIRE_MIN: 7, FIRE_MAX: 25, QUIET: 5, BEATEN: 0.3, WARY: 5, GIVE_UP: 60, RUSH_MAX: 45, JOIN: 4, HOLD_S: 5, SWEEP_MAX: 25, COVH: 0.5, FOLLOW: 1, LOW: 0, TRIES: 3, KNOW_S: 40, HELD_S: 8, SHUT: 0.6, SHUT_S: 30, ON: 0.5, PARTY: 5, VOLS: 6, HOLEN: 1, UPR: 1, STOREY: 1, MATE: 2.2, OUT_S: 6, BOUND: 1, POSTS: 1 },
+    DR: { NEAR: 24, FIRE_MIN: 7, FIRE_MAX: 25, QUIET: 5, BEATEN: 0.3, WARY: 5, GIVE_UP: 60, RUSH_MAX: 45, JOIN: 4, HOLD_S: 5, SWEEP_MAX: 25, COVH: 0.5, FOLLOW: 1, LOW: 0, TRIES: 3, SEARCH: 180, KNOW_S: 40, HELD_S: 8, SHUT: 0.6, SHUT_S: 30, ON: 0.5, PARTY: 5, VOLS: 6, HOLEN: 1, UPR: 1, STOREY: 1, MATE: 2.2, OUT_S: 6, BOUND: 1, POSTS: 1 },
     /* THE TANKS FIRST (main's decision, 25 Dec; `Tanks122.laidOn`, `Tanks122.shells`). With a tank laid on the house, or on its way to a
      * place from where it can be, the storm party comes no nearer than OFF u (30 m) till the house has had SHELLS shells or S s have gone. It waits out of
      * sight (`_apPlan`: the start line; BACK u of way to one behind it at most), and the section fires on the windows meanwhile. Nothing of the sort about:
      * no wait. The player's order goes at once: he said so. */
-    TK: { OFF: 7.5, SHELLS: 5, S: 60, BACK: 6 },
+    TK: { OFF: 7.5, TURN: 10, OPEN: 12.5, SHELLS: 5, S: 60, BACK: 6 },
+    /** Far enough from house `b` while tanks shell its windows? In another house 30 m (OFF), out of sight of the enemy, round a corner, 40 (TURN), in his sight in the open street 50 (OPEN).
+     *  (TANKS, Cologne, 70 windows, 75 and 85 mm shells: there a shell wounds a man in one case of fifty. At 30 m in the open street it is one in seven, so their guns kept silent and the party waited for nothing.) */
+    _tkFar: function (g, b, x, z, seen) { var K = this.TK, h = this._hid(g, worldToCell(x), worldToCell(z)); return this._rectD(b, x, z) >= (h && h !== b.id ? K.OFF : seen ? K.OPEN : K.TURN); },
     /** A point that is in house `b`: the cell of it nearest its middle, which for an L-shaped house lies in the yard. */
     _pt: function (b) { var p = b._pt122, bd = Infinity, i, l, c; if (!p) { for (i = 0; i < b.cells.length; i++) { c = b.cells[i]; l = hyp(cellCenter(c.x) - b.cx, cellCenter(c.z) - b.cz); if (l < bd) { bd = l; p = { x: cellCenter(c.x), z: cellCenter(c.z) }; } } b._pt122 = p; } return p || { x: b.cx, z: b.cz }; },
     _tkWait: function (g, d, team, now) {
@@ -1302,11 +1379,13 @@
     step: function (g, d, live, team, cmd, say) {
       var now = g.time, me = this, D = this.DR, b = d.b, inH = live.filter(function (u) { return me.inHouse(g, u, b.id); });
       var out = live.filter(function (u) { return inH.indexOf(u) < 0; }), foes = this._foesIn(g, team, b);
-      if (d.t0 == null) d.t0 = now; if (!d.phase) { d.phase = this.rush !== 'old' && g.window122 === true ? 'close' : 'fire'; d.t = now; d.tries = 0; d.smokeN = 0; d.ap = null; d.re = 0; d.legs = 0; if (this.rush !== 'old') this._halt(g, live); if (say) say('fire', live.length); }
+      var q5 = say || !live.length ? null : d.sq || live[0].squad;      // (how long it has been at houses with nobody seen or known within WAY.ABOUT u for two minutes: `_still122`, CU.STILL)
+      if (q5) { if (g._knownFoeAt(team, b.cx, b.cz, this.WAY.ABOUT, 120)) q5._still122 = 0; else if (d.at != null && now > d.at && now - d.at < 2) q5._still122 = (q5._still122 || 0) + now - d.at; }
+      d.at = now; if (d.t0 == null) d.t0 = now; if (!d.phase) { d.phase = this.rush !== 'old' && g.window122 === true ? 'close' : 'fire'; d.t = now; d.tries = 0; d.smokeN = 0; d.ap = null; d.re = 0; d.legs = 0; if (this.rush !== 'old') this._halt(g, live); if (say) say('fire', live.length); }
       if (d.phase === 'close') {
         if (inH.length < 2 && !this._closeUp(g, d, out, live, team, foes, now, say)) return true;
         // no way there by cover, and too far off to fire on the windows: nearer first, the old way, and look again from there
-        if (!inH.length && d.ap && d.ap.st === 'none') { var ox = 0, oz = 0; for (var oi = 0; oi < out.length; oi++) { ox += out[oi].pos.x / out.length; oz += out[oi].pos.z / out.length; } if (this._rectD(b, ox, oz) > D.NEAR) { d.noAp = now; d.phase = null; return true; } }
+        if (!inH.length && d.ap && d.ap.st === 'none') { var ox = 0, oz = 0; for (var oi = 0; oi < out.length; oi++) { ox += out[oi].pos.x / out.length; oz += out[oi].pos.z / out.length; } if (this._rectD(b, ox, oz) > D.NEAR) { d.noAp = now + (d.ap.quick ? 48 : 0); d.phase = null; return true; } }
         d.phase = 'fire'; d.t = now; d.wonT = null; d.lane = null;
       }
       if (d.phase === 'fire') {
@@ -1378,17 +1457,17 @@
       if (!other) return false; if (d.fp) this._fpFree(d.fp.posts); d.fp = null; d.b = other; d.phase = null; d.ap = null; d.told = null; d.legs = 0; d.t0 = d.tk = null; return true;
     },
     /** The storm party has left its start line: it is on a leg that goes nearer than TK.OFF, or has got there. */
-    _within: function (d) {
-      var O = this.TK.OFF, A = d.ap, me = this, near = function (u) { return u.alive && !u.downed && me._rectD(d.b, u.pos.x, u.pos.z) < O; };
-      if (d.phase === 'close' && A && A.st === 'go' && A.J && me._rectD(d.b, A.J.x, A.J.z) < O) return true;
+    _within: function (g, d) {
+      var A = d.ap, me = this, near = function (u) { return u.alive && !u.downed && !me._tkFar(g, d.b, u.pos.x, u.pos.z, false); };
+      if (d.phase === 'close' && A && A.st === 'go' && A.J && !me._tkFar(g, d.b, A.J.x, A.J.z, A.J.v > this.CU.HID)) return true;
       return (d.phase === 'fire' || (d.legs | 0) > 0) && !!d.told && Array.from(d.told.go).some(near);
     },
     /** FOR WHOEVER SHELLS A HOUSE FROM OUTSIDE THE SECTION (tanks, guns, mortars): what is a section of this side doing about the house at (x, z)?
      *  'fire': it is working up to it and waits for its windows to be shut, so every shell helps; 'lift': its party has left its start line for it, is in it, or
      *  holds it: not one more into that house; null: nobody of ours is at it, or it is no house. */
     lift: function (g, team, x, z) {
-      var gx = worldToCell(x), gz = worldToCell(z), id = inGrid(gx, gz) ? this._hid(g, gx, gz) : 0, r = null; if (!id || g.drill122 !== true) return null;
-      var look = function (d) { if (!d || d.over || !d.phase || !d.b || d.b.id !== id) return; if (d.phase === 'rush' || d.phase === 'in' || d.phase === 'held' || me._within(d)) r = 'lift'; else if (!r) r = 'fire'; }, me = this;
+      var gx = worldToCell(x), gz = worldToCell(z), id = inGrid(gx, gz) ? this._hid(g, gx, gz) : 0, r = null; if (!id || !(g.drill122 === true || g._ord122 > 0)) return null;
+      var look = function (d) { if (!d || d.over || !d.phase || !d.b || d.b.id !== id) return; if (d.phase === 'rush' || d.phase === 'in' || d.phase === 'held' || me._within(g, d)) r = 'lift'; else if (!r) r = 'fire'; }, me = this;
       for (var i = 0; i < g.squads.length; i++) { var q = g.squads[i], d = q._dr122; if (d && d.b && d.b.id === id && q.members && q.members.some(function (u) { return u.alive && u.team === team; }) && (!d.task || q._task === d.task)) look(d); }
       if (g._clears119) g._clears119.forEach(function (c) { if (c.team === team) look(c.dr122); });
       return r;
@@ -1481,7 +1560,7 @@
     /** On the rush (sent in the last 30 s, a way to run or a place in a stack, not inside yet, not broken): the wall is
      *  the cover he is running for, and lying down in the street 30 m short of it is what gets him killed. */
     rushing: function (u) {
-      return u.game.time - u._rush122 < 30 && (u.path.length > 0 || !!u._stack) && !u._inRoom() && u._cc().rank < 4;
+      return u.game.time - u._rush122 < 30 && (u.path.length > 0 || !!u._stack) && !u._inRoom() && u._cc().rank < 4 && !(this.BR.AT && u._fatigued() && this.closing(u));      // (on the way to the start line he gets his breath)
     },
     /** A section on the drill keeps its grenades for the rooms: twelve were thrown at the front from thirty metres in one
      *  assault of the range, every one burst at the foot of the wall, and there was none left at the door. */
@@ -1622,6 +1701,10 @@
         claimed.add(u);
       }
     },
+    /** IS HE ON THE PLAYER'S ORDER TO CLEAR A HOUSE (`drillOrder122`)? From the order till they hold the house and are sent elsewhere, have given up, or he is told something else. */
+    ordered: function (u) { var r = u && u._clear119; return !!(r && r.dr122 && !r.over122 && !(u._lastOrderT > (u._clrT122 || 0))); },
+    /** How many such orders are being carried out (`Game._ord122`). The page asks that number first: with none, a game without `drill122` asks nothing of the drill. */
+    countOrders: function (g) { var n = 0; if (g._clears119) g._clears119.forEach(function (c) { if (c.dr122 && !c.over122 && c.men.length) n++; }); return g._ord122 = n; },
     /** The player's "Clear building" by the drill (`Game._clearHouse119`): his men, whatever sections they are of, on one
      *  record. Returns how many are on it; 0 when there is no way into the house. */
     clearHouse: function (g, men, h) {
@@ -1636,8 +1719,8 @@
         u._assault = null; u.queue = []; u._clear119 = rec; u._clrT122 = g.time;
         if (rec.men.indexOf(u) < 0) rec.men.push(u);
       }
-      rec.over122 = false;
-      this.clearTick(g, rec);
+      rec.over122 = false; this.countOrders(g);
+      this.clearTick(g, rec); this.countOrders(g);
       return rec.over122 ? 0 : men.length;
     },
     /** The player's clear, twice a second. An order of his to one of the men takes that man off it. True: it is over. */
@@ -1679,7 +1762,7 @@
     },
     /** A new battle: nothing of the last one's (`Game._resetBattleCounters`). */
     reset: function (g) {
-      g._shell122 = null; g._celT122 = 0; g._cellar122 = 0; g._steps122 = 0; g._gave122 = 0; if (g._inCel122) g._inCel122.clear(); this._cels = null;
+      g._ord122 = 0; g._shell122 = null; g._celT122 = 0; g._cellar122 = 0; g._steps122 = 0; g._gave122 = 0; if (g._inCel122) g._inCel122.clear(); this._cels = null;
       g._late122 = null; g._drs122 = null; g._close122 = 0; g._shift122 = 0; g._legs122 = 0; g._screen122 = 0; g._rush122 = 0; g._held122 = 0; g._rushFail122 = 0; g._gaveUp122 = 0; this._fronts = null; g._kept122 = 0; g._wDownN122 = 0; g._backblast122 = 0;
       this._marks = null; g._tkWait122 = 0; g._tkOver122 = null; g._next122 = 0; g._vols122 = 0; g._late122n = 0; g._holeNades122 = 0; g._stepOut122 = 0; g._watch122 = 0;
       if (g.shell122 === true && g.structures) g.structures._hid119 = null;                 // the houses are numbered when the map is finished, not while it is being laid
@@ -1692,16 +1775,22 @@
       if (live.length < 3) return false;
       var team = live[0].team;
       if (!d || d.task !== t) {
-        var h = this._named(g, t) || this.houseFor(g, team, t.x, t.z, r);
-        if (this._guard(g, rec, h)) live = men();
-        d = sq._dr122 = { task: t, b: h, over: !h, n0: live.length, sq: sq };
-        if (!h) return false;
+        var nm = this._named(g, t), h = nm || this.houseFor(g, team, t.x, t.z, r);
+        // THE SAME HOUSE IS THE SAME JOB. (Traced, Cologne: a section in the house at 388 s was given its own task anew, and at 398 began again from the street. A task lives 240 s.)
+        if (this.BR.SAME && d && !d.over && d.phase && d.b && g.time >= d.at && g.time - d.at < this.BR.SAME && (h && h.id === d.b.id || (!nm && d.phase !== 'held' && this._rectD(d.b, t.x, t.z) < r))) {
+          var was = d.task; d.task = t; if (d.fp && d.fp.posts) d.fp.posts.forEach(function (u) { if (u._post122 && u._post122.task === was) u._post122.task = t; }); g._same122 = (g._same122 || 0) + 1;
+        } else {
+          if (this._guard(g, rec, h)) live = men();
+          d = sq._dr122 = { task: t, b: h, over: !h, n0: live.length, sq: sq };
+          if (!h) return false;
+        }
       }
       var inside = live.some(function (u) { return B.inHouse(g, u, d.b.id); });
-      if (!inside && this._rectD(d.b, rec.cx, rec.cz) > this._farOf(g, d)) { d.phase = null; return false; }   // the approach first
+      if (!inside && this._rectD(d.b, rec.cx, rec.cz) > this._farOf(g, d) * (d.phase === 'close' && this.BR.AT ? this.BR.FAR : 1)) { d.phase = null; return false; }   // the approach first
       // the next held house of the objective: not before they are closed up in this one, not with fewer than half of those who began, and a pair stays here
       if (d.phase === 'held' && g.time - d.held > this.DR.HELD_S && live.length >= Math.max(4, (d.n0 || 0) * this.DR.ON) && this._shut(g, d, live)) {
-        var nx = this.houseFor(g, team, t.x, t.z, r, new Set([d.b.id]));
+        if (this.DR.SEARCH) this._been(g, team)[d.b.id] = g.time;
+        var nx = this.houseFor(g, team, t.x, t.z, r, new Set([d.b.id])); if (!nx) { nx = this._search(g, team, t, d.b, g.time); if (nx) { this._been(g, team)[nx.id] = g.time - this.DR.SEARCH + 90; g._searched122 = (g._searched122 || 0) + 1; } }      // (one section to a house: it is this one's for a minute and a half)
         if (nx) { if (this._guard(g, rec, nx)) live = men().concat(this._vols(d, g.time)); var nd = { task: t, b: nx, n0: d.n0, sq: sq, vol: d.vol }; (d.vol || []).forEach(function (u) { if (u._vol122 && u._vol122.d === d) u._vol122.d = nd; }); d = sq._dr122 = nd; g._next122 = (g._next122 || 0) + 1; }
       }
       if (!this.step(g, d, live, team, cmd, null)) return false;

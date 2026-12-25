@@ -198,7 +198,8 @@
         var u = sel[i];
         if (u.def.vehicle) continue;
         var t = u.queueTail ? u.queueTail() : u.anchor;
-        u._ccArrive = { posture: 'ambush', face: null, ambushR: R, x: t.x, z: t.z };
+        var w = u._ccArrive && u._ccArrive.win122 && u._ccArrive.x === t.x && u._ccArrive.z === t.z ? u._ccArrive.face : null;      // (round 122) crept to a window: he looks out of it
+        u._ccArrive = { posture: 'ambush', face: w, ambushR: R, x: t.x, z: t.z, win122: w != null };
       }
     };
 
@@ -241,6 +242,12 @@
         if (this.deployment || u.def.vehicle || u.garrison || u.dugin || u.digT > 0 || u.def.towed
             || u.def.kind === 'atgun' || u.def.kind === 'artillery' || u.def.kind === 'mortar'
             || (u._crewServed && u._crewServed())) continue;
+        // (round 122, `houseOrders122`) IN A HOUSE THE WINDOW IS THE COVER. The search below knows no houses: a section told to Defend the house it
+        // held walked out of it to a hedge in the yard. A man without an opening goes to the nearest (assets/houseorders122.js)
+        if (this.houseOrders122 === true && window.HouseOrders122) {
+          if (window.HouseOrders122.inside(this, u)) { if (window.HouseOrders122.post(this, u, kind, R)) shifted++; continue; }
+          if (u._strSpot != null) u._strSpot = null;          // stopped on his way there: the window is free for the next man
+        }
         var c = this.ccCoverNear(u, face, taken);
         if (!c) continue;
         u._setPathTo(c.x, c.z);
@@ -669,7 +676,7 @@
       // (round 119, `playerClear119`) …and go through it room by room, a grenade into each room the enemy is known in
       if (at && at.strc && this.playerClear119 === true) x += '<div class="ccm-i ccm-x" data-x="clear119" title="Go in room by room: stack at the door, a grenade into each room the enemy is known in, then hold it from its windows"><b>Clear building</b><u></u></div>';
       var D = A.COMMAND_DEFS, g = this;
-      var ctx = ['cmdUnload', 'cmdExitBldg', 'cmdLimber'];
+      var ctx = ['cmdUnload', 'cmdFloorUp', 'cmdFloorDn', 'cmdExitBldg', 'cmdLimber'];   // (round 122) up, down and out: men in a house
       for (i = 0; i < ctx.length; i++) {
         var d = D.find(function (q) { return q.id === ctx[i]; });
         if (!d || (d.show && !d.show(sel, g))) continue;
@@ -907,9 +914,10 @@
       if (!d || !p) return;
       if (d.kind === 'dest') { this._ccRedirect(d, p.x, p.z); return; }
       var ang = Math.atan2(p.x - d.cx, p.z - d.cz);
+      var in122 = this.houseOrders122 === true && window.HouseOrders122 ? window.HouseOrders122.face(this, d.units, p.x, p.z) : [];      // (round 122) men in a house: to the windows that look that way
       for (var i = 0; i < d.units.length; i++) {
         var u = d.units[i];
-        if (!u.alive || u.downed) continue;
+        if (!u.alive || u.downed || in122.indexOf(u) >= 0) continue;
         // Still shuffling into cover: he faces it when he gets there.
         if (u._ccArrive && u.path && u.path.length) { u._ccArrive.face = ang; continue; }
         u.orderFace(u.pos.x + Math.sin(ang) * 60, u.pos.z + Math.cos(ang) * 60);

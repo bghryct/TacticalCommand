@@ -781,10 +781,14 @@
     _dc.r = ((h >> 16) & 255) / 255 * k; _dc.g = ((h >> 8) & 255) / 255 * k; _dc.b = (h & 255) / 255 * k;
     return _dc;
   }
+  /** (round 122) A big town's flats had no shutters: a city map named in `CityMap122.BARE` is drawn without them, its doors brown and dark green, its window frames white or grey. */
+  var CITY_DOOR = [0x3a2a1c, 0x2f3a2c, 0x4a3322, 0x33302b, 0x2c2a28], CITY_FRAME = [0xb9b3a2, 0x9c978a, 0xcdc6b4, 0x6a5a48];
+  function bareFront() { var c = window.CityMap122; return !!(c && c.live && c.BARE && c.BARE[c.live.key]); }
   /** A house's colours, the same for every window in it: `hseed` is taken
    *  over a block of cells (see the caller), so a house rarely mixes two. */
   function paletteOf(hseed) {
     var j = (hseed * 2654435761) >>> 0;
+    if (bareFront()) return { sh: CITY_DOOR[j % CITY_DOOR.length], fr: CITY_FRAME[(j >>> 8) % CITY_FRAME.length], closed: 0, bare: true };
     return { sh: SHUTTER[j % SHUTTER.length], fr: FRAME[(j >>> 8) % FRAME.length], closed: ((j >>> 16) % 100) };
   }
   /** `out`: +1 when the outside is across the edge, -1 when it is this side,
@@ -823,6 +827,7 @@
       if (!out) return;
       var sc0 = hexc(0x8a8478, 1);
       B.mesh(KW.win.sill[0], wx, y, wz, horiz, sg * S, S, sg * S, sc0.r, sc0.g, sc0.b);
+      if (pal.bare) return;
       var sh0 = hexc(pal.sh, 0.95 + ((seed >>> 3) % 10) * 0.01), fo = WALL_TH * 0.5 + 0.022 * S;
       B.mesh(KW.win.shut[((seed >>> 5) % 100) < 14 ? 1 : 0], horiz ? wx : wx + sg * fo, y, horiz ? wz + sg * fo : wz, horiz, sg * S, S, sg * S, sh0.r, sh0.g, sh0.b);
       return;
@@ -840,6 +845,7 @@
     bx(0, out * 0.05 * S, y + sill - 0.03 * S, ow + 0.14 * S, 0.06 * S, WALL_TH + 0.10 * S, sc.r, sc.g, sc.b, TOP | OB);
     // the shutters: folded back flat against the wall, or (sometimes) closed —
     // a board on a wall is its front face and nothing else
+    if (pal.bare) return;
     var sh = hexc(pal.sh, 0.95 + ((seed >>> 3) % 10) * 0.01), shr = sh.r, shg = sh.g, shb = sh.b;
     var face = out * (WALL_TH * 0.5 + 0.022 * S);
     var closed = ((seed >>> 5) % 100) < 14;

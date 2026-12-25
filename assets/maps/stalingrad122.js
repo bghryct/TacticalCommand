@@ -223,7 +223,7 @@
   (window.CITY_MAPS122 = window.CITY_MAPS122 || []).push({
     name: 'Stalingrad 1942 — to scale', era: 'The Eastern Front', seed: 22942, relief: 0, fold: 0, grid: N, city122: 'stalingrad', fixedSize: true, air122: 0.42, ready: true,
     wrecks122: ['panzer3', 'stug', 't3476', 'panzer3', 'sovt60'],
-    credits: '"Stalingrad-Süd 1:25,000", German Army, October 1942 (Library of Congress) · © OpenStreetMap contributors (ODbL)',
+    credits: '"Stalingrad-Süd 1:25,000", German Army, October 1942 (Library of Congress) · air photograph of August 1942, Bundesarchiv, Bild 183-B22081 (CC BY-SA 3.0 DE) · © OpenStreetMap contributors (ODbL). Most houses stand in blocks that the plan of 1942 shows as built up; where each one stands in its block is our choice. Whether a house was whole, burnt out or down to its chimney is our estimate. In the north-east corner, beyond the edge of the photograph, streets and houses are guesswork.',
     brief: {
       op: 'STALINGRAD', date: '22 September 1942', hour: 10 * 60, clock: 40,
       place: 'Stalingrad · the centre, from the railway to the Volga',

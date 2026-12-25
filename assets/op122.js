@@ -28,7 +28,7 @@
  *             starts: {side that attacks: {map, 1: [[x0, z0, x1, z1]...], 2: [...]}}: where the two start, in fractions of the field, in
  *             a battle the map was not made for}}
  *   links    [{a, b, kind: 'road'|'track'|'ferry', km, bridge: id, cap, back: only to fall back by}]
- *   bridges  {id: {name, guard: node, st: 'up'|'blown', wired: {side: chance}, bailey: {side, nights}}}
+ *   bridges  {id: {name, guard: node, st: 'up'|'blown', wired: {side: chance}, bailey: {side, nights, forced: nights with the enemy on the far bank}}}
  *   groups   [{id, side, name, short, parent, arm, day, at, alt, by: 'road'|'air', lift, motor, static, dash, ammo, stock,
  *             force: a Toe122 choice, text}]
  *   weather  [{air: 'full'|'part'|'none', wx, sky, text}]            one for each day
@@ -851,6 +851,11 @@
       else Q.g = r.g.slice();
       out.head = cap(people(X.D, d)) + ' held ' + low(placeOf(st, b).name) + '.'; tell(st, 'held', d, n, out.head); out.text.unshift(out.head);
     }
+    // a bridge that went up on the field is down, whoever has the ground in the evening
+    for (var k3 in X.B) if (X.B[k3].guard === n && st.bridges[k3].st !== 'blown' && r.bridge && r.bridge[k3] === 'blown') {
+      st.bridges[k3].st = 'blown'; st.bridges[k3].work = 0; st.bridges[k3].day = st.day; out.bridge = 'blown';
+      var gone = cap(X.B[k3].name) + ' went up in the fighting.'; tell(st, 'blown', d, n, gone, { bridge: k3 }); out.text.push(gone);
+    }
     b.sides[1].concat(b.sides[2]).forEach(function (gid) { bury(st, gid); if (here(st, gid) && !squadsOf(st.groups[gid].force).length) dissolve(st, gid, 'destroyed'); });
     st.battles.forEach(function (q) { anew(st, q); });          // the other fights of the day feel it at once, and their pages show it
     return out;
@@ -948,10 +953,12 @@
       if (S.st !== 'blown' || !B.bailey) continue;
       var bs = B.bailey.side, L = null; D.links.forEach(function (q) { if (q.bridge === k) L = q; });
       var up = supplied(st, bs), near = L && [L.a, L.b].some(function (m) { return up[m] != null && open(st, m, bs); }), far = L && [L.a, L.b].every(function (m) { return X.N[m].source === bs || (holder(st, m) === bs && !contested(st, m)); });
-      if (near && far && !(B.bailey.by && !B.bailey.by.some(function (id) { return here(st, id); }))) {
+      // over a canal (`forced`: how many nights) they bridge it under fire when the enemy has the far bank: what is on wheels cannot attack him without it, and a corps would sit there till the end
+      var need = far ? B.bailey.nights : B.bailey.forced;
+      if (near && need && !(B.bailey.by && !B.bailey.by.some(function (id) { return here(st, id); }))) {
         S.work++;
-        if (S.work >= B.bailey.nights) { S.st = 'bailey'; S.day = st.day + 1; tell(st, 'bridge', bs, B.guard, 'The engineers have ' + (B.bailey.what || 'a Bailey bridge') + ' over at ' + X.N[B.guard].name + '. The road is open again.', { bridge: k }); }
-        else tell(st, 'work', bs, B.guard, 'Work goes on at ' + B.name + ': ' + (B.bailey.nights - S.work) + ' more night' + (B.bailey.nights - S.work > 1 ? 's' : '') + '.', { bridge: k });
+        if (S.work >= need) { S.st = 'bailey'; S.day = st.day + 1; tell(st, 'bridge', bs, B.guard, 'The engineers have ' + (B.bailey.what || 'a Bailey bridge') + ' over at ' + X.N[B.guard].name + (far ? '. The road is open again.' : ', under fire. The way to the far bank is open.'), { bridge: k }); }
+        else tell(st, 'work', bs, B.guard, 'Work goes on at ' + B.name + ': ' + (need - S.work) + ' more night' + (need - S.work > 1 ? 's' : '') + '.', { bridge: k });
       }
     }
     // supply, rest, the spade
@@ -994,9 +1001,10 @@
   function dawn(st) {
     var X = of(st), D = X.D, w = weather(st), lifts = 0;
     st.phase = 'orders'; st.news = st.news.filter(function (q) { return q.day === st.day - 1 && q.kind !== 'march'; });
-    // arrivals: by road on their day; by air when it flies, in the order the lifts were planned
+    // arrivals: by road on their day; then by air, when it flies, in the order the lifts were planned. (Who is on the ground is there before anybody lands on
+    // him: the other way round the 101st had six of Son's seven objectives before a shot was fired, and nobody was left to blow the bridge.)
     var due = X.order.filter(function (id) { return st.groups[id].st === 'wait' && X.G[id].day <= st.day; });
-    due.sort(function (a, b) { return (X.G[a].lift || 0) - (X.G[b].lift || 0) || X.order.indexOf(a) - X.order.indexOf(b); });
+    due.sort(function (a, b) { return (X.G[a].by === 'air') - (X.G[b].by === 'air') || (X.G[a].lift || 0) - (X.G[b].lift || 0) || X.order.indexOf(a) - X.order.indexOf(b); });
     due.forEach(function (id) {
       var G = X.G[id], g = st.groups[id], s = G.side, to = null;
       if (G.by === 'air' && st.day > 0) {

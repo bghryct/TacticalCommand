@@ -37,13 +37,38 @@
     });
   }
 
+  /** what stands along the edge once more behind it, mirrored as the ground is there (citymap122.js, `CM.past`, a map laid with `edge`): plain arrays, added to in place; far: how much of it, in world units */
+  function echo(P, Q, C, I, far) {
+    var lo = cellCenter(0), hi = cellCenter(GRID - 1), n0 = I.length;
+    [[0, lo], [0, hi], [2, lo], [2, hi]].forEach(function (e) {
+      var w = e[0], at = e[1], id = {}; for (var t = 0; t < n0; t += 3) {
+        var v = [I[t], I[t + 2], I[t + 1]]; if (Math.abs((P[v[0] * 3 + w] + P[v[1] * 3 + w] + P[v[2] * 3 + w]) / 3 - at) > far) continue;
+        for (var k = 0; k < 3; k++) { var q = v[k]; if (id[q] === undefined) { id[q] = P.length / 3; for (var c = 0; c < 3; c++) { P.push(c === w ? 2 * at - P[q * 3 + c] : P[q * 3 + c]); Q.push(c === w ? -Q[q * 3 + c] : Q[q * 3 + c]); C.push(C[q * 3 + c]); } } I.push(id[q]); }
+      }
+    });
+  }
+  /** plain arrays for a mesh of quads, each facing the way its normal says */
+  function sheet() {
+    var P = [], Q = [], C = [], I = [], n = 0;
+    return {
+      quad: function (a, b, c, d, nx, ny, nz, r, g, bl) {
+        [a, b, c, d].forEach(function (v) { P.push(v[0], v[1], v[2]); Q.push(nx, ny, nz); C.push(r, g, bl); }); var ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        if ((uy * vz - uz * vy) * nx + (uz * vx - ux * vz) * ny + (ux * vy - uy * vx) * nz < 0) I.push(n, n + 2, n + 1, n, n + 3, n + 2); else I.push(n, n + 1, n + 2, n, n + 2, n + 3); n += 4;
+      },
+      /** hung on the tracks' own mesh and taken down with it; its margin once more past the edge of the sheet */
+      hang: function (S, key) {
+        if (!n) return; if (CM.past && CM.live && CM.live.edge) echo(P, Q, C, I, 34 * TILE); var rw = S.lod122.rw, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(Q), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(C), 3));
+        g.setIndex(new THREE.BufferAttribute(new (P.length > 196605 ? Uint32Array : Uint16Array)(I), 1)); g.computeBoundingSphere(); var M = rw[key] = new THREE.Mesh(g, S.mat); M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); rw.add(M);
+        var gone = function () { rw.geometry.removeEventListener('dispose', gone); g.dispose(); }; if (rw.geometry.addEventListener) rw.geometry.addEventListener('dispose', gone);
+      }
+    };
+  }
   /** THE EMBANKMENTS OF THE SPREE along their real lines: the wall down into the water, its coping, the paved edge behind it.
    *  One mesh, hung on the tracks' own and taken down with it (as Nijmegen's: drawn in `lod122.rw` itself it kept the yard's seven
    *  tracks from being laid); drawing only. Each line runs with the water on its left (tools/citymap122/berlin/build.py). */
   function quays(S, C, off) {
     var Q = C.D.quays, rw = S.lod122 && S.lod122.rw; if (!Q || !window.THREE || !S.mat || !rw || rw._quay) return;
-    var P = [], Nn = [], Cc = [], I = [], n = 0, low = C.D.water * HSCALE - 0.45, W = function (g) { return cellCenter(g + off) - TILE * 0.5; };
-    function quad(a, b, c, d, nx, ny, nz, r, g, bl) { [a, b, c, d].forEach(function (v) { P.push(v[0], v[1], v[2]); Nn.push(nx, ny, nz); Cc.push(r, g, bl); }); I.push(n, n + 1, n + 2, n, n + 2, n + 3); n += 4; }
+    var B = sheet(), quad = B.quad, low = C.D.water * HSCALE - 0.45, W = function (g) { return cellCenter(g + off) - TILE * 0.5; };
     Q.forEach(function (L) {
       for (var i = 3; i < L.length; i += 3) {
         var ax = W(L[i - 3]), az = W(L[i - 2]), ta = L[i - 1] * HSCALE, bx = W(L[i]), bz = W(L[i + 1]), tb = L[i + 2] * HSCALE, dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz); if (l < 1e-4 || Math.max(Math.abs(ax), Math.abs(bx), Math.abs(az), Math.abs(bz)) > HALF) continue;
@@ -54,12 +79,51 @@
         quad(f(ax, az, -0.12, ta + 0.012), f(bx, bz, -0.12, tb + 0.012), f(bx, bz, -2.6, tb + 0.012), f(ax, az, -2.6, ta + 0.012), 0, 0.5, 0, 0.112 * t, 0.106 * t, 0.097 * t);
       }
     });
-    if (!n) return; var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
-    for (var q = 0; q < I.length; q += 3) { var a = I[q] * 3, b = I[q + 1] * 3, c = I[q + 2] * 3, e1 = [P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]], e2 = [P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]], cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]; if (cr[0] * Nn[a] + cr[1] * Nn[a + 1] + cr[2] * Nn[a + 2] < 0) { var s = I[q + 1]; I[q + 1] = I[q + 2]; I[q + 2] = s; } }
-    g.setIndex(I); g.computeBoundingSphere(); var M = rw._quay = new THREE.Mesh(g, S.mat); M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); rw.add(M);
-    var gone = function () { rw.geometry.removeEventListener('dispose', gone); g.dispose(); }; rw.geometry.addEventListener('dispose', gone);
+    B.hang(S, '_quay');
   }
-  var tracks = CM.railway; CM.railway = function (S) { tracks.call(CM, S); var V = CM.live; if (!V || V.key !== 'berlin') return; var mk = function () { quays(S, V.C, V.off); }; if (window.cosmeticScope) window.cosmeticScope(mk); else mk(); };
+  /** THE STADTBAHN ON ITS VIADUCT as it looks: a brick face to each side along the real line, an arch every nine metres (many had been walled up for workshops), a parapet, the bed with its
+   *  four tracks between. The cells' own walls step with the grid and stood along the line like black teeth: they are what stops a man and a round, and lie behind this face. Drawing only.
+   *  C.D.viaduct: [[cells wide, [gx, gz, ...] a point every nine metres], ...] (tools/citymap122/berlin/build.py, from L['rail']) */
+  function viaduct(S, C, off) {
+    var V = C.D.viaduct, rw = S.lod122 && S.lod122.rw, T = S.terrain, K = C.kind; if (!V || !window.THREE || !S.mat || !rw || rw._via) return;
+    var B = sheet(), quad = B.quad, W = function (g) { return cellCenter(g + off) - TILE * 0.5; }, SOOT = [0.022, 0.020, 0.018], up = function (x, z) { var a = worldToCell(x) - off, b = worldToCell(z) - off; return a >= 0 && b >= 0 && a < N && b < N && K[b * N + a] === 5; };
+    V.forEach(function (L, no) {
+      var p = L[1], n = p.length / 2, w = L[0] * 0.75 + 0.92, X = [], Z = [], U = [], D = [], on = [], k, s, i;
+      for (k = 0; k < n; k++) { X.push(W(p[k * 2])); Z.push(W(p[k * 2 + 1])); }
+      for (k = 0; k < n; k++) { var a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1), dx = X[b] - X[a], dz = Z[b] - Z[a], l = Math.hypot(dx, dz) || 1; U.push([-dz / l, dx / l]); on.push(up(X[k], Z[k])); D.push(T.heightAt(X[k], Z[k])); }
+      var at = function (k, o, y) { return [X[k] + U[k][0] * o, y, Z[k] + U[k][1] * o]; };
+      for (k = 0; k + 1 < n; k++) {
+        if (!on[k] || !on[k + 1] || !up((X[k] + X[k + 1]) / 2, (Z[k] + Z[k + 1]) / 2)) continue; var ya = D[k] + 0.02, yb = D[k + 1] + 0.02, t = 0.88 + 0.24 * hsh(k, no, 21), m = function (u, o, y) { var q = at(k, o, 0), r = at(k + 1, o, 0); return [q[0] + (r[0] - q[0]) * u, y, q[2] + (r[2] - q[2]) * u]; };
+        // the bed and its four tracks
+        quad(at(k, -w, ya), at(k + 1, -w, yb), at(k + 1, w, yb), at(k, w, ya), 0, 0.5, 0, 0.158 * t, 0.146 * t, 0.124 * t);
+        [-1.65, -0.55, 0.55, 1.65].forEach(function (c, r) { if (hsh(k, r + no * 5, 22) < 0.07) return; [[0.32, 0.012, 0.105, 0.09, 0.075, 0], [0.012, 0.028, 0.24, 0.20, 0.17, -0.18], [0.012, 0.028, 0.24, 0.20, 0.17, 0.18]].forEach(function (z) { quad(at(k, c + z[5] - z[0], ya + z[1]), at(k + 1, c + z[5] - z[0], yb + z[1]), at(k + 1, c + z[5] + z[0], yb + z[1]), at(k, c + z[5] + z[0], ya + z[1]), 0, 0.5, 0, z[2], z[3], z[4]); }); });
+        for (s = -1; s <= 1; s += 2) {
+          var nx = (U[k][0] + U[k + 1][0]) / 2 * s, nz = (U[k][1] + U[k + 1][1]) / 2 * s, l2 = Math.hypot(nx, nz), o = w * s, g0 = T.heightAt.apply(T, [at(k, (w + 0.7) * s, 0)[0], at(k, (w + 0.7) * s, 0)[2]]), g1 = T.heightAt.apply(T, [at(k + 1, (w + 0.7) * s, 0)[0], at(k + 1, (w + 0.7) * s, 0)[2]]); nx /= l2; nz /= l2;
+          var lo = Math.min(g0, g1), h = (ya + yb) / 2 - lo; if (h < 0.35) continue; var br = [0.205 * t, 0.112 * t, 0.072 * t];
+          quad(at(k, o, g0 - 0.3), at(k + 1, o, g1 - 0.3), at(k + 1, o, yb), at(k, o, ya), nx, 0, nz, br[0], br[1], br[2]);
+          // the arch: a ring of cut brick, and what is under it: a dark vault or a wall of later brick with a window in it
+          if (h > 0.9) {
+            var shut = hsh(k, s + 3 + no, 23) < 0.34, col = shut ? [0.150 * t, 0.096 * t, 0.070 * t] : SOOT, sp = lo + h * 0.42, rise = h * 0.40, ring = 0.07, F = 8, y = function (v, r) { return sp + Math.sqrt(Math.max(0, 1 - v * v)) * (rise + r); }, pt = function (v, r, e) { return m(0.5 + v * (0.36 + (r ? 0.03 : 0)), o + e * s, y(v, r)); };
+            for (i = 0; i < F; i++) { var v0 = -1 + 2 * i / F, v1 = -1 + 2 * (i + 1) / F, q0 = pt(v0, 0, 0.012), q1 = pt(v1, 0, 0.012); quad([q0[0], g0 - 0.2, q0[2]], [q1[0], g1 - 0.2, q1[2]], q1, q0, nx * 0.5, 0, nz * 0.5, col[0], col[1], col[2]); quad(pt(v0, 0, 0.03), pt(v1, 0, 0.03), pt(v1, ring, 0.03), pt(v0, ring, 0.03), nx * 0.5, 0, nz * 0.5, 0.170 * t, 0.128 * t, 0.092 * t); }
+            if (shut) quad(m(0.40, o + 0.02 * s, lo + h * 0.30), m(0.60, o + 0.02 * s, lo + h * 0.30), m(0.60, o + 0.02 * s, lo + h * 0.58), m(0.40, o + 0.02 * s, lo + h * 0.58), nx * 0.5, 0, nz * 0.5, 0.03, 0.03, 0.032);
+          }
+          // the cornice and the parapet, shot away here and there
+          quad(at(k, o + 0.05 * s, ya - 0.10), at(k + 1, o + 0.05 * s, yb - 0.10), at(k + 1, o + 0.05 * s, yb), at(k, o + 0.05 * s, ya), nx * 0.5, 0, nz * 0.5, 0.190 * t, 0.176 * t, 0.150 * t); quad(at(k, o + 0.05 * s, ya), at(k + 1, o + 0.05 * s, yb), at(k + 1, o - 0.12 * s, yb), at(k, o - 0.12 * s, ya), 0, 0.5, 0, 0.190 * t, 0.176 * t, 0.150 * t);
+          if (hsh(k, s + 7 + no, 24) < 0.13) continue; var pa = 0.25;
+          quad(at(k, o, ya), at(k + 1, o, yb), at(k + 1, o, yb + pa), at(k, o, ya + pa), nx, 0, nz, br[0], br[1], br[2]); quad(at(k, o - 0.1 * s, ya), at(k + 1, o - 0.1 * s, yb), at(k + 1, o - 0.1 * s, yb + pa), at(k, o - 0.1 * s, ya + pa), -nx, 0, -nz, br[0], br[1], br[2]); quad(at(k, o + 0.02 * s, ya + pa), at(k + 1, o + 0.02 * s, yb + pa), at(k + 1, o - 0.12 * s, yb + pa), at(k, o - 0.12 * s, ya + pa), 0, 0.5, 0, 0.170 * t, 0.158 * t, 0.136 * t);
+        }
+        // the ends, at a street and at the harbour
+        [[k, k - 1, -1], [k + 1, k + 2, 1]].forEach(function (e) { if (on[e[1]] && (e[1] < 1 || up((X[e[0]] + X[e[1]]) / 2, (Z[e[0]] + Z[e[1]]) / 2))) return; var q = e[0], y0 = Math.min(T.heightAt(at(q, w + 0.7, 0)[0], at(q, w + 0.7, 0)[2]), T.heightAt(at(q, -w - 0.7, 0)[0], at(q, -w - 0.7, 0)[2])) - 0.3; quad(at(q, -w, y0), at(q, w, y0), at(q, w, D[q] + 0.02), at(q, -w, D[q] + 0.02), U[q][1] * e[2], 0, -U[q][0] * e[2], 0.19, 0.105, 0.068); });
+      }
+    });
+    B.hang(S, '_via');
+  }
+  if (CM.BARE) CM.BARE.berlin = true;                                              // no shutters: a tenement of the Moabit had none
+  var tracks = CM.railway; CM.railway = function (S) {
+    tracks.call(CM, S); var V = CM.live; if (!V || V.key !== 'berlin') return;
+    // (flush: the country past the edge copies the ground's colours, and the last of them, `drawn`, must be in them)
+    var mk = function () { if (CM.live.edge && S.terrain && S.terrain.flush) S.terrain.flush(); quays(S, V.C, V.off); viaduct(S, V.C, V.off); }; if (window.cosmeticScope) window.cosmeticScope(mk); else mk();
+  };
 
   // ---- barricades, wrecks, the crossings of the cutting ---------------------------------------------------------------------
   function dress(c, C, off) {
@@ -100,13 +164,26 @@
     } }); return m;
   }
 
+  /** WHAT IS ONLY DRAWN (`Terrain._drawOv120`, as Groesbeek's crops): grass is grass for the man who lies in it, and is painted trodden, dusty, half burnt: fresh green shone like
+   *  lime among the ruins. And the banks inside the water's own cells are mud: the surface `water` is painted blue and stood along the flooded cutting as a rim. */
+  function drawn(c, C, off) {
+    var T = c.T, G = c.G, Y = TYPE, I = [], W = [], O = []; if (!T) return; var put = function (g, to) { I.push(g); W.push(T.type[g]); O.push(to); };
+    for (var z = 1; z < N - 1; z++) for (var x = 1; x < N - 1; x++) {
+      var g = (z + off) * G + x + off, t = T.type[g], u = clump(x, z, 3.5, 9), a, b, dry = false;
+      if (t === Y.roughgrass) put(g, u < 0.56 ? Y.heath : u < 0.84 ? Y.pinefloor : Y.dirttrack); else if (t === Y.drygrass) put(g, u < 0.55 ? Y.heath : Y.dirttrack);
+      else if (t === Y.water) { for (b = -1; b < 2 && !dry; b++) for (a = -1; a < 2; a++) if (T.type[g + b * G + a] !== Y.water) { dry = true; break; } if (dry) put(g, Y.mud); }
+    }
+    T._drawOv120 = I.length ? { idx: Int32Array.from(I), was: Uint8Array.from(W), to: Uint8Array.from(O) } : null; T.colorsDirty = true;
+  }
+
   function lay(c) {
     var C = CM.open('berlin'); if (!C) { console.warn('Berlin: no data (assets/maps/berlin122.data.js, built by tools/citymap122/berlin)'); return; }
     C.main = C.main0 || (C.main0 = C.main);
     var was = { ground: CM.ground, line: CM.line, _roof: CM._roof }; CM.ground = function (c2, C2, off) { was.ground(c2, C2, off); repaint(c2, C2, off); };
+    var dress0 = dress, dressed = function (c2, C2, off) { dress0(c2, C2, off); drawn(c2, C2, off); };      // last: the crossings of the cutting and the craters are laid by then
     CM.line = function () { return 0; };                                           // every house is the survey's: no other fronts along the streets
     CM._roof = function (S, cells, on, f, style, gone, r) { return style === 'flat' ? was._roof(S, cells, on, f, style, gone, r) : roof(S, cells, on, f, gone); };
-    try { CM.lay(c, 'berlin', { bombs: 60, dress: dress, trams: [[-640, 437, -13], [-420, 288, -44], [238, 330, 92], [120, 424, 15], [170, -72, 9]].map(function (t) { return [(t[0] - X0) / 6, (Y1 - t[1]) / 6, t[2]]; }) }); } finally { for (var k in was) CM[k] = was[k]; }
+    try { CM.lay(c, 'berlin', { bombs: 60, edge: true, dress: dressed, trams: [[-640, 437, -13], [-420, 288, -44], [238, 330, 92], [120, 424, 15], [170, -72, 9]].map(function (t) { return [(t[0] - X0) / 6, (Y1 - t[1]) / 6, t[2]]; }) }); } finally { for (var k in was) CM[k] = was[k]; }
     c.T._dryEdge122 = window.game && window.game.mapDef;                              // nobody walks off the edge of the two diagonal decks (`Unit._dryStep122`)
     if (window.document) C.main = straight(C);
   }

@@ -1221,6 +1221,14 @@
     return h + '</div></div>';
   }
 
+  /** (25 Dec) THE MAP, CHOSEN HERE: until now the list stood behind the options button and in the pause card only, and the first thing a player sees is this screen. The same list
+   *  and the same way in as the top bar's (its `change`: load, briefing, and this screen again for the new map). None for a field changed in the editor: it would be thrown away. */
+  function mapPick(st) {
+    if (st.edited || typeof mapOptions122 !== 'function' || !document.getElementById('mapSelect')) return '';
+    var o = mapOptions122(st.map), own = o.indexOf(' selected>') < 0 ? '<option value="" selected>' + esc(st.map) + '</option>' : '';
+    return '<select class="bs-title bs-map" data-map="1" title="The map. Choose another, and its briefing, its forces and its kinds of battle come with it">' + own + o + '</select>';
+  }
+
   function render() {
     if (!UI || !UI.open) return;
     var g = UI.g, st = UI.state, el = document.getElementById('bsetup');
@@ -1229,7 +1237,7 @@
     var order = g.playerTeam === 2 ? [2, 1] : [1, 2];
     var others = (g.units || []).some(function (u) { return u.alive && (u.team === 3 || u.team === 4); });
     var h = '<div class="bs-card' + (st.when ? ' bt' : '') + '">', w = st.when;
-    h += '<div class="bs-head"><div><div class="bs-op">Battle setup</div><div class="bs-title">' + esc(st.map) + '</div>'
+    h += '<div class="bs-head"><div><div class="bs-op">Battle setup' + (mapPick(st) ? ' · choose the ground' : '') + '</div>' + (mapPick(st) || '<div class="bs-title">' + esc(st.map) + '</div>')
       + (w ? '<div class="bs-sub">' + (w.date ? esc(w.text) + (w.front ? ', ' + esc(window.Toe122.FRONTS[w.front] || '') : '') : 'No date: every formation and weapon is open')
           + (w.date ? ' · <label class="bt-all"><input type="checkbox" data-all="1"' + (st.all ? ' checked' : '') + '> no date limits</label>' : '') + '</div></div>'
         : '<div class="bs-sub">Choose what each side fights with and the fire support it can call. Any armies of one alliance can fight side by side.</div></div>')
@@ -1390,6 +1398,13 @@
   function onChange(e) {
     if (!UI || !UI.open) return;
     var sel = e.target;
+    if (sel && sel.dataset && sel.dataset.map) {          // (25 Dec) another map
+      var top = document.getElementById('mapSelect'), n = sel.value;
+      if (!top || !n) return;
+      close(); UI = null;
+      top.value = n; top.dispatchEvent(new Event('change'));
+      return;
+    }
     if (sel && sel.dataset && UI.state.when) {            // (round 122) the formation, and the date limits
       var S = UI.state, X = window.Toe122;
       if (sel.dataset.form) {
@@ -1624,6 +1639,9 @@
       '.bs-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;padding:12px 22px 10px;border-bottom:1px solid #22303d;flex:none}',
       '.bs-op{font:10px/1 ui-monospace,Menlo,monospace;letter-spacing:2.4px;text-transform:uppercase;color:#c8a060}',
       '.bs-title{font-size:24px;font-weight:700;letter-spacing:.5px;margin:5px 0 1px;color:#e8dcc4}',
+      '.bs-map{display:block;max-width:100%;margin:5px 0 4px -9px;padding:2px 34px 2px 8px;font-family:inherit;cursor:pointer;border:1px solid #2b3a49;border-radius:4px;-webkit-appearance:none;appearance:none;',
+      '  background:rgba(255,255,255,.03) url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%278%27%3E%3Cpath d=%27M1 1l5 5 5-5%27 fill=%27none%27 stroke=%27%23c8a060%27 stroke-width=%271.6%27/%3E%3C/svg%3E") no-repeat right 11px center}',
+      '.bs-map:hover,.bs-map:focus{border-color:#c8a060;outline:none}.bs-map option,.bs-map optgroup{font-size:13px;font-weight:400;background:#121a22;color:#e8dcc4}.bs-map optgroup{color:#c8a060;font-weight:700}',
       '.bs-sub{font-size:12px;color:#8a9dad;font-style:italic}',
       '.bs-keys{font:10px/1.7 ui-monospace,Menlo,monospace;color:#6f8598;text-align:right;white-space:nowrap}',
       '.bs-body{display:grid;grid-template-columns:1fr 1fr;flex:1;min-height:0}',

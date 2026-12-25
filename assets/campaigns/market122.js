@@ -484,8 +484,8 @@
       { a: 'arnhem', b: 'velp', kind: 'road', km: 6 }, { a: 'oosterbeek', b: 'velp', kind: 'track', km: 9, cap: 1 }, { a: 'heaths', b: 'ede', kind: 'track', km: 8 }, { a: 'oosterbeek', b: 'ede', kind: 'track', km: 13, cap: 1 },
     ],
     bridges: {
-      son: { name: 'the canal bridge at Son', guard: 'son', wired: { 2: 0.85 }, bailey: { side: 1, nights: 1, by: ['irish', 'grenadier', 'coldstream', 'welsh', 'northumbrian'], what: 'a Bailey bridge' } },
-      veghel: { name: 'the bridges at Veghel', many: true, guard: 'veghel', wired: { 2: 0.5 }, bailey: { side: 1, nights: 1, what: 'a Bailey bridge' } },
+      son: { name: 'the canal bridge at Son', guard: 'son', wired: { 2: 0.85 }, bailey: { side: 1, nights: 1, forced: 2, by: ['irish', 'grenadier', 'coldstream', 'welsh', 'northumbrian'], what: 'a Bailey bridge' } },
+      veghel: { name: 'the bridges at Veghel', many: true, guard: 'veghel', wired: { 2: 0.5 }, bailey: { side: 1, nights: 1, forced: 2, what: 'a Bailey bridge' } },
       grave: { name: 'the Maas bridge at Grave', guard: 'grave', wired: { 2: 0.08 }, bailey: { side: 1, nights: 3, what: 'a Bailey bridge' } },
       nijmegen: { name: 'the road bridge at Nijmegen', guard: 'nijmegen', wired: { 2: 0.12 }, ban: { 2: 'It is not to be blown: Army Group B wants it whole for the counter-attack.' }, bailey: { side: 1, nights: 3, what: 'a Bailey bridge' } },
       arnhem: { name: 'the Rhine bridge at Arnhem', guard: 'arnhem', wired: { 2: 0.1 }, bailey: { side: 1, nights: 3, what: 'a Bailey bridge' } },

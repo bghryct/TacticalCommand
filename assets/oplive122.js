@@ -37,6 +37,13 @@
   // WHICH MAP
   // ---------------------------------------------------------------------------
   function mapIndex(name) { var M = L.G ? L.G.MAPS : []; for (var i = 0; i < M.length; i++) if (M[i].name === name) return i + 1; return 0; }
+  /** A BRIDGE, FOR THE MAP THAT HAS IT ON ITS GROUND. While a campaign's battle loads, the map asks `OpLive122.bridge('son')`: { st: 'up' | 'blown' | 'bailey',
+   *  blow: do the men who hold it mean to blow it }; null when the map is played by itself. What the field then does to it the map writes down in
+   *  `game.bridge122 = { son: 'blown' }` ('up': it was wired and has been saved), and the campaign goes by that and throws no dice for it. */
+  function bridge(k) {
+    var st = L.on && L.on.st, S = st && (st.bridges || {})[k], B = S && A().get(st.op).B[k];
+    return B ? { st: S.st, blow: A().charge(st, k, st.nodes[B.guard].side) === true } : null;
+  }
   /** `Op122.maps`: the map for a battle, or null. */
   function mapFor(own, place, b) {
     var M = L.G ? L.G.MAPS : [], c = [], rule = {};
@@ -263,7 +270,7 @@
     g.campaign = { op122: st.op };
     g.playerTeam = p;
     g.campaignDeploy = function () {};                         // the map's own men stay away
-    L.loading = true;
+    L.loading = true; g.bridge122 = null;
     try { g.loadMap(mi); } finally { g.campaignDeploy = null; L.loading = false; }
     g.weatherAuto = false;
     if (g.setWeather) g.setWeather(b.wx || 'overcast');
@@ -829,7 +836,7 @@
     var why = r.why || '', up = b.sides[att].some(function (id) { return left[id] && Object.keys(left[id]).some(function (k) { return left[id][k].length > 0; }); });
     if (won === def && !r.gone && ground[att - 1] >= A().FOOT && ground[att - 1] > (b.g0[att - 1] | 0) && !(g.mission122 && g.mission122.type === 'ambush')) { if (up) { won = 0; why = why.replace(/ The position holds\.$/, ''); } else ground = att === 1 ? [0, O] : [O, 0]; }
     if (r.gone) ground = r.gone === 1 ? [0, O] : [O, 0];                     // who left has left all of it
-    return { won: won, g: ground, left: left, kills: kills, how: r.how || '', why: why, mins: Math.max(1, Math.round((r.clock || g.battleClock || 0) / 60)) };
+    return { won: won, g: ground, left: left, kills: kills, bridge: g.bridge122 || null, how: r.how || '', why: why, mins: Math.max(1, Math.round((r.clock || g.battleClock || 0) / 60)) };
   }
   /** What it did goes into the campaign and into the save, once. */
   function count(g, kind) {
@@ -940,5 +947,5 @@
     return true;
   }
 
-  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, quit: quit, again: again, leaveOff: leaveOff, ends: ends, parted: parted, rims: rims, letOut: letOut, pieces: pieces, ruleOf: ruleOf, kindOf: kindOf, indoors: indoors, wings: wings, attack: attack, gridN: gridN, cell: function (i) { return L.G.cellCenter(i); }, backward: backward, DAY: DAY, asTheyAre: asTheyAre, LOAD: LOAD, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
+  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, quit: quit, again: again, leaveOff: leaveOff, ends: ends, parted: parted, rims: rims, letOut: letOut, pieces: pieces, ruleOf: ruleOf, kindOf: kindOf, indoors: indoors, wings: wings, attack: attack, gridN: gridN, cell: function (i) { return L.G.cellCenter(i); }, backward: backward, DAY: DAY, asTheyAre: asTheyAre, LOAD: LOAD, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, bridge: bridge, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
 })();

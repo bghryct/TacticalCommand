@@ -1302,6 +1302,8 @@
     }
     return null;
   }
+  /** (round 122, main, `backHome122`) …for a section of the ordinary commander that has to give ground: the nearest place behind it that those who press it do not see. */
+  D.hiddenFor122 = function (g, r, T, R) { return hidden(g, r, eyesOn(g, { team: T, kind: 'withdraw', pts: [{ x: r.cx, z: r.cz }] }, r.cx, r.cz), R); };
   /** Stopped in the open, each man without cover digs; none while he shoots or is held flat. */
   function scrape(g, r) {
     var S = g.structures;
@@ -1455,8 +1457,10 @@
         else if (q.live.every(function (u) { return u.def.vehicle; })) { if (hy(q.cx - e.x, q.cz - e.z) < 8) stay(g, q, 'the objective'); else send(g, a, run, q, Math.min(tot, q.s + X.STRIDE_C), { kind: 'bound' }); }   // no men on foot to rush it: the tanks drive onto it
         else g._squadTask(q, 'assault', e.x, e.z, { r: e.r });
       });
-      if (near && quiet(g, a, run, e.x, e.z, e.r + 4)) { event(g, a, run, 'taken'); run.state = 'done'; return; }
-      if (run.t - run.inT > 200 && !near) { run.state = 'fire'; run.fireT = run.t; run.softT = null; run.scT = null; }     // it has not got in: fire again, and then again in
+      // (`drill122`) …and nobody is at the door of a house of it: quiet is not taken
+      var atIt = g.drill122 === true && window.Buildings122.atWork(g, man);
+      if (near && quiet(g, a, run, e.x, e.z, e.r + 4) && (!atIt || (e.flag && e.flag.owner === a.team))) { event(g, a, run, 'taken'); run.state = 'done'; return; }
+      if (run.t - run.inT > 200 && !near && !atIt) { run.state = 'fire'; run.fireT = run.t; run.softT = null; run.scT = null; }     // it has not got in: fire again, and then again in
     },
     /** To the firing position, and the target's heads kept down: on what is seen there, and on the place itself while the
      *  others cross to it. Lifted beyond when they are near it. */

@@ -311,8 +311,8 @@
         2: [r(-300, -425, -80, -215, true), r(-230, -640, 95, -425, true), r(-92, -426, 24, -296), r(-150, -700, 170, -585, true), r(-48, -780, 100, -640, true), r(-62, 250, 62, 480, true), r(-430, 370, -60, 560), r(-1130, 60, -1010, 320, true), r(-1140, -390, -1005, -20, true)],
       },
       forces: {
-        1: { id: 'uk_rifle_44', name: 'Grenadier Guards, with the 505th Parachute Infantry', att: { uk_sherman: 2, uk_mmg: 1, uk_3in: 1, uk_piat: 1, uk_re: 1, uk_6pdr: 1, uk_snip: 1 } },
-        2: { id: 'ger_ss_44', name: 'Kampfgruppe Euling', str: 0.6, att: { ger_88: 1, ger_f20: 1, ger_8cm: 2, ger_pion: 2, ger_smgs: 2, ger_schreck: 1, ger_snip: 1 } },
+        1: { id: 'uk_rifle_44', name: 'Grenadier Guards, with the 505th Parachute Infantry', att: { uk_sherman: 2, uk_plt: 1, us_plt: 1, uk_mmg: 1, uk_3in: 1, uk_piat: 1, uk_re: 1, uk_6pdr: 1, uk_snip: 1 } },
+        2: { id: 'ger_ss_44', name: 'Kampfgruppe Euling', str: 0.5, att: { ger_88: 1, ger_f20: 1, ger_8cm: 1, ger_pion: 1, ger_smgs: 1, ger_schreck: 1, ger_snip: 1 } },
       },
     },
     terrain: lay,

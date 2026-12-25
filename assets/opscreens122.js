@@ -414,6 +414,7 @@
   /** What a battle has left of battlegroup `id`, in words. */
   function shape(st, X, id) {
     var g = st.groups[id], n, h; if (!g || !g.force) return '';
+    if (g.st === 'gone') { n = g.end && g.end.how === 'captured' ? g.end.men : 0; return X.G[id].name + ' is gone' + (n > 1 ? ': the ' + n + ' men who were left are prisoners.' : n ? ': the last man is a prisoner.' : '.'); }
     n = Op().menIn(g.force); h = Op().health(g.force);
     return X.G[id].name + ': ' + (n ? many(n, 'man', 'men') : 'nobody') + ' fit to fight. ' + (h > 0.75 ? 'Ready for another day.' : h > 0.45 ? 'Worn down: it can hold, but an attack would be hard.' : h > 0.15 ? 'Weak: rest it, or bring it up to strength.' : 'Finished, until replacements come.');
   }
