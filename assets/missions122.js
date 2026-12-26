@@ -873,7 +873,7 @@
 
   /** Back to the first minute (a restart fights the same mission again). */
   function reset(m) {
-    m.st = null; m.cur = null; m.log = []; m.ag = null; m.pats = null; m.lostT = null; m._tv = null; m._hl = null; m.hs = null; m.taken = 0; m.houseN = 0; m.houseFail = 0; m.fireIn = 0; m.houseHad = 0; m.fought = 0; m.houseBack = 0; m.houseDrop = 0; m.shells = 0; m.houseShells = 0; m.tankFire = 0; m.plans = 0; m.planEnd = null; m.gunLaid = 0; m.gunAt = 0; m.gunAim = 0; m.gunShift = 0; m.ld = null; m.lane = null; m.laneOK = false; m.laneT = 0; m.bt = null; m.bounds = 0; m.flanks = 0; m.jockey = 0; m._watch = null; m.col = null; m.colA = null; m.through = false; m.holeT = null; m.home = false; m.resPicked = false; m.keepCtr = 0;
+    m.st = null; m.cur = null; m.log = []; m.ag = null; m.pats = null; m.lostT = null; m._tv = null; m._hl = null; m.wave = null; m.hs = null; m.seek = null; m.found = null; m.taken = 0; m.houseN = 0; m.houseFail = 0; m.fireIn = 0; m.houseHad = 0; m.fought = 0; m.houseBack = 0; m.houseDrop = 0; m.shells = 0; m.houseShells = 0; m.tankFire = 0; m.plans = 0; m.planEnd = null; m.gunLaid = 0; m.gunAt = 0; m.gunAim = 0; m.gunShift = 0; m.ld = null; m.lane = null; m.laneOK = false; m.laneT = 0; m.bt = null; m.bounds = 0; m.flanks = 0; m.jockey = 0; m._watch = null; m.col = null; m.colA = null; m.through = false; m.holeT = null; m.home = false; m.resPicked = false; m.keepCtr = 0;
     m.ctrs = 0; m.asl = 0; m.smokes = 0;
     (m.lines || []).forEach(function (l) { l.from = null; l.to = null; l.why = null; l.str = null; });
     m.objectives.forEach(function (o) { if (o.kind === 'op') { o.reached = 0; o.want = 0; } });
@@ -1047,11 +1047,11 @@
         var th = m.objectives.filter(function (o) { return o.own === m.dt; }).length || m.objectives.length;
         var what = r.key ? (r.need > 1 ? k + ' and ' + (r.need - 1) + ' more of the ' : k + ', of the ') : r.need + ' of the ';
         return a ? 'You win by holding ' + what + th + ' objectives they hold now, all at once, for ' + hm + ' minutes inside ' + c + '.' + (graded(A.game) ? ' Short of that, most of them at the end is a small victory, and a foothold is nobody’s battle.' : '')
-          : 'You win if they never have ' + what + th + ' objectives you hold now, all at once, for ' + hm + ' minutes before ' + c + ' are up.';
+          : 'You win if they never have ' + what + th + ' objectives you hold now, all at once, for ' + hm + ' minutes before ' + c + ' are up.' + (graded(A.game) ? ' Most of them in their hands at the end is a small victory for them, a foothold nobody’s battle.' : '');
       }
       case 'keep': return a ? 'You win by taking ' + k + ' and holding it for ' + r.holdS + ' seconds inside ' + c + '.' : 'You win if ' + k + ' is still yours when ' + c + ' are up.';
-      case 'exit': return a ? 'You win by getting ' + Math.round(r.frac * 100) + '% of your force off the ' + dirName(m, m.at) + ' edge inside ' + c + '.'
-        : 'You win if fewer than ' + Math.round(r.frac * 100) + '% of them get off the ' + dirName(m, m.at) + ' edge in ' + c + '.';
+      case 'exit': return (a ? 'You win by getting ' + Math.round(r.frac * 100) + '% of your force off the ' + dirName(m, m.at) + ' edge inside ' + c + '.'
+        : 'You win if fewer than ' + Math.round(r.frac * 100) + '% of them get off the ' + dirName(m, m.at) + ' edge in ' + c + '.') + (graded(A.game) ? ' With half of those out it is nobody’s battle.' : '');
       case 'column': return a ? 'You win by getting half the column off the ' + dirName(m, m.at) + ' edge.' : 'You win by stopping more than half the column' + (r.stay ? ' from the houses you hold. Stay in them: nobody leaves when it is over.' : ' and getting ' + Math.round(r.away * 100) + '% of your own men away.');
       case 'delay': return a ? 'You win by reaching their last position inside ' + c + ', or by catching half their force before it gets away.'
         : 'You win if they have not reached your last position when ' + c + ' are up, with at least half your force still in being.';
@@ -1734,7 +1734,11 @@
     // for, nor while hardly anybody is left to stop it. The player's own goes on for as long as he likes: he has more men to call.
     if (!r && (kind === 'take' || kind === 'keep' || kind === 'link') && st.str0[m.at] > 0) {
       var got9 = m.objectives.filter(function (o) { var v = o.kind === 'flag' && game.victoryPoints[o.i]; return v && o.own === m.dt && v.owner === m.at; }).length;
-      if ((power(game, m.at) + st.out[m.at]) / st.str0[m.at] >= 0.4 || coming(game, st, now) || unopposed(game, m, m.at) || hasGround(game, m)) st.spent = 0; else if (!st.spent) { st.spent = now || 0.01; note(m, game, 'attack spent', { got: got9 }); }
+      if ((power(game, m.at) + st.out[m.at]) / st.str0[m.at] >= 0.4 || coming(game, st, now) || unopposed(game, m, m.at) || hasGround(game, m)) st.spent = 0; else if (!st.spent) {
+        st.spent = now || 0.01; note(m, game, 'attack spent', { got: got9 });
+        // (the player is told: his sections dig in by themselves from here on, and every one of them read "Holding where it stands" without a word why)
+        if (m.at === game.playerTeam && !(now - (st.spentSaid == null ? -999 : st.spentSaid) < 300)) { st.spentSaid = now; var n9 = game.units.filter(function (u) { return u.team === m.at && fit(u); }).length; say(game, m.at, 'The attack is spent: ' + n9 + ' of yours still fight. They dig in where they stand. Order them on yourself, or call for more men'); }
+      }
       if (st.spent && m.at !== game.playerTeam && !st.hold && !st.link && now - st.spent > (got9 ? 240 : 60)) r = (kind === 'take' && partOf(game, m, st, 'The attack is spent. ')) || { team: m.dt, how: 'broken off', text: got9 ? 'The attack is spent. It has ' + got9 + ' of the objectives it was sent for and cannot go on.' : 'The attack has broken off. It took nothing.' };
     }
     // a force destroyed to the last man ends any battle
@@ -1828,6 +1832,7 @@
     if (!m || !u || !u.def || u.team !== m.at || !(u.def.vehicle || isGun(u))) return;
     m.shells = (m.shells || 0) + 1;
     if (m.hs && m.hs.some(function (h) { return h.st !== 'taken' && hyp(h.x - x, h.z - z) < h.rad + 2.5; })) m.houseShells = (m.houseShells || 0) + 1;
+    if (m.hsB && m.hs) m.hs.forEach(function (h) { if (h.wantT == null || hyp(h.x - x, h.z - z) >= h.rad + 2.5) return; if (h.shW !== h.wantT) { h.shW = h.wantT; h.shN = 0; } h.shN++; });      // (round 122, `shellFirst122`) five since it was wanted, whoever's gun it is, and it is shelled (`ready`)
   }
   /** …AND WHERE ON IT: a window on the side he can see, one storey after another from the ground up (FM 17-33: the tank fires
    *  the infantry into the house, floor by floor). World point and height, or null. */
@@ -2207,9 +2212,9 @@
     }
     var there = 0;
     for (var i = 0; i < men.length; i++) {
-      var u = men[i], s = gl.s[i % gl.s.length] || gl;
+      var u = men[i], s = (gl.m && gl.m.get(u)) || gl.s[i % gl.s.length] || gl;
       if (u.embarkedIn || u.immobilized || u.garrison || u.ccState === 'routed') { there++; continue; }
-      if (hyp(u.pos.x - s.x, u.pos.z - s.z) < (u.def.vehicle ? 7 : 3.2) || (u._m122At && hyp(u.pos.x - u._m122At.x, u.pos.z - u._m122At.z) < 2 && hyp(s.x - u._m122At.gx, s.z - u._m122At.gz) < 2)) { there++; if (u._m122Go) arrive(game, u, t); continue; }
+      if (hyp(u.pos.x - s.x, u.pos.z - s.z) < (u.def.vehicle ? 7 : gl.tol || 3.2) || (u._m122At && hyp(u.pos.x - u._m122At.x, u.pos.z - u._m122At.z) < 2 && hyp(s.x - u._m122At.gx, s.z - u._m122At.gz) < 2)) { there++; if (u._m122Go) arrive(game, u, t); continue; }
       if (u.path.length && now < (u._m122Go || 0)) continue;
       if (now - (u._m122P == null ? -99 : u._m122P) < 1.3) continue;
       if (u._cc && u._cc().rank >= 3 && u._cc().rank < 6) continue;      // face down: he goes when it lifts
@@ -2230,10 +2235,11 @@
   /** A WAY THAT WAS LOOKED FOR (`wayHome`), walked as it was found: every man down to the door it leaves by, then point by point. His own search
    *  would take the shortest route, and from a house on the enemy's street that is the street. */
   function walkWay(game, rec, t) {
-    var W = t.way, P = W.pts, now = game.time, men = rec.live, end = P[P.length - 1], there = 0;
+    var W = t.way, now = game.time, men = rec.live, there = 0;
     men.forEach(function (u) {
+      var P = (W.per && W.per.get(u)) || W.pts, end = P[P.length - 1];      // (round 122, `wayIn122`: each has his own place in the file)
       if (u.embarkedIn || u.immobilized || u.garrison || u.ccState === 'routed') { there++; return; }
-      if (hyp(u.pos.x - end.x, u.pos.z - end.z) < 4.5) { there++; if (u._m122Go) arrive(game, u, t); return; }
+      if (hyp(u.pos.x - end.x, u.pos.z - end.z) < (W.per ? 1.6 : 4.5)) { there++; if (u._m122Go) arrive(game, u, t); return; }
       if (u.path.length && now < (u._m122Go || 0)) return;
       if (now - (u._m122P == null ? -99 : u._m122P) < 1.3) return;
       if (u._cc && u._cc().rank >= 3 && u._cc().rank < 6) return;        // face down: he goes when it lifts
@@ -2243,6 +2249,7 @@
       loosen(u);
       // the point of it nearest to him; a man still in the house goes to its door, whatever lies nearer through the wall
       var k = 0, bd = 1e9; P.forEach(function (p, n) { var d = hyp(p.x - u.pos.x, p.z - u.pos.z); if (d < bd) { bd = d; k = n; } });
+      if (W.next && k + 1 < P.length && hyp(P[k + 1].x - u.pos.x, P[k + 1].z - u.pos.z) <= hyp(P[k + 1].x - P[k].x, P[k + 1].z - P[k].z)) k++;      // (round 122, `wayIn122`) past it already
       if ((u.lvl | 0) > 0 || (W.house && houseAt(game, u.pos.x, u.pos.z) === W.house)) k = 0;
       u._setPathTo(P[k].x, P[k].z, 0);
       if (!u.path.length && hyp(P[k].x - u.pos.x, P[k].z - u.pos.z) > 1.6) return;
@@ -2926,8 +2933,11 @@
     if (!m.col) {
       // THE ORDER OF MARCH: scouts and a tank or two in front, then the infantry, the rest of the armour and the guns
       var rk = function (r) { return r.arm === 'recon' ? 0 : r.arm === 'armour' ? 1 + (r.live[0].def.capacity ? 3 : 0) : r.arm === 'rifle' || r.arm === 'assault' ? 2 : 4; };
-      m.col = C.recs.slice().sort(function (a, b) { return rk(a) - rk(b) || hyp(a.cx - R[0].x, a.cz - R[0].z) - hyp(b.cx - R[0].x, b.cz - R[0].z); }).map(function (r) { return r.sq; });
       m.colA = alongOf(R);
+      // (round 122, OOSTERBEEK's find: `colHead122`) THE HEAD OF THE COLUMN IS WHO STANDS FURTHEST ALONG THE ROAD, as `depColumn` has placed them. Measured from the road's beginning the LAST
+      // troop was number one, the real head kept its distance behind it, and on a road nobody can leave sixteen tanks stood there till the clock ran out (Neerpelt).
+      var far = function (r) { var i = routeIdx(m, r.cx, r.cz); return i.d < 60 ? m.colA[i.i] : -i.d; };
+      m.col = C.recs.slice().sort(g.colHead122 === true ? function (a, b) { return far(b) - far(a); } : function (a, b) { return rk(a) - rk(b) || hyp(a.cx - R[0].x, a.cz - R[0].z) - hyp(b.cx - R[0].x, b.cz - R[0].z); }).map(function (r) { return r.sq; });
     }
     // (the order of march is the living's: with the leading sections dead everybody kept his distance from nobody, seventeen minutes long)
     var hit = st.sprung && now - st.sprung < 240 && near(K, C.cx, C.cz, 120) > 0, order = m.col.filter(function (sq) { return C.recs.some(function (r) { return r.sq === sq; }); }), len = m.colA[m.colA.length - 1];
@@ -3198,6 +3208,533 @@
     if (C.g.worn122 === true) (C.m.hs || []).forEach(function (h) { if (!h.by) return; if (h.by._m122 && h.by._m122.hs === h) h.by._m122.hs = null; h.by = null; C.m.houseFree = (C.m.houseFree || 0) + 1; });
     return false;
   }
+  /** AN ATTACK THAT COSTS TOO MUCH STOPS (`game.breakOff122`). A section went on at a held house until it had lost nearly half, was given the next house in the
+   *  same second, and went on so to its last man (Arnhem's bridge, seed 7: three sections of eleven gone to a man, 78 of 138 in ten minutes); what was too weak to
+   *  assault stood in the street sixty to a hundred metres before the windows, "behind the platoon", and a quarter of all the dead fell there. A commander stops
+   *  before that and lets his guns work: a rush that has lost LOST of its men, with nobody in the house yet, goes back into a house nobody holds, stays there REST seconds, and
+   *  the house it failed at is not tried again until it has had SHELL seconds of the guns' fire (or WAIT seconds have gone by, where no gun bears on it). At half
+   *  its first strength a section fires from cover and is sent into no more houses. Whoever is not fit to assault keeps out of sight of the windows.
+   *  STORM (`game.shellFirst122`): so many houses are stormed at a time. A house was given to every section there was, four in the first minute and eleven in the first five: 63 of 84 attackers and 53 of 85
+   *  defenders fell in the first quarter of an hour, and then forty men were left on either side for the rest of it (Arnhem, seeds 7 and 109). Two, and everybody else fires them in or keeps under cover.
+   *  IN WAVES (`game.breakOff122`). The attack had no end: section after section went in until there was nobody left who could, 57 and 62 % of them in twenty minutes, whatever their way and however well covered
+   *  (round r_). No company commander does that. He attacks, and when WAVE of the men he began with are down since this attack began he calls it off: whoever is not in his house by then goes back under cover,
+   *  and for PAUSE seconds only the guns, the mortars and the machine guns work. Then the next one. When CULM of them are gone he attacks no more: he holds what he has and leaves the rest to his guns. */
+  var BACK = { LOST: 0.67, REST: 45, SHELL: 25, WAIT: 120, SEEN: 75, REACH: 48, NEAR: 95, STORM: 2, WAVE: 0.1, CULM: 0.28, PAUSE: 300 };
+  /** Whoever of it is still on the rush, at the door or on his way to a window of that house is let go of it: an assault is on the MEN (`Unit._assault`), and went on whatever the section was told. */
+  function recall(r, who) {
+    r.live.forEach(function (u) {
+      if (u.def.vehicle || u._playerAssault || (who && !who(u))) return;
+      if (u._assault) { u.explicit = false; u._lastOrderT = -99; }
+      u._assault = null; u._stack = null; u._strSpot = null; u._bound = null; u.hold = false; u.path = []; u._m122Go = 0; u._m122At = null; u._m122P = null; u._releaseMove();
+    });
+    r.sq._m122S = null;
+  }
+  /** The houses a section may be given (as in `doClear`, the next houses): only for one of these does it wait. */
+  function mayTake(h, r, toVp) { var d = hyp(h.x - r.cx, h.z - r.cz); return !!(h.foe || h.sus) && d <= (h.foe ? 88 : 60) && toVp(h.x, h.z) <= Math.max(toVp(r.cx, r.cz) + 22, 36); }
+  /** MAY IT BE RUSHED (`game.shellFirst122`)? A house he is not known or said to be in at any time; one he holds when it has had SHELL seconds of the guns' fire; and where no gun, tank or
+   *  mortar can reach it, WAIT seconds after it was first wanted, under machine-gun fire on its windows, with smoke; twice as long while a tank is laid on it or on its way to a place from where it can be. */
+  function ready(h, now) { return !(h.foe || h.sus) || h.shelled >= BACK.SHELL || (h.wantT != null && h.shW === h.wantT && h.shN >= 5) || (h.wantT != null && now - h.wantT > BACK.WAIT * (h.tk ? 2 : 1)); }
+  function breakOff(C, r, h) {
+    var j = J(r), now = C.g.time, m = C.m;
+    h.n = (h.n || 0) + 1; h.st = 'failed'; h.at = now + BACK.WAIT; h.by = null; h.wantT = now; h.shelled = 0;
+    j.hs = null; j.back = { t: now, q: null };
+    m.brokeOff = (m.brokeOff || 0) + 1; note(m, C.g, 'broke off', { n: m.brokeOff, s: +h.s.toFixed(0), left: r.live.length });
+    if (r.sq._task && r.sq._task.kind === 'assault') r.sq._task = null;
+    recall(r); smoke(C, r, h.x, h.z);
+  }
+  /** Is a wave on (`BACK`, in waves)? Counted in men on foot, all sections of his; who joins later counts from then on. */
+  function waves(C, foot) {
+    var m = C.m, g = C.g, now = g.time, w = m.wave, men = 0;
+    C.recs.forEach(function (r) { if (r.arm !== 'armour' && !gunRec(r)) men += r.live.length; });
+    if (!w) w = m.wave = { n: 1, on: true, over: false, t: now, men0: men, at: men, last: men };
+    if (men > w.last) { w.men0 += men - w.last; w.at += men - w.last; } w.last = men;
+    if (w.on && men <= w.at - w.men0 * BACK.WAVE) {
+      w.on = false; w.t = now; w.over = men <= w.men0 * (1 - BACK.CULM); note(m, g, w.over ? 'no more attacks' : 'attack called off', { n: w.n, men: men, of: w.men0 });
+      foot.forEach(function (r) {
+        var j = J(r), h = j.hs, d = r.sq._dr122, inn = 0; if (!h) return;
+        r.live.forEach(function (u) { if (u._strSpot != null && hyp(u.pos.x - h.x, u.pos.z - h.z) < h.rad + 2) inn++; });
+        if (inn >= 2 || (d && d.b && d.b.id === h.id && !d.over && (d.phase === 'in' || d.phase === 'held'))) return;      // (they are in: they finish it)
+        h.by = null; j.hs = null; j.at = null; j.road = null; j.back = { t: now, q: null }; if (r.sq._task && r.sq._task.kind === 'assault') r.sq._task = null;
+        recall(r); if (!C.hid || !C.hid(r)) smoke(C, r, h.x, h.z);      // (`C.hid`, of `wayIn122`: who lies out of his sight needs none)
+      });
+    } else if (!w.on && !w.over && now - w.t >= BACK.PAUSE) { w.on = true; w.n++; w.at = men; w.t = now; note(m, g, 'next attack', { n: w.n, men: men }); }
+    return w.on;
+  }
+  /** Does it keep under cover: back from a rush a moment ago, or at half its first strength? */
+  function spent(C, r) { var j = J(r); return !!(j.back && C.g.time - j.back.t < BACK.REST) || r.live.length * 2 <= (j.n0 || 0); }
+  /** A HOUSE NOBODY HOLDS to go back to: near, on its own side rather than nearer the objective, one of ours before a strange one, with none of them known beside it. */
+  function shelter(C, r, all, vp) {
+    var best = null, bk = 1e9, r0 = hyp(r.cx - vp.x, r.cz - vp.z);
+    all.forEach(function (q) {
+      if (q.foe || q.st === 'failed' || (q.sus && q.st !== 'taken')) return;
+      var d = hyp(q.x - r.cx, q.z - r.cz) - q.rad; if (d > BACK.REACH) return;
+      var k = Math.max(0, d) + Math.max(0, r0 - hyp(q.x - vp.x, q.z - vp.z)) * 1.5 - (q.st === 'taken' ? 15 : 0);
+      C.K.forEach(function (e) { if (hyp(e.x - q.x, e.z - q.z) < q.rad + 8) k += 25; });
+      if (k < bk) { bk = k; best = q; }
+    });
+    return best;
+  }
+  /** THE FLOOR OF THAT HOUSE, the middle of it first, looked at again when it is half a minute old. Under cover is under a roof: the order used to draw a loose formation round the middle of the
+   *  house, and it counted a section as in when it was within twenty metres of the walls. Of the men "back under cover" 18 % were, of those "waiting for the guns" 56, and in four battles 81 of 304
+   *  dead of the attack had been told to keep back, 67 of them in the street (Arnhem, seeds 7 and 109). */
+  function roomsOf(C, q) {
+    var now = C.g.time, B = window.Buildings122, b, R = [];
+    if (q.rooms && now - q.roomsT < 30 && now >= q.roomsT) return q.rooms;
+    b = B && B.buildingAt ? B.buildingAt(q.x, q.z, 3) : null;
+    if (b && b.id === q.id && b.cells) b.cells.forEach(function (c) { if (B._stands(C.g, c.x, c.z, 0)) R.push({ x: cc(c.x), z: cc(c.z) }); });
+    R.sort(function (a, d) { return hyp(a.x - q.x, a.z - q.z) - hyp(d.x - q.x, d.z - q.z) || a.x - d.x || a.z - d.z; });
+    q.roomsT = now; return (q.rooms = R);
+  }
+  /** Its orders while it keeps back: into that house, and to its windows. False: there is no such house (it holds where it is, as before). */
+  function keepBack(C, r, all, vp, label) {
+    var j = J(r), b = j.back || (j.back = { t: -999, q: null }), now = C.g.time, B = window.Buildings122;
+    if (r.live.some(function (u) { return u._assault && !u._playerAssault; })) recall(r);
+    if (C.held && !b.in && !(b.q && b.base === b.q.id)) {      // (round 122, `wayIn122`) none of his windows looks here: it lies there; one does: to the nearest place where none does, no run through the street to a house
+      if (haven(C, r, label || 'under cover')) { b.to = 'haven'; b.seen = now; b.out = null; return true; }
+      if (outOfSight(C, r)) { if (b.to !== 'hid') recall(r, function (u) { return hyp(u.pos.x - r.cx, u.pos.z - r.cz) < 8; }); b.to = 'hid'; b.seen = now; b.out = null; C.m.keptHid = (C.m.keptHid || 0) + 1; return lieUp(C, r, label || 'under cover'); }
+      if (!b.out || now - b.outT > 10 || seenFrom(C, C.m, C.held, wc(b.out.x), wc(b.out.z))) { b.out = hideout(C, r); b.outT = now; }
+      if (b.out !== undefined) b.askT = null; else { C.m.hidLate = (C.m.hidLate || 0) + 1; if (b.askT == null) b.askT = now; if (now - b.askT < IN.ASK) { claim(C, r); return true; } }      // (not looked through yet: two seconds and a half, then into a house as before)
+      if (b.out) { if (b.to !== 'out' || now - b.seen > 5) { recall(r); C.m.toHide = (C.m.toHide || 0) + 1; veil(C, r); } b.to = 'out'; b.seen = now; eachTo(C, r, b.out.P, b.out.x, b.out.z, { mode: 'fast', then: 'watch', form: 'loose', label: 'Out of his sight' }); return true; }
+    }
+    if (!b.q || b.q.foe || (b.qT && now - b.qT > 90 && !b.in)) { b.q = shelter(C, r, all, vp); b.qT = now; b.in = false; }
+    if (!b.q) return false;
+    var q = b.q, R = roomsOf(C, q), S9 = R.length, inn = 0, isIn = function (u) { return S9 ? !!(B && B.inHouse(C.g, u, q.id)) : hyp(u.pos.x - q.x, u.pos.z - q.z) < q.rad + 5; };
+    // (an order that begins, or begins again: nobody finishes the march he was on, which led somewhere else)
+    if (b.to !== q.id || now - b.seen > 5) recall(r, function (u) { return !isIn(u); });
+    b.to = q.id; b.seen = now;
+    r.live.forEach(function (u) { if (isIn(u)) inn++; });
+    b.in = inn >= Math.ceil(r.live.length * (b.in ? 0.5 : 0.7));
+    if (!b.in) { go(C, r, q.x, q.z, { mode: 'fast', then: 'defend', form: 'loose', label: 'Back under cover' }); if (S9) r.sq._m122S = { x: q.x, z: q.z, n: r.live.length, s: R, tol: 0.9 }; }      // (each to a place in it, `marchTo`; within thirteen metres of it, as on a march, was outside the door)
+    else task(C, r, 'hold', q.x, q.z, { r: clamp(q.rad + 2, 6, 20), label: label || 'under cover', inPlace: true, house122: q.id });
+    C.m.keptBack = (C.m.keptBack || 0) + 1;
+    return true;
+  }
+  /** BY THE BACKS (`game.wayIn122`; only whoever attacks a last stand; FM 31-50 1944: covered routes, smoke on every street that has to be crossed, and across it at a run). A section was given a
+   *  house as the crow flies and sent there leg by leg, each leg the best of five directions within a radian of the straight line (`coveredLeg`), or along the shortest way, and at Arnhem half of the
+   *  attackers' dead fell on it, to men at windows 116 m off at the median. Measured (seeds 7 and 109, thirty approaches, the windows held at the start): the shortest way lies in sight for
+   *  112 and 123 m, the least-seen one for 36 and 65, and it is 6 and 13 % longer; what is left is one stretch of 36 and 54 m, and one screen of smoke hides all but its last steps. Laid by what
+   *  he only SUSPECTS (16 of 19 such houses are held) it is as good. So: over the ground and through the rooms a man can walk, from his place to the first door of a house he may take, a cell in
+   *  sight costs as much as SEEN out of it, DRY where no smoke is left for it (main: the shortest gap then). In sight is what a window of a house the enemy is known or said to be in has a line to
+   *  (three openings a side and storey stand for a house, four where the side is long, and always the two at the corners, which see farthest along the wall: of eight men shot from a house whose openings were said not to see them the window was another one; asked once for a house and a patch of two cells a side, and only where the search comes). EDGE: that much of the price
+   *  for a patch beside one in sight: nine men are thirty metres wide, and of 32 shot on their way 18 fell a few steps beside a way that was hidden itself. SHY: so many cells before the edge they halt.
+   *  THE BUDGET: one search at a time for a side, NODES cells or LINES lines of sight a slice, one slice a step (twenty a second), MOST cells in all; a section asks at most every NEXT seconds, every
+   *  AGAIN where nothing has changed, and a house that was too far or too open is not asked for again in NOT; at once only when he shows himself in a house that looks onto what is left of its way.
+   *  The rest of the price is the time it takes: the ground's speed, a room (ROOM), a doorway nine men go through one by one (DOOR); burning ground is not gone over. LEAD: the search leans toward
+   *  the houses, or it looked at half the town before it took the one gap there is (30 of its first 71 questions found nothing within the budget).
+   *  THE PACE. At a walk, leg after leg, a section made 0.5 to 0.9 m/s: nobody rests, and after three and a half minutes seven of nine were winded. A man runs for thirty-six seconds before he is, and
+   *  has his breath back after ten of standing still. So, bound by bound, as the manuals have it: LEG at a run, close up, breathe, on.
+   *  LEG: how far they go before they close up, counted as ground where a man runs freely (rubble takes him twice the time and the breath); the halt ends with three men of four up, or after UP
+   *  seconds from the first of them, and then they breathe: until two of three have it back (FRESH, a man's `fatigue`; he is "winded" from 0.6, and one who sets off again at 0.55 runs four seconds:
+   *  the first battle fought with these bounds was marched like that, winded from the end of the first one to the last, at 0.7 m/s), REST seconds at most. STUCK: so long without a step, and each finds his own way. OPEN: more than that in sight before the last stretch, LAST: a longer last stretch,
+   *  or RATIO times the straight distance: not this section's house. GAIN, PACE: so long on one leg, and the house is somebody else's.
+   *  AT THE START LINE they wait for the guns (LINE), and until fewer than `BACK.STORM` houses are being stormed; then smoke on the last stretch as on every other, and in; a storm that is not in after STORM
+   *  seconds is over. (LAST was a hundred and eighty metres, and no smoke on it: that belonged to HOUSE's drill, which is not in the package. The rush starts from the last cover and is eighty metres at most.) */
+  var IN = { LOOK: 75, SEEN: 12, DRY: 40, ROOM: 2.5, DOOR: 4, FENCE: 3, LEAD: 2, EDGE: 0.15, SHY: 3, LEG: 26, REST: 10, FRESH: 0.2, STUCK: 25, RATIO: 2.5, MIN: 40, OPEN: 30, LAST: 20, NODES: 160, LINES: 160, MOST: 24000, GAIN: 60, PACE: 3, AGAIN: 60, NEXT: 20, NOT: 180, FAR: 62, BASE: 50, PAIRS: 14, NEW: 4,
+    HIDE: 1600, STEPS: 22, HLINES: 1000, ASK: 2.5, PATCH: 5, OFF: 6, PUFF: 4.8, BOMB: 12, PUFFS: 3, SMOKE: 5, WAIT: 45, UP: 20, PAST: 5, FILE: 2.2, CLOSE: 1.25, TAIL: 12, INSIGHT: 5, FLEE: 45, NEAR: 14, LINE: 45, STORM: 180, MORE: 2, OLD: 150, SIDE: [[0, -1], [1, 0], [0, 1], [-1, 0]] };
+  /** What stands for house `h`: `eyes`, the openings somebody could look out of; `doors`, the cells before it from which a man steps into it; `map`, what is in sight of it (0 not asked, 1 yes, 2 no). */
+  function townOf(C, h) {
+    var g = C.g, now = g.time, B = window.Buildings122, S = g.structures, b, by = {}, G = A.grid();
+    if (h.eyes && now - h.eyesT < IN.OLD && now >= h.eyesT) return h;
+    h.eyesT = now; h.eyes = []; h.doors = []; h.map = new Int8Array((G >> 1) * (G >> 1)); h.on = {};
+    b = B && B.buildingAt ? B.buildingAt(h.x, h.z, 3) : null; if (!b || b.id !== h.id || !b.cells) return h;
+    B._spots(g, b).forEach(function (p) { var k = p.L * 4 + p.e; (by[k] = by[k] || []).push(p); });
+    Object.keys(by).forEach(function (k) { var L = by[k], n9 = L.length; (n9 > 6 ? [0, Math.floor(n9 / 3), Math.floor(n9 * 2 / 3), n9 - 1] : [0, n9 >> 1, n9 - 1]).filter(function (n, i, Z) { return Z.indexOf(n) === i; }).forEach(function (n) { var p = L[n]; h.eyes.push({ x: p.px, y: g.groundYAt(p.px, p.pz, p.L) + 0.4, z: p.pz, ox: p.ox, oz: p.oz, e: p.e }); }); });
+    b.cells.forEach(function (c) { if (!B._stands(g, c.x, c.z, 0)) return; IN.SIDE.forEach(function (d) { var x = c.x + d[0], z = c.z + d[1]; if (g._houseId119(x, z) !== h.id && footing(g, x, z) && S.canCross(x, z, 0, -d[0], -d[1])) h.doors.push(z * G + x); }); });
+    return h;
+  }
+  /** Does opening `w` look at (x, z), as far as its wall and the distance go? */
+  function faces(w, x, z) { var dx = x - w.ox, dz = z - w.oz, l = hyp(dx, dz) || 1, e = IN.SIDE[w.e]; return l <= IN.LOOK && (e[0] * dx + e[1] * dz) / l >= 0.2; }
+  /** Is the patch round cell (x, z) in sight of house `h`? `Q.lines` counts the lines of sight. */
+  function inSight(C, Q, h, x, z) {
+    var g = C.g, G = A.grid(), a = x >> 1, b = z >> 1, i = b * (G >> 1) + a, v = townOf(C, h).map[i];
+    if (!v) {
+      var px = (cc(a * 2) + cc(a * 2 + 1)) / 2, pz = (cc(b * 2) + cc(b * 2 + 1)) / 2, on = false;
+      if (hyp(px - h.x, pz - h.z) <= IN.LOOK + h.rad) for (var k = 0, y = g.terrain.heightAt(px, pz) + 0.31; k < h.eyes.length && !on; k++) if (faces(h.eyes[k], px, pz)) { var w = h.eyes[k]; Q.lines = (Q.lines || 0) + 1; on = !!g.sightClear(w.x, w.y, w.z, px, y, pz); }
+      v = h.map[i] = on ? 1 : 2;
+    }
+    return v === 1;
+  }
+  /** In sight of any of the houses in `F`; a man in a room is not. */
+  function seenFrom(C, Q, F, x, z) { var g = C.g; if (g.structures && g.structures.any && g.structures.has(x, z) && g._houseId119(x, z)) return false; for (var i = 0; i < F.length; i++) if (inSight(C, Q, F[i], x, z)) return true; return false; }
+  /** What a cell costs for being looked at: the price in sight, EDGE of it a patch beside one, nothing in a room. */
+  function expose(C, Q, x, z) {
+    var g = C.g, G = A.grid(); if (g.structures && g.structures.any && g.structures.has(x, z) && g._houseId119(x, z)) return 0;
+    if (seenFrom(C, Q, Q.F, x, z)) return Q.price;
+    for (var i = 0; i < 4; i++) { var a = x + IN.SIDE[i][0] * 2, b = z + IN.SIDE[i][1] * 2; if (a >= 0 && b >= 0 && a < G && b < G && seenFrom(C, Q, Q.F, a, b)) return Q.price * IN.EDGE; }
+    return 0;
+  }
+  /** Out of sight as it stands: the man in the middle of it, the first and the last. */
+  function outOfSight(C, r) {
+    var u = null, bd = 1e9; r.live.forEach(function (v) { var d = hyp(v.pos.x - r.cx, v.pos.z - r.cz); if (d < bd) { bd = d; u = v; } });
+    return !!C.held && [u, r.live[0], r.live[r.live.length - 1]].every(function (v) { return !v || !seenFrom(C, C.m, C.held, wc(v.pos.x), wc(v.pos.z)); });
+  }
+  /** Is (x, z) the floor of a house he may be in? */
+  function hisFloor(C, x, z) { var g = C.g, id = g.structures && g.structures.any && g.structures.has(x, z) ? g._houseId119(x, z) || 0 : 0; return !!id && C.held.some(function (h) { return h.id === id; }); }
+  /** ROOM FOR `n` MEN round cell (x0, z0), out of sight: a cell to a man and none beside another, as on a chessboard, eight metres apart (one bomb lay among six of nine men, fifteen metres from the
+   *  middle of them), each reached from the middle without coming out of cover. */
+  function hiddenPatch(C, x0, z0, n) {
+    var g = C.g, G = A.grid(), S = g.structures, on = S && S.any, seen = {}, L = [[x0, z0]], P = [], i, d; seen[z0 * G + x0] = 1;
+    for (i = 0; i < L.length && P.length < n; i++) {
+      var x = L[i][0], z = L[i][1]; if (!((x - x0 + z - z0) & 1)) P.push({ x: cc(x), z: cc(z) });
+      for (d = 0; d < 4; d++) {
+        var a = x + IN.SIDE[d][0], b = z + IN.SIDE[d][1], k = b * G + a;
+        if (seen[k] || Math.abs(a - x0) > IN.PATCH || Math.abs(b - z0) > IN.PATCH || !footing(g, a, b) || (on && !S.canCross(x, z, 0, IN.SIDE[d][0], IN.SIDE[d][1])) || hisFloor(C, a, b) || seenFrom(C, C.m, C.held, a, b)) continue;
+        seen[k] = 1; L.push([a, b]);
+      }
+    }
+    return P;
+  }
+  /** THE NEAREST PLACE NONE OF HIS WINDOWS LOOKS AT, by the steps a man takes to it, with room for most of them. Of 83 who fell in one attack 29 had been told to go back under cover and 20 to wait
+   *  behind the platoon: a run of a hundred metres down the street to the next empty house, or no such house and a halt in the middle of it (Arnhem, seed 7). One a little further that has no window
+   *  beside it is better; not at the foot of a wall he is behind (OFF). `undefined`: the lines of sight of this second are used up, ask again (what was asked is kept); null: there is none within STEPS cells of him. */
+  function hideout(C, r) {
+    var g = C.g, G = A.grid(), S = g.structures, on = S && S.any, m = C.m, u = middleOf(r), n = Math.min(6, r.live.length), first = null, L, seen = {}, i, d; if (!u) return null;
+    if (m.hidT !== g.time) { m.hidT = g.time; m.hidL = m.lines || 0; }
+    L = [[wc(u.pos.x), wc(u.pos.z), 0]]; seen[L[0][1] * G + L[0][0]] = 1;
+    for (i = 0; i < L.length && i < IN.HIDE; i++) {
+      if ((m.lines || 0) - m.hidL > IN.HLINES) return first || undefined;
+      var x = L[i][0], z = L[i][1], s = L[i][2]; if (s > IN.STEPS || (first && s > first.s + 5)) break;
+      if (!seenFrom(C, m, C.held, x, z) && !hisFloor(C, x, z) && !C.held.some(function (h) { return hyp(cc(x) - h.x, cc(z) - h.z) < h.rad + IN.OFF; })) {
+        var edge = IN.SIDE.some(function (e) { return seenFrom(C, m, C.held, x + e[0] * 2, z + e[1] * 2); });
+        if (!first || !edge) { var P = hiddenPatch(C, x, z, r.live.length); if (P.length >= n) { P = { x: cc(x), z: cc(z), s: s, P: P }; if (!edge) return P; first = P; } }
+      }
+      for (d = 0; d < 4; d++) { var a = x + IN.SIDE[d][0], b = z + IN.SIDE[d][1], k = b * G + a; if (seen[k] || !footing(g, a, b) || (on && !S.canCross(x, z, 0, IN.SIDE[d][0], IN.SIDE[d][1])) || (hisFloor(C, a, b) && !hisFloor(C, x, z))) continue; seen[k] = 1; L.push([a, b, s + 1]); }
+    }
+    return first;
+  }
+  /** The man of it who stands nearest its middle, on ground one can stand on. */
+  function middleOf(r) { var u = null, bd = 1e9; r.live.forEach(function (v) { if (v.downed || v.def.vehicle) return; var d = hyp(v.pos.x - r.cx, v.pos.z - r.cz); if (d < bd) { bd = d; u = v; } }); return u; }
+  /** Every man to the nearest of those places that is free, and he keeps it. */
+  function eachTo(C, r, P, x, z, o) {
+    var M = new Map(), left = P.slice(), t; r.live.forEach(function (u) { var b = -1, bd = 1e9; left.forEach(function (p, i) { var d = hyp(p.x - u.pos.x, p.z - u.pos.z); if (d < bd) { bd = d; b = i; } }); if (b >= 0) M.set(u, left.splice(b, 1)[0]); });
+    t = go(C, r, x, z, o); r.sq._m122S = { x: x, z: z, n: r.live.length, s: P, m: M, tol: 0.9 }; return t;
+  }
+  /** THE HOUSE IT KEEPS BACK IN: one choice, and it stays there until it is given a house to take. In seven attacks on the ring (Arnhem, seeds 7 and 109) as many men fell between the attacks and after the last one as in them (25 to 45 of 138), and three of four on a path: a section was sent out of his sight, then into a
+   *  house, then after the platoon, then out of his sight again because one man of it could be seen, a hundred and fifty times and more in a battle. So: the cheapest way through the ground from the middle of the section, a cell in his sight costs INSIGHT others, FLEE at most in all, to the first house with floor for them that he
+   *  is not in, NEAR and more from the ones he is in (across a street the men in the rooms were shot through the windows), and that is not full of others of ours; every man gets the cells to a room of his own, the rooms with a window last. `undefined`: the lines of sight of this second are used up (what was asked is kept); null: there is none. */
+  function refuge(C, r, lines) {
+    var g = C.g, G = A.grid(), S = g.structures, m = C.m, B = window.Buildings122, u = middleOf(r), n = r.live.length, need = Math.max(2, Math.ceil(n * 0.6)), Q = { k: [], v: [] }, cost = {}, par = {}, done = {}, by = {}, win = {}, occ = {}, best = 0, lim = IN.FLEE, i = 0, d, way, Z;
+    if (!u || !S || !S.any) return null;
+    if (m.hidT !== g.time) { m.hidT = g.time; m.hidL = m.lines || 0; }
+    C.recs.forEach(function (q) { if (q === r) return; q.live.forEach(function (v) { occ[wc(v.pos.z) * G + wc(v.pos.x)] = 1; }); var f = q.sq._m122 && q.sq._m122.haven; if (f && f.way && g.time - f.seen < 20) f.way.per.forEach(function (P) { var e = P[P.length - 1]; occ[wc(e.z) * G + wc(e.x)] = 1; }); });
+    var c0 = wc(u.pos.z) * G + wc(u.pos.x), fires = S.fires || []; cost[c0] = 0; par[c0] = -1; push(Q, 0, c0);
+    while (Q.k.length && i++ < IN.HIDE) {
+      if ((m.lines || 0) - m.hidL > lines) return undefined;
+      var c = pop(Q); if (done[c]) continue; done[c] = 1; var s = cost[c], x = c % G, z = Math.floor(c / G), id = S.has(x, z) ? g._houseId119(x, z) || 0 : 0; if (s > lim) break;
+      if (id && !occ[c] && (!S.overhead122 || S.overhead122(x, z, 0)) && !fires.some(function (f) { return Math.abs(f.gx - x) < 3 && Math.abs(f.gz - z) < 3; }) && !C.held.some(function (h) { return hyp(cc(x) - h.x, cc(z) - h.z) < h.rad + IN.NEAR; })) {
+        if (!win[id]) { win[id] = {}; var b9 = B && B.buildingAt ? B.buildingAt(cc(x), cc(z), 3) : null; if (b9 && b9.id === id && B._spots) B._spots(g, b9).forEach(function (p) { if (!p.L) win[id][wc(p.pz) * G + wc(p.px)] = 1; }); by[id] = []; by[id].in = 0; }
+        Z = by[id]; Z.push(c); if (!win[id][c]) Z.in++;
+        if (!best && Z.length >= need) { best = id; lim = Math.min(IN.FLEE + 8, s + 8); } if (id === best && Z.in >= n) break;
+      }
+      for (d = 0; d < 4; d++) {
+        var a = x + IN.SIDE[d][0], b = z + IN.SIDE[d][1], k = b * G + a, w; if (done[k] || !footing(g, a, b) || !S.canCross(x, z, 0, IN.SIDE[d][0], IN.SIDE[d][1]) || hisFloor(C, a, b)) continue;
+        w = s + (seenFrom(C, m, C.held, a, b) ? IN.INSIGHT : 1); if (cost[k] == null || w < cost[k]) { cost[k] = w; par[k] = c; push(Q, w, k); }
+      }
+    }
+    if (!best) return null;
+    Z = by[best].filter(function (c) { return !win[best][c]; }).concat(by[best].filter(function (c) { return win[best][c]; }));
+    way = { per: new Map(), pts: null, len: 0, next: true, id: best };
+    r.live.forEach(function (v, q) { var P = [], e = Z[q % Z.length]; for (; e >= 0; e = par[e]) P.unshift({ x: cc(e % G), z: cc(Math.floor(e / G)) }); way.per.set(v, P); if (P.length > way.len) { way.len = P.length; way.pts = P; } });
+    way.x = way.pts[way.pts.length - 1].x; way.z = way.pts[way.pts.length - 1].z; return way;
+  }
+  /** Smoke between it and the nearest house that looks at it. */
+  function veil(C, r) { var w = null, bd = 1e9; C.held.forEach(function (h) { var d = hyp(h.x - r.cx, h.z - r.cz); if (d < bd && inSight(C, C.m, h, wc(r.cx), wc(r.cz))) { bd = d; w = h; } }); if (w) smoke(C, r, w.x, w.z); }
+  /** Its orders for that: ask, go, stay. False: there is no such house (then the nearest place none of his windows looks at, `hideout`). A house he comes into, or that burns, is left for another. */
+  function haven(C, r, label) {
+    var j = J(r), g = C.g, now = g.time, f = j.haven, n = r.live.length, inn = 0, seen, o;
+    if (f && (now - f.seen > 20 || C.held.some(function (h) { return h.id === f.id; }))) f = null;
+    if (!f) f = j.haven = { st: 'ask', t: now, id: 0, way: null, bad: 0 }; f.seen = now;
+    if (f.st === 'none') { if (now - f.t < 45) return false; f.st = 'ask'; f.t = now; }
+    if (f.st === 'ask') {
+      seen = !outOfSight(C, r); o = refuge(C, r, seen ? IN.HLINES : IN.HLINES * 0.4);
+      if (o === undefined && now - f.t < (seen ? IN.ASK : 15)) { C.m.hidLate = (C.m.hidLate || 0) + 1; if (seen) { claim(C, r); return true; } return lieUp(C, r, label); }
+      if (!o) { f.st = 'none'; f.t = now; C.m.noRoof = (C.m.noRoof || 0) + 1; return false; }
+      f.id = o.id; f.way = o; f.st = 'go'; f.t = now; C.m.roofs = (C.m.roofs || 0) + 1; recall(r); if (seen) veil(C, r);
+    }
+    r.live.forEach(function (u) { if (g._houseId119(wc(u.pos.x), wc(u.pos.z)) === f.id) inn++; });
+    if (f.st === 'go') {
+      if (inn < n && now - f.t < (inn * 4 < n * 3 ? 75 : 40)) { go(C, r, f.way.x, f.way.z, { way: f.way, then: 'watch', form: 'loose', mode: 'fast', label: 'Into a house out of his sight' }); return true; }
+      if (inn * 2 < n) { f.st = ++f.bad > 1 ? 'none' : 'ask'; f.t = now; claim(C, r); return true; }
+      f.st = 'in'; f.t = now; C.m.roofed = (C.m.roofed || 0) + 1;
+    }
+    // (his post is here now: a man goes back to where he was told to stand, `_returnToAnchor`, and that was the last place, a hundred and eighty metres off)
+    r.live.forEach(function (u) { if (u.anchor && hyp(u.anchor.x - f.way.x, u.anchor.z - f.way.z) > 15) { var P = f.way.per.get(u), e = P ? P[P.length - 1] : f.way; u.anchor.x = e.x; u.anchor.z = e.z; } });
+    if (inn * 3 < n || (g.structures.fires || []).some(function (q) { return Math.abs(cc(q.gx) - r.cx) < 4 && Math.abs(cc(q.gz) - r.cz) < 4; })) { j.haven = null; C.m.outAgain = (C.m.outAgain || 0) + 1; claim(C, r); return true; }
+    task(C, r, 'hold', f.way.x, f.way.z, { r: 10, label: label, inPlace: true, house122: 0, hid122: now }); return true;
+  }
+  /** IT WAITS THERE OUT OF SIGHT AND APART, and nobody goes to a window (`hid122`: a section that holds its ground was given the windows round it, one man after another). */
+  function lieUp(C, r, label) {
+    var j = J(r), l = j.lie, now = C.g.time, t;
+    if (!l || now - l.seen > 5 || hyp(l.x - r.cx, l.z - r.cz) > 12) { var u = middleOf(r); l = j.lie = { t: now, x: r.cx, z: r.cz, done: false, P: u && C.held ? hiddenPatch(C, wc(u.pos.x), wc(u.pos.z), r.live.length) : [] }; }
+    l.seen = now;
+    if (!l.done && l.P.length > 2 && now - l.t < 14) { t = eachTo(C, r, l.P, l.x, l.z, { mode: 'normal', then: 'watch', form: 'loose', label: label }); if (t && t.there && now > l.t) l.done = true; else return true; }
+    l.done = true; C.m.lain = (C.m.lain || 0) + 1; task(C, r, 'hold', r.cx, r.cz, { r: 10, label: label, inPlace: true, house122: 0, hid122: now }); return true;
+  }
+  /** Who has smoke to throw; and whether any mortar of the side's has a round of it (`now9`: laid and ready, to reach (x, z)). */
+  function throwers(r) { return r.live.filter(function (u) { return u.smokeAmmo > 0 && !u.def.vehicle && !u.downed && !u.embarkedIn; }); }
+  function tubeOf(C, x, z, now9) { var b = null; C.recs.forEach(function (q) { if (!b && q.arm === 'indirect') b = q.live.filter(function (u) { if (!(u.smokeAmmo > 0) || u.downed || u.def.kind !== 'mortar') return false; var d = hyp(u.pos.x - x, u.pos.z - z); return !now9 || (!u.limbered && !(u.setupT > 0) && d <= (u.def.rng || 0) && d >= (u.def.minRng || 0)); })[0] || null; }); return b; }
+  /** Put the question for section `r`: the cheapest way to a door of one of the houses `T` ([house, what it costs him to be given that one]), out of sight of the houses `F`. */
+  function askRoad(C, r, T, F, kind) {
+    var g = C.g, G = A.grid(), u = null, bd = 1e9, own, dry = !throwers(r).length && !tubeOf(C, 0, 0, false), Q = { r: r.sq, kind: kind, dry: dry, price: dry ? IN.DRY : IN.SEEN, T: [], F: F, k: [], v: [], l: new Map(), p: new Map(), done: new Set(), goal: new Map(), shut: {}, lines: 0, n: 0, best: -1, bs: 1e9, h: null, t: g.time, over: false, way: null };
+    r.live.forEach(function (v) { if (v.downed || v.def.vehicle) return; var d = hyp(v.pos.x - r.cx, v.pos.z - r.cz); if (d < bd && footing(g, wc(v.pos.x), wc(v.pos.z))) { bd = d; u = v; } });
+    if (!u) return null;
+    own = g._houseId119(wc(u.pos.x), wc(u.pos.z)); F.forEach(function (h) { if (h.id !== own) Q.shut[h.id] = 1; });                       // (nobody walks through a house he may be in)
+    T.forEach(function (q) { var h = townOf(C, q[0]); if (!h.doors.length) return; Q.T.push(h); h.doors.forEach(function (c) { var w = Q.goal.get(c); if (!w || q[1] < w[1]) Q.goal.set(c, [h, q[1]]); }); });
+    if (!Q.T.length) return null;
+    var c0 = wc(u.pos.z) * G + wc(u.pos.x); Q.fire = g.groundFires && g.groundFires.length && g._burnGrid118 ? g._burnGrid118() : null; Q.l.set(c0, 0); Q.p.set(c0, -1); push(Q, 0, c0);
+    C.m.roads = (C.m.roads || 0) + 1; if (dry) C.m.roadsDry = (C.m.roadsDry || 0) + 1;
+    return Q;
+  }
+  /** A slice of it, `nodes` cells or `lines` lines of sight. True when it is over: `Q.h` the house, `Q.way` the cells of the way, or none. */
+  function seekRoad(C, Q, nodes, lines) {
+    var g = C.g, S = g.structures, G = A.grid(), stop = Q.lines + lines, n0 = Q.n + nodes, on = S && S.any, T0 = g.terrain, O = g.obstacles;
+    var left = function (x, z) { var b = 1e9, px = cc(x), pz = cc(z); for (var i = 0; i < Q.T.length; i++) b = Math.min(b, hyp(Q.T[i].x - px, Q.T[i].z - pz) - Q.T[i].rad * 1.5 - 3); return Math.max(0, b) / (A.TILE || 1.5); };
+    while (Q.k.length) {
+      if (Q.k[0] >= Q.bs || Q.n >= IN.MOST) break;                        // (nothing cheaper can come)
+      if (Q.n >= n0 || Q.lines >= stop) return false;
+      var c = pop(Q); if (Q.done.has(c)) continue; Q.done.add(c); Q.n++;
+      var x = c % G, z = Math.floor(c / G), l = Q.l.get(c), w = Q.goal.get(c), id0 = on && S.has(x, z) ? g._houseId119(x, z) || 0 : 0;
+      if (w && l + w[1] < Q.bs) { Q.bs = l + w[1]; Q.best = c; Q.h = w[0]; }
+      for (var dz = -1; dz <= 1; dz++) for (var dx = -1; dx <= 1; dx++) {
+        if (!dx && !dz) continue; var a = x + dx, b = z + dz, k = b * G + a; if (Q.done.has(k) || !footing(g, a, b)) continue;
+        var id = on && S.has(a, b) ? g._houseId119(a, b) || 0 : 0; if (id && Q.shut[id]) continue;
+        if (on && !S.canCross(x, z, 0, dx, dz)) continue; if (dx && dz && (!footing(g, a, z) || !footing(g, x, b))) continue;
+        if (Q.fire && Q.fire[k] === 1) continue;
+        var n = l + (dx && dz ? 1.414 : 1) * (id ? IN.ROOM : 1 / Math.max(0.3, T0.speedAt ? T0.speedAt(a, b) : 1) + expose(C, Q, a, b)) + (id !== id0 ? IN.DOOR : 0) + (O && O.occupied && O.occupied[k] >= 3 ? IN.FENCE : 0);
+        if (Q.l.has(k) && Q.l.get(k) <= n) continue; Q.l.set(k, n); Q.p.set(k, c); push(Q, n + left(a, b) * IN.LEAD, k);
+      }
+    }
+    Q.over = true; Q.k.length = Q.v.length = 0;
+    if (Q.best >= 0) { var L = [], q = Q.best; while (q >= 0) { L.push(q); q = Q.p.get(q); } Q.way = L.reverse(); }
+    Q.l = Q.p = Q.done = Q.goal = null;
+    return true;
+  }
+  /** The way as it is walked: legs of LEG at most where nobody looks, each stretch in sight as one leg, and, for a house to be taken, the last of these, at its door, left to the drill (`line`: where
+   *  it begins). */
+  function layRoad(C, Q) {
+    var G = A.grid(), T1 = A.TILE || 1.5, T9 = C.g.terrain, W = Q.way, R = [], s = 0, s0 = 0, w = 0, take = Q.kind === 'take', q = { h: Q.h, kind: Q.kind, dry: Q.dry, t: C.g.time, R: R, legs: [], i: 0, F: Q.F.map(function (h) { return h.id; }), open: 0, last: 0, n: Q.n, lines: Q.lines };
+    W.forEach(function (c, i) { var x = c % G, z = Math.floor(c / G); if (i) { var p = W[i - 1]; s += (x !== p % G && z !== Math.floor(p / G) ? 1.414 : 1) * T1; } w += i ? (s - s0) / Math.max(0.3, T9.speedAt ? T9.speedAt(x, z) : 1) : 0; s0 = s; R.push({ x: cc(x), z: cc(z), cx: x, cz: z, s: s, w: w, v: i > 0 && seenFrom(C, Q, Q.F, x, z) }); });
+    q.len = s; q.bare = seenFrom(C, Q, Q.F, R[0].cx, R[0].cz); var n = R.length, i, k, cut = [];
+    for (i = 1; i + 1 < n; i++) if (!R[i].v && R[i - 1].v && R[i + 1].v) R[i].v = true;                    // (one cell of cover does not end a stretch)
+    for (i = 0; i < n; i++) if (R[i].v && (!i || !R[i - 1].v)) { for (k = i; k + 1 < n && R[k + 1].v; k++); cut.push([Math.max(0, i - 1), Math.min(n - 1, k + 1), R[k].s - R[i].s + T1]); i = k; }
+    var z9 = take && cut.length && cut[cut.length - 1][1] >= n - 2 ? cut.pop() : null, end = !take ? n - 1 : z9 ? z9[0] : Math.max(0, n - 3), at = 0;
+    var shy = function (e, low) { for (var k = 0; k < IN.SHY && e > low && !R[e - 1].v; k++) e--; return e; }; end = z9 ? shy(end, cut.length ? cut[cut.length - 1][1] : 0) : end;
+    q.last = z9 ? z9[2] : 0; q.line = R[end].s; q.end = end; cut.forEach(function (c) { q.open += c[2]; });
+    var leg = function (a, b, open) { if (b <= a) return; var P = [], lx = 0, lz = 0, run = 0; for (var i = a; i <= b; i++) { var ux = i > a ? R[i].cx - R[i - 1].cx : 0, uz = i > a ? R[i].cz - R[i - 1].cz : 0; if (P.length > 1 && ux === lx && uz === lz && run < 3) { P.pop(); run++; } else run = 0; P.push({ x: R[i].x, z: R[i].z }); lx = ux; lz = uz; } q.legs.push({ a: a, b: b, open: open, way: { pts: P.length > 1 ? P.slice(1) : P, len: Math.max(1, (R[b].s - R[a].s) / T1), house: null, next: true } }); };
+    var hidden = function (a, b) { while (a < b) { var e = a + 1; while (e < b && R[e].w - R[a].w < IN.LEG) e++; if (R[b].w - R[e].w < IN.LEG * 0.4) e = b; leg(a, e, false); a = e; } };
+    // a man stops four and a half units short of the end of a leg (`walkWay`): the leg across a gap goes PAST units on, and two gaps with less than that between them are one
+    for (i = 0; i < cut.length; i++) while (cut[i + 1] && R[cut[i + 1][0]].s - R[cut[i][1]].s < IN.PAST) { cut[i][1] = cut[i + 1][1]; cut.splice(i + 1, 1); }
+    cut.forEach(function (c, ci) { if (c[0] >= end) return; c[0] = shy(c[0], at); var b = c[1], nx = cut[ci + 1], lim = nx ? nx[0] - IN.SHY : end; while (b < end && (R[b].s - R[c[1]].s < IN.PAST || (b < lim && R[b].s - R[c[1]].s < IN.TAIL))) b++; b = Math.min(end, b); hidden(at, c[0]); leg(Math.max(at, c[0]), b, true); at = b; }); hidden(at, end);
+    return q;
+  }
+  /** One slice a step at most, between the commanders' own (`Game._docQ`): the search of the section whose turn it is. */
+  function sliceRoad(C) {
+    var g = C.g, m = C.m; if (!g._docQ) g._docQ = [];
+    g._docQ.push(function () { var Q = m.seek; if (!Q || g.mission122 !== m) return; m.roadSlices = (m.roadSlices || 0) + 1; if (!seekRoad(C, Q, IN.NODES, IN.LINES)) { sliceRoad(C); return; } m.seek = null; m.roadLines = (m.roadLines || 0) + Q.lines; m.roadNodes = (m.roadNodes || 0) + Q.n; m.found = Q; });
+  }
+  /** The guns have done with it: so long under their fire, or five shells, since it was wanted. */
+  function shelled(h) { return (h.shelled || 0) >= BACK.SHELL || (h.wantT != null && h.shW === h.wantT && h.shN >= 5); }
+  function giveHouse(C, r, h) {
+    var j = J(r), now = C.g.time, m = C.m, t = r.sq._task;
+    j.hs = h; j.hsT = j.hsP = j.legT = now; j.hsD = 1e9; j.hsA = 0; j.legI = -1; j.hsStr = r.str; j.heldT = 0; j.at = null; j.smk = j.smW = null; j.base = null; h.by = r.sq; h.had = !!h.foe; if (h.wantT == null) { h.wantT = now; h.shelled = 0; }
+    r.sq._dr122 = null; if (t && t.kind === 'assault') r.sq._task = null;
+    m.houseN = (m.houseN || 0) + 1; if (h.foe) m.houseHad = (m.houseHad || 0) + 1;
+  }
+  /** A HOUSE KEPT FOR NOBODY. Only a section fit to assault was ever asked for its house again: one shot down below five men on its way kept it to the end of the battle (Arnhem, seed 7: five
+   *  houses, seed 109: three), closed to everybody else. The few who are at its door or in it go on; when they hold it, it is taken. */
+  function freeHouses(C, foot, H) {
+    var m = C.m, now = C.g.time;
+    H.forEach(function (h) {
+      var s = h.by; if (!s || foot.some(function (r) { return r.sq === s && J(r).hs === h; })) return;
+      var d = s._dr122, at = d && d.b && d.b.id === h.id && !d.over && now - d.at < 3 ? d.phase : null;
+      if (at === 'rush' || at === 'in' || (at === 'held' && now - d.t <= 9)) return;
+      if (s._m122) { s._m122.hs = null; s._m122.at = null; } h.by = null; m.houseFree = (m.houseFree || 0) + 1;
+      if (at === 'held') { h.st = 'taken'; h.at = now; m.taken = (m.taken || 0) + 1; note(m, C.g, 'house taken', { n: m.taken, s: +h.s.toFixed(0), held: !!h.had }); return; }
+      h.n = (h.n || 0) + 1; h.st = 'failed'; h.at = now + 60;
+    });
+  }
+  function refuse(C, r, h) { var j = J(r); (j.no = j.no || {})[h.id] = C.g.time; }
+  function letGo(C, r, h, why) { var j = J(r); if (h) { if (h.by === r.sq) h.by = null; refuse(C, r, h); } j.hs = null; j.at = null; j.road = null; note(C.m, C.g, why, { s: h ? +h.s.toFixed(0) : null, left: r.live.length }); }
+  /** Does house `s` bear on house `w`: a line from one of its openings to the wall of the other? Asked once for a pair; null: not asked yet, and enough asked for now. */
+  function bearsOn(C, s, w) {
+    var g = C.g, v; townOf(C, s); v = s.on[w.id]; if (v != null) return v; if (C.pairs >= IN.PAIRS) return null; C.pairs = (C.pairs || 0) + 1;
+    return (s.on[w.id] = s.eyes.some(function (p) { var d = hyp(w.x - p.x, w.z - p.z) || 1, k = Math.min(d * 0.5, w.rad + 0.8), x = w.x + (p.x - w.x) / d * k, z = w.z + (p.z - w.z) / d * k; return faces(p, x, z) && g.sightClear(p.x, p.y, p.z, x, g.terrain.heightAt(x, z) + 0.5, z); }));
+  }
+  /** The houses that want fire: those that look at a gap first (`eyeT`), then those somebody goes for. */
+  function wantFire(C, H) { var now = C.g.time; return H.filter(function (h) { return h.st !== 'taken' && (h.foe || h.sus) && (h.by || (h.eyeT != null && now - h.eyeT < 60)); }); }
+  /** Where section `r` could fire them in from: houses nobody holds or is given, with an opening that bears on one of `W`, the eight nearest. */
+  function basesFor(C, r, all, W, foot) {
+    var L = [], used = {}, now = C.g.time; foot.forEach(function (x) { var b = J(x).base; if (x !== r && b) used[b.h.id] = 1; });
+    all.forEach(function (s) { if (!s.foe && !(s.sus && s.st !== 'taken') && !s.by && s.st !== 'failed' && !used[s.id]) { var d = hyp(s.x - r.cx, s.z - r.cz); if (d < 110) L.push([s, 0, d]); } });
+    L.sort(function (a, b) { return a[2] - b[2] || a[0].id - b[0].id; });
+    return L.filter(function (q) { var s = q[0], k = null; W.forEach(function (w) { if (w === s || k === 0 || hyp(w.x - s.x, w.z - s.z) - s.rad - w.rad > IN.BASE || !bearsOn(C, s, w)) return; k = w.eyeT != null && now - w.eyeT < 60 ? 0 : 8; }); q[1] = k; return k !== null; }).slice(0, 8);
+  }
+  /** Whose house is which: one question at a time (`askRoad`), the section nearest to an open house first; the house at the end of its way is its. Then the ways of those who fire them in. How many
+   *  places for an assault of `room` are used. */
+  function giveByWay(C, foot, all, H, vp, room, b122, s122) {
+    var g = C.g, m = C.m, now = g.time, used = 0, hand = function (r) { return C.T === g.playerTeam && r.sq._byHand122; }, F = H.filter(function (h) { return (h.foe || h.sus) && h.st !== 'taken'; });
+    freeHouses(C, foot, H); C.pairs = 0;
+    foot.forEach(function (r) {
+      var j = J(r), h = j.hs, q = h ? j.road : j.base; if (r.taken || !q || (h && (q.h !== h || j.at === 'drill')) || hand(r)) return;
+      var L = q.legs[q.i], late; if (j.at === 'line' || q.i !== j.legI) { j.legI = q.i; j.legT = now; }
+      late = L && now - j.legT > IN.GAIN + L.way.len * 1.5 * IN.PACE;
+      if (late && h) { letGo(C, r, h, 'no ground gained'); used--; m.wayBack = (m.wayBack || 0) + 1; return; }
+      if (late) { refuse(C, r, q.h); j.base = null; return; }
+      // he has shown himself in a house the way was not laid for, and it looks onto what is left of it
+      if (L) F.forEach(function (f) {
+        if (q.F.indexOf(f.id) >= 0 || f === h) return; q.F.push(f.id); var n = 0; for (var i = L.b; i < q.R.length; i++) if (!q.R[i].v && seenFrom(C, m, [f], q.R[i].cx, q.R[i].cz)) n++;
+        if (n >= IN.NEW) { q.anew = true; m.wayNew = (m.wayNew || 0) + 1; }
+      });
+    });
+    var Q = m.found, r0 = null; m.found = null;
+    if (Q) foot.forEach(function (r) { if (r.sq === Q.r) r0 = r; });
+    if (r0) {
+      var j0 = J(r0), h0 = j0.hs, f0 = Q.h, q0 = f0 && Q.way ? layRoad(C, Q) : null; j0.askT = now;
+      if (q0 && (q0.open > IN.OPEN || q0.last > IN.LAST || (q0.len > IN.MIN && q0.len > IN.RATIO * Math.max(6, hyp(f0.x - r0.cx, f0.z - r0.cz) - f0.rad)))) { refuse(C, r0, f0); q0 = null; m.wayFar = (m.wayFar || 0) + 1; }
+      // (none found, or none within the budget: the nearest of those it asked for is not asked for again for a while)
+      if (!f0) { var n0 = null, d0 = 1e9; Q.T.forEach(function (h) { var d = hyp(h.x - r0.cx, h.z - r0.cz); if (h !== h0 && d < d0) { d0 = d; n0 = h; } }); if (n0) refuse(C, r0, n0); m.wayNone = (m.wayNone || 0) + 1; }
+      if (Q.kind === 'base') { if (q0 && !h0 && !f0.foe && !f0.by) { j0.base = q0; q0.useT = now; j0.legI = -1; m.bases = (m.bases || 0) + 1; } else if (!h0 && j0.base) j0.base.anew = false; }
+      else if (h0 && j0.road) { j0.road.anew = false; if (q0 && f0 === h0) { j0.road = q0; j0.legI = -1; } else if (q0 && !f0.by && !f0.st) { h0.by = null; giveHouse(C, r0, f0); j0.road = q0; m.waySwap = (m.waySwap || 0) + 1; } }
+      else if (q0 && s122 && q0.bare && !q0.legs.length && (f0.foe || f0.sus) && !shelled(f0)) { if (f0.wantT == null) { f0.wantT = now; f0.shelled = 0; } m.wayWait = (m.wayWait || 0) + 1; }      // (in sight as it stands, and the house not shelled: not yet)
+      else if (q0 && !h0 && !f0.by && !f0.st && room - used > 0 && !r0.taken) { giveHouse(C, r0, f0); j0.road = q0; used++; }
+    }
+    if (m.seek) return used;
+    var best = null, bk = 1e9, kind = null, open = H.filter(function (h) { return !h.by && !h.st && (h.foe || h.sus || hyp(h.x - vp.x, h.z - vp.z) < 34); }), W = wantFire(C, H), T = null;
+    var goals = function (r) { var j = J(r), no = j.no || {}, by9 = hyp(r.cx - vp.x, r.cz - vp.z) < 62; return open.filter(function (h) { return (h.foe || h.sus || by9) && !(now - no[h.id] < IN.NOT); }); };      // (one with nobody known in it only from near the objective, as before)
+    var early = function (j, key) { return j.askT != null && now - j.askT < (j.askK === key ? IN.AGAIN : IN.NEXT); };
+    foot.forEach(function (r) {
+      var j = J(r), k = 1e9, L; if (hand(r) || r.sq.state === 'pinned') return;
+      if (j.hs || j.base) { var q = j.hs ? j.road : j.base; if (q && q.anew && q.legs[q.i] && j.at !== 'drill' && !early(j, null)) { best = r; bk = -1; kind = j.hs ? 'take' : 'base'; } return; }
+      if (r.taken || room - used <= 0 || (b122 && spent(C, r))) return; L = goals(r); if (!L.length || early(j, 't' + L.map(function (h) { return h.id; }).join())) return;
+      L.forEach(function (h) { k = Math.min(k, hyp(h.x - r.cx, h.z - r.cz)); }); if (k < bk || (k === bk && best && r.sq.id < best.sq.id)) { bk = k; best = r; kind = 'take'; }
+    });
+    if (!best && W.length) foot.forEach(function (r) {
+      var j = J(r); if (best || hand(r) || r.taken || j.hs || j.base || r.sq.state === 'pinned' || (b122 && spent(C, r)) || (j.baseT != null && now - j.baseT < IN.AGAIN)) return;
+      j.baseT = now; T = basesFor(C, r, all, W, foot); if (!T.length) { if (C.pairs >= IN.PAIRS) j.baseT = now - IN.AGAIN + 2; return; }
+      // (it stands in such a house already)
+      var id = 0, n = 0, by = {}; r.live.forEach(function (u) { var i = g._houseId119(wc(u.pos.x), wc(u.pos.z)); if (i) { by[i] = (by[i] || 0) + 1; if (by[i] > n) { n = by[i]; id = i; } } });
+      var hm = n * 2 >= r.live.length ? T.filter(function (q) { return q[0].id === id; })[0] : null; if (hm) { j.base = { h: hm[0], kind: 'base', R: [], legs: [], i: 0, F: [], open: 0, last: 0, t: now, useT: now }; m.bases = (m.bases || 0) + 1; return; }
+      best = r; kind = 'base';
+    });
+    if (best) {
+      var jb = J(best); if (kind === 'take') { var L9 = goals(best); jb.askK = 't' + L9.map(function (h) { return h.id; }).join(); T = L9.map(function (h) { return [h, h.foe ? 0 : h.sus ? 4 : 25]; }); if (jb.hs) T.push([jb.hs, 0]); } else if (jb.base) T = [[jb.base.h, 0]];
+      jb.askT = now; m.seek = T && T.length ? askRoad(C, best, T, F.filter(function (h) { return hyp(h.x - best.cx, h.z - best.cz) < 170; }), kind) : null; if (m.seek) sliceRoad(C);
+    }
+    return used;
+  }
+  /** The houses that look at the stretch from `a` to `b` of the way: whoever has no house of its own fires at these first (`bySide`, `basesFor`). */
+  function markEyes(C, q, a, b) {
+    (C.hs || []).forEach(function (h) { if (q.F.indexOf(h.id) < 0 || h.st === 'taken' || (h.eyeT != null && C.g.time - h.eyeT < 2)) return; for (var i = a; i <= b; i++) if (q.R[i].v && inSight(C, C.m, h, q.R[i].cx, q.R[i].cz)) { h.eyeT = C.g.time; return; } });
+  }
+  /** SMOKE ON THE GAP, what the section carries first: where a cloud hides most of the stretch from the openings that look at it, one after the other till it is hidden (PUFFS at most), each from
+   *  another man and no farther than he can put it; with none left, one bomb of a mortar's. In how many seconds it stands: 0 nobody looks there any more, -1 there is no smoke for it, null: a mortar
+   *  of the company's has some and cannot fire it yet. */
+  function gapSmoke(C, r, q, L) {
+    var g = C.g, m = C.m, men = throwers(r), P = [], n = 0, i, T0 = g.terrain;
+    if (!g.smoke) return -1;
+    for (i = L.a; i <= L.b; i++) if (q.R[i].v) { var p = q.R[i], E = []; (C.hs || []).forEach(function (h) { if (q.F.indexOf(h.id) >= 0 && h.st !== 'taken' && inSight(C, m, h, p.cx, p.cz)) h.eyes.forEach(function (w) { if (faces(w, p.x, p.z)) E.push(w); }); }); P.push({ x: p.x, z: p.z, E: E }); }
+    if (!P.some(function (p) { return p.E.length; })) return 0;
+    // (a line is cut that passes within `R` of the middle of the cloud)
+    var hides = function (o, w, p, R) { var dx = p.x - w.x, dz = p.z - w.z, k = Math.max(0, Math.min(1, ((o.x - w.x) * dx + (o.z - w.z) * dz) / (dx * dx + dz * dz || 1))); return hyp(w.x + dx * k - o.x, w.z + dz * k - o.z) < R; };
+    var place = function (R, reach) {
+      var best = null, bs = 0; P.forEach(function (p) { for (var a = -8; a <= 8; a += 4) for (var b = -8; b <= 8; b += 4) { var o = { x: p.x + a, z: p.z + b }, s = 0; o.u = reach(o); if (!o.u) continue; P.forEach(function (e) { if (!e.E.length) return; var c = 0; e.E.forEach(function (w) { if (hides(o, w, e, R)) c++; }); s += c === e.E.length ? 2 : c / e.E.length; }); if (s > bs + 1e-6) { bs = s; best = o; } } });
+      if (best) { best.u.smokeAmmo -= 1; g.projectiles.fireSmoke(best.u, best.x, best.z); P.forEach(function (e) { e.E = e.E.filter(function (w) { return !hides(best, w, e, R); }); }); }
+      return best;
+    };
+    while (n < IN.PUFFS && men.length && P.some(function (p) { return p.E.length; })) {
+      var o = place(IN.PUFF, function (o) { for (var i = 0; i < men.length; i++) if (hyp(men[i].pos.x - o.x, men[i].pos.z - o.z) <= (men[i]._smokeReach ? men[i]._smokeReach() : 7.5)) return men[i]; return null; });
+      if (!o) break; men.splice(men.indexOf(o.u), 1); n++;
+    }
+    var s = IN.SMOKE;
+    if (!n) {
+      var mid = P[P.length >> 1], tb = tubeOf(C, mid.x, mid.z, true), b9 = tb ? place(IN.BOMB, function (o) { var d = hyp(tb.pos.x - o.x, tb.pos.z - o.z); return d <= (tb.def.rng || 0) && d >= (tb.def.minRng || 0) ? tb : null; }) : null;
+      if (!b9) return tubeOf(C, 0, 0, false) ? null : -1;
+      n = 1; s += Math.sqrt(2 * hyp(tb.pos.x - b9.x, tb.pos.z - b9.z) / 2.45); m.smokeTube = (m.smokeTube || 0) + 1;
+    }
+    m.smokes = (m.smokes || 0) + n; m.gaps = (m.gaps || 0) + 1; r.sq._m122Sm = g.time;
+    return s;
+  }
+  /** NOT IN A BUNCH (FM 22-5 has five yards from man to man, and more where shells fall: a bomb puts down six of ten in the open as far as fifteen metres from it, so it is nine metres here). Everybody ran for the same end of a leg and closed up there, nine men within eighteen metres: seven bombs of the garrison's mortars put down
+   *  seventeen of them on their way (Arnhem, seeds 7 and 109). So the file stays a file: who is ahead stays ahead, FILE from man to man along the way, and at the end of a leg each lies where his place in it is,
+   *  as far back as the ground is out of sight; behind a gap they come TAIL on, so that the last is over it too, and before and behind one they are
+   *  close, five metres: strung out over seventy they were still crossing when the smoke had gone (thirty-eight fell in the gaps of three battles, two a battle before). */
+  function strung(q, L, men) {
+    var R = q.R, M = new Map(), lo = L.b, n = men.length, gap; while (lo > 0 && !R[lo - 1].v && !R[lo].v) lo--;
+    gap = Math.min(L.open || (q.legs && q.legs[q.legs.indexOf(L) + 1] || {}).open ? IN.CLOSE : IN.FILE, Math.max(0, R[L.b].s - R[lo].s - 2) / Math.max(1, n - 1));
+    men.map(function (u) { var k = 0, bd = 1e9; for (var i = Math.max(0, L.a - 24); i <= L.b; i++) { var d = hyp(R[i].x - u.pos.x, R[i].z - u.pos.z); if (d < bd) { bd = d; k = i; } } return { u: u, k: k, s: R[k].s - bd * 0.01 }; }).sort(function (a, b) { return b.s - a.s; }).forEach(function (e, rank) {
+      var to = L.b, P = [], i; while (to > lo && R[to].s > R[L.b].s - rank * gap + 0.01) to--; if (to < e.k) to = Math.min(e.k, L.b);      // (nobody goes back)
+      for (i = e.k + 1; i < to; i += 3) P.push({ x: R[i].x, z: R[i].z }); P.push({ x: R[to].x, z: R[to].z }); M.set(e.u, P);
+    });
+    return M;
+  }
+  /** On its way, leg by leg; false when there is none left. Three of four up, or UP seconds after the first of them, before the next one; at the edge of a stretch in sight smoke first, and across it
+   *  at a run; with no smoke and none to be had, across it all the same, and it says so. */
+  function walkRoad(C, r, q) {
+    var m = C.m, now = C.g.time, t = r.sq._task, L = q.legs[q.i], N = r.live.length, n = 0, tired = 0, e, s, up, stand = function (l) { task(C, r, 'hold', r.cx, r.cz, { r: 8, label: l, inPlace: true, house122: 0, hid122: now }); return true; };
+    if (L && L.at != null) {
+      e = L.way.pts[L.way.pts.length - 1]; var own9 = L.own ? null : L.way.per; r.live.forEach(function (u) { var p = own9 && own9.get(u); p = p ? p[p.length - 1] : e; if (hyp(u.pos.x - p.x, u.pos.z - p.z) < (own9 ? 2 : 4.6)) n++; if ((u.fatigue || 0) > IN.FRESH) tired++; });
+      up = L.all != null || (t && t.there && t.way === L.way) || n * 4 >= N * 3; if (L.up == null && (up || n * 3 >= N)) L.up = now; if (up && L.all == null) L.all = now;
+      if (up ? tired * 3 <= N || now - L.all >= IN.REST : L.up != null && now - L.up >= IN.UP) { if (!up) m.upLate = (m.upLate || 0) + 1; m.legs = (m.legs || 0) + 1; m.legT = (m.legT || 0) + now - L.at; q.i++; L = q.legs[q.i]; }
+      else if (L.px == null || hyp(r.cx - L.px, r.cz - L.pz) > 3) { L.px = r.cx; L.pz = r.cz; L.pT = now; }
+      else if (!L.own && L.up == null && now - L.pT > IN.STUCK) { L.own = true; m.ownLeg = (m.ownLeg || 0) + 1; r.live.forEach(function (u) { u.path = []; u._m122Go = 0; u._m122At = null; }); }
+    }
+    if (!L) return false;
+    e = L.way.pts[L.way.pts.length - 1];
+    if (L.open) {
+      markEyes(C, q, L.a, L.b);
+      if (C.on === false && L.go == null) { J(r).legT = now; m.paused = (m.paused || 0) + 1; return lieUp(C, r, 'under cover until the next attack'); }
+      if (L.go == null) {
+        if (L.t0 == null) L.t0 = now; s = gapSmoke(C, r, q, L);
+        if (s === null && now - L.t0 < IN.WAIT) { m.smokeWait = (m.smokeWait || 0) + 1; return stand('Waiting for the mortars’ smoke'); }
+        L.go = now + Math.max(0, s || 0); L.bare = s === null || s < 0; if (L.bare) { m.noSmoke = (m.noSmoke || 0) + 1; note(m, C.g, 'no smoke left', { left: N, m: Math.round((q.R[L.b].s - q.R[L.a].s) * 4) }); }
+      }
+      if (now < L.go) return stand('At the edge: smoke first');
+    }
+    if (L.at == null) { L.at = now; L.way.per = strung(q, L, r.live); }
+    go(C, r, e.x, e.z, { way: L.own ? null : L.way, then: 'go', form: 'loose', mode: 'fast', label: L.open ? (L.bare ? 'No smoke left: across the shortest gap' : 'Across the gap') : q.kind === 'base' ? 'By the backs, to fire them in' : 'By the way in' });
+    return true;
+  }
+  /** Section `r` and its house: the way there, the start line until the guns have done, then HOUSE's drill, and nobody marches on with his eyes shut (`going`). */
+  function wayIn(C, r, h, s122) {
+    var j = J(r), q = j.road, now = C.g.time;
+    if (j.at !== 'drill' && walkRoad(C, r, q)) { j.at = 'way'; return; }
+    markEyes(C, q, Math.max(0, q.end), q.R.length - 1);
+    if (j.at !== 'drill' && C.on === false) { j.at = 'line'; j.legT = j.lineT = now; j.smk = j.smW = null; C.m.paused = (C.m.paused || 0) + 1; lieUp(C, r, 'at the start line until the next attack'); return; }
+    if (j.at !== 'drill' && s122) {
+      if (j.at !== 'line') { j.at = 'line'; j.lineT = now; C.m.starts = (C.m.starts || 0) + 1; }
+      if ((h.foe || h.sus) && !shelled(h) && (now - (h.wantT == null ? now : h.wantT) < BACK.WAIT * (h.tk ? 2 : 1) || now - j.lineT < IN.LINE)) { lieUp(C, r, 'At the start line: the guns first'); return; }
+      var wait = function (l) { task(C, r, 'hold', r.cx, r.cz, { r: 8, label: l, inPlace: true, house122: 0, hid122: now }); };
+      if (j.smk == null && C.storm >= BACK.STORM) { C.m.queued = (C.m.queued || 0) + 1; lieUp(C, r, 'At the start line: two houses at a time'); return; }
+      if (j.smk == null) {
+        if (j.smW == null) { j.smW = now; C.storm = (C.storm || 0) + 1; } var s9 = gapSmoke(C, r, q, { a: q.end, b: q.R.length - 1 });
+        if (s9 === null && now - j.smW < IN.WAIT) { C.m.smokeWait = (C.m.smokeWait || 0) + 1; wait('Waiting for the mortars’ smoke'); return; }
+        j.smk = now + Math.max(0, s9 || 0); if (s9 === null || s9 < 0) C.m.noSmoke = (C.m.noSmoke || 0) + 1; else if (s9 > 0) C.m.lastSmoke = (C.m.lastSmoke || 0) + 1;
+      }
+      if (now < j.smk) { wait('At the start line: smoke first'); return; }
+    }
+    if (j.at !== 'drill') { j.at = 'drill'; if (!s122) C.storm = (C.storm || 0) + 1; j.hsT = now; r.live.forEach(function (u) { if (!u.def.vehicle) { u._m122Go = 0; u._m122At = null; } }); }
+    task(C, r, 'assault', h.x, h.z, { r: Math.max(6, h.rad) });
+  }
+  /** Who has no house: to a house that bears on the ones which look at the gaps, by the backs like the others, and to its windows; in sight and no such house, under cover; out of sight it fires from
+   *  where it is, if it can, or waits its turn there. That is work, and counted as such (`m.fireWay`). */
+  function bySide(C, r, H, targets, all, vp, b122) {
+    var j = J(r), q = j.base, now = C.g.time, m = C.m, b = null, bk = 1e9;
+    if (C.T === C.g.playerTeam && r.sq._byHand122) return false;
+    if (q && (q.h.foe || q.h.by || q.h.st === 'failed')) q = j.base = null;
+    if (q && walkRoad(C, r, q)) return true;
+    if (q && b122) {
+      if (wantFire(C, H).some(function (w) { return bearsOn(C, q.h, w); })) q.useT = now; else if (now - q.useT > IN.AGAIN) { j.base = null; j.baseT = null; }
+      var k9 = j.back || (j.back = { t: -999, q: null }); if (k9.q !== q.h) { k9.q = q.h; k9.in = false; k9.to = null; } k9.qT = now; k9.base = q.h.id;
+      if (keepBack(C, r, all, vp, 'firing them in')) { m.fireWay = (m.fireWay || 0) + 1; return true; }
+    }
+    if (b122 && !outOfSight(C, r) && !(j.back && j.back.q === null && now - (j.back.qT || 0) < 20) && keepBack(C, r, all, vp, 'under cover')) return true;
+    H.forEach(function (h) {
+      var eye = h.eyeT != null && now - h.eyeT < 12; if (h.st === 'taken' || !(h.foe || (h.sus && (eye || h.wantT != null)))) return; var d = hyp(h.x - r.cx, h.z - r.cz), k = d - (eye ? 45 : targets.indexOf(h) >= 0 ? 30 : h.wantT != null ? 15 : 0);
+      if (d <= IN.FAR && k < bk && bears(C, r.cx, r.cz, h.x, h.z, h.rad)) { bk = k; b = h; }
+    });
+    if (b) { task(C, r, 'fire', b.x, b.z, { firm: true }); m.fireWay = (m.fireWay || 0) + 1; return true; }
+    m.turn = (m.turn || 0) + 1; return lieUp(C, r, 'waiting its turn, out of sight');
+  }
   /** INTO THE TOWN (FM 31-50; MTP 55): along the streets toward the objective until he shows himself, then house by house. A
    *  house is assaulted when somebody has been seen in it (or the briefing puts him there), and at the objective itself when
    *  nobody has; what shows nothing on the way is passed. One section takes it, by BUILDINGS' house drill
@@ -3214,8 +3751,14 @@
     var w122 = g.worn122 === true; if (w122) joinWorn(C, up);
     var foot = C.recs.filter(function (r) { return up(r) && (assaulter(r) || (w122 && J(r).hs && rifleSection(r))); });
     if (!foot.length) return quit(C);
+    var last = m.type === 'laststand' && C.T === m.at, b122 = last && g.breakOff122 === true, s122 = last && g.shellFirst122 === true, w2 = last && g.wayIn122 === true, dtB = b122 || s122 ? clamp(now - (m.clrT == null ? now : m.clrT), 0, 5) : 0; if (b122 || s122) { m.clrT = now; m.hsB = true; C.recs.forEach(function (r) { var j = J(r); if (j.n0 == null || r.live.length > j.n0) j.n0 = r.live.length; }); }
     var H = all.filter(function (h) { return h.by || toVp(h.x, h.z) < 60 || foot.some(function (r) { return Math.abs(r.cx - h.x) < 95 && Math.abs(r.cz - h.z) < 95; }); });
-    H.forEach(function (h) { h.foe = 0; C.K90.forEach(function (e) { if (!e.veh && Math.abs(e.x - h.x) < h.rad + 3 && Math.abs(e.z - h.z) < h.rad + 3) h.foe += e.w; }); if (h.foe) h.fT = now; if (h.st === 'failed' && now > h.at) h.st = null; if (h.st === 'taken' && h.foe > 1) h.st = null; });
+    H.forEach(function (h) { h.foe = 0; C.K90.forEach(function (e) { if (!e.veh && Math.abs(e.x - h.x) < h.rad + 3 && Math.abs(e.z - h.z) < h.rad + 3) h.foe += e.w; }); if (h.foe) h.fT = now; if (h.st === 'failed' && (now > h.at || (b122 && h.wantT && h.shelled >= BACK.SHELL && now - h.wantT > BACK.REST))) h.st = null; if (h.st === 'taken' && h.foe > 1) h.st = null; if (s122) { if (h.st === 'taken') h.wantT = null; else if (h.wantT == null && (h.foe || h.sus) && foot.some(function (r) { return hyp(r.cx - h.x, r.cz - h.z) < BACK.NEAR; })) { h.wantT = now; h.shelled = 0; } } });
+    // (round 122, `cityTanks122`) THE TANKS KEEP THEIR OWN BOOKS: so many seconds of a gun laid on it, or five shells since it was wanted
+    if ((b122 || s122) && g.cityTanks122 === true && window.Tanks122 && window.Tanks122.at) H.forEach(function (h) {
+      if (h.wantT == null || h.st === 'taken') { h.tk = 0; return; }
+      var q = window.Tanks122.at(g, C.T, h.id, h.wantT); if (q.on) h.shelled = (h.shelled || 0) + dtB; if (q.shells >= 5) h.shelled = Math.max(h.shelled || 0, BACK.SHELL); h.tk = q.on + q.coming;
+    });
     // (`worn122`) A HOUSE KEPT FOR NOBODY: only a section fit to assault ever gave its house back, so one that was shot down before the door, broke or died kept it
     // from everybody else to the end of the battle
     if (w122) H.forEach(function (h) { if (!h.by || foot.some(function (r) { return r.sq === h.by && J(r).hs === h; })) return; if (h.by._m122) h.by._m122.hs = null; h.by = null; h.n = (h.n || 0) + 1; h.st = 'failed'; h.at = now + 60; m.houseFree = (m.houseFree || 0) + 1; });
@@ -3231,20 +3774,26 @@
       var dh = hyp(r.cx - h.x, r.cz - h.z) - h.rad;
       if (w122) { if (!j.hsA && r.sq._task && r.sq._task.kind === 'assault') j.hsA = now; if (dh < j.hsD - 2) { j.hsD = dh; j.hsP = now; } else if (r.live.some(function (u) { return hyp(u.pos.x - h.x, u.pos.z - h.z) < h.rad + 10; })) j.hsP = now; }
       var late = !w122 ? now - j.hsT > 300 || (!h.had && !h.foe && now - j.hsT > 90) : now - j.hsP > 60 || now - j.hsT > 600 || (j.hsA && now - j.hsA > (h.had || h.foe ? 300 : 90));
+      if (w2 && (j.at === 'way' || j.at === 'line')) late = false; else if (w2 && s122 && j.at === 'drill' && j.hsT != null && !inn && now - j.hsT > IN.STORM) late = true;      // (round 122, `wayIn122`) its own clock: ground gained; and three minutes for the storm
       if (mine && d.phase === 'held') { if (!j.heldT) j.heldT = now; } else if (!mine && inn >= 2 && !h.foe) { if (!j.heldT) j.heldT = now; } else j.heldT = 0;
       // (a house that showed nothing is looked through and left: the drill's own hold of it is long enough)
+      if (b122 && inn < 2 && (h.foe || h.had) && r.str <= j.hsStr * BACK.LOST) { breakOff(C, r, h); return; }      // (round 122) a third gone and nobody in: back, and shell it first
       if (j.heldT && now - j.heldT > (mine ? (h.had ? 9 : 3) : 12)) { h.st = 'taken'; h.at = now; m.taken = (m.taken || 0) + 1; if (h.had) m.fought = (m.fought || 0) + 1; j.last = h; j.hs = null; h.by = null; note(m, g, 'house taken', { n: m.taken, s: +h.s.toFixed(0), held: !!h.had }); }
-      else if ((mine && d.over && now - j.hsT > 20) || late || r.str < j.hsStr * 0.55 || (w122 && !inn && h.foe && !assaulter(r))) { if (!w122 || j.hsA) h.n = (h.n || 0) + 1; h.st = 'failed'; h.at = (h.n >= 2 && !h.foe) || h.n >= 4 ? 1e9 : now + 100; h.by = null; j.hs = null; m.houseFail = (m.houseFail || 0) + 1; if (h.at === 1e9) m.houseDrop = (m.houseDrop || 0) + 1; }      // twice with nobody seen in it: there is no way in, or nothing to go in for
+      else if ((mine && d.over && now - j.hsT > 20) || late || r.str < j.hsStr * 0.55 || (w122 && !inn && h.foe && !assaulter(r))) { if (!w122 || j.hsA) h.n = (h.n || 0) + 1; h.st = 'failed'; h.at = (h.n >= 2 && !h.foe) || h.n >= 4 ? 1e9 : now + 100; h.by = null; j.hs = null; if (b122 || s122) { h.wantT = h.foe || h.sus ? now : null; h.shelled = 0; if (!inn) recall(r); } m.houseFail = (m.houseFail || 0) + 1; if (h.at === 1e9) m.houseDrop = (m.houseDrop || 0) + 1; }      // twice with nobody seen in it: there is no way in, or nothing to go in for
     });
     // THE NEXT HOUSES, the nearest to each free section: one he has been seen in, then one he is said to be in, and at the
     // objective whatever stands on it. On the way there, not behind it, whichever side of the ring the section is on
-    var free = foot.filter(function (r) { return !J(r).hs && r.sq.state !== 'pinned' && (!w122 || (!r.taken && assaulter(r))); }), going = foot.filter(function (r) { return J(r).hs; }).length, room = Math.max(1, Math.min(4, Math.ceil(foot.length / 2))) - going;
+    if (w2) { C.hs = H; C.held = H.filter(function (h) { return (h.foe || h.sus) && h.st !== 'taken'; }); C.hid = function (r) { return outOfSight(C, r); }; C.storm = foot.filter(function (r) { var j = J(r); return j.hs && (j.at === 'drill' || j.smW != null); }).length; }      // (round 122, `wayIn122`) whose windows count
+    if (b122) foot.forEach(function (r) { if (!r.taken && !J(r).hs && spent(C, r) && !keepBack(C, r, all, vp)) holdHere(C, r, 'under cover'); });
+    var free = foot.filter(function (r) { return !J(r).hs && r.sq.state !== 'pinned' && !(b122 && (r.taken || spent(C, r))) && (!w122 || (!r.taken && assaulter(r))); }), going = foot.filter(function (r) { return J(r).hs; }).length, room = Math.max(1, Math.min(s122 && g.wayIn122 !== true ? BACK.STORM : 4, Math.ceil(foot.length / 2))) - going;
+    var on = C.on = !b122 || waves(C, foot); if (!on) { room = 0; free = foot.filter(function (r) { return !J(r).hs && r.sq.state !== 'pinned' && !r.taken && !spent(C, r); }); }      // (round 122, `breakOff122`) between two waves
+    if (w2 && on) { room += Math.min(IN.MORE, Math.floor(foot.length / 4)); room -= giveByWay(C, foot, all, H, vp, room, b122, s122); free = foot.filter(function (r) { return !J(r).hs && r.sq.state !== 'pinned' && !(b122 && (r.taken || spent(C, r))); }); room = 0; }      // (round 122) by the ways, never by the straight line
     while (room > 0 && free.length) {
       var best = null;
       free.forEach(function (r) {
         var from = J(r).last || { x: r.cx, z: r.cz }, dr = toVp(r.cx, r.cz);
         H.forEach(function (h) {
-          if (h.st || h.by) return;
+          if (h.st || h.by || (s122 && !ready(h, now))) return;
           var dv = toVp(h.x, h.z), d = hyp(h.x - r.cx, h.z - r.cz), obj = dv < 34;
           if (!(h.foe || (h.sus && d < 60) || (obj && dr < 62)) || dv > Math.max(dr + 22, 36) || d > (h.foe ? 88 : 60)) return;
           var k = d + hyp(h.x - from.x, h.z - from.z) * 0.3 - (h.foe ? 40 + Math.min(6, h.foe) * 2 : h.sus ? 15 : 0);
@@ -3261,22 +3810,27 @@
       var j = J(r), h = j.hs;
       if (!h) return;
       targets.push(h); if (h.foe) h.had = true;
+      if (w2 && J(r).road && J(r).road.h === h) { wayIn(C, r, h, s122); return; }      // (round 122)
       var d = hyp(r.cx - h.x, r.cz - h.z) - h.rad;
+      if (s122 && h.foe && d < 34) smoke(C, r, h.x, h.z);      // (round 122)
       if (d < 22 || (C.g._directContact(r) && d < 45)) { task(C, r, 'assault', h.x, h.z, { r: Math.max(6, h.rad) }); return; }
       go(C, r, h.x + (r.cx - h.x) / (d + h.rad) * (h.rad + 14), h.z + (r.cz - h.z) / (d + h.rad) * (h.rad + 14), { mode: h.foe ? 'fast' : 'normal', then: 'defend', via: true, form: 'loose', label: 'For the next house' });
     });
     var behind = function (x, z, back) { var q = toVp(x, z) || 1; return { x: clamp(x + (x - vp.x) / q * back, -W, W), z: clamp(z + (z - vp.z) / q * back, -W, W) }; };
     // …each with somebody firing it in: the nearest free section, and the machine guns
+    var wanted = s122 ? H.filter(function (h) { return h.wantT != null && !h.by && !h.st && !ready(h, now); }).sort(function (p, q) { return toVp(p.x, p.z) - toVp(q.x, q.z); }).slice(0, 3) : [];
     var sup = free.concat(C.recs.filter(function (r) { return up(r) && (r.arm === 'support' || r.arm === 'at' || (w122 && worn(r) && !J(r).hs)) && !gunRec(r); }));
-    targets.forEach(function (h) {
-      if (!h.foe) return;
+    targets.concat(wanted).forEach(function (h) {
+      if (!h.foe && !(s122 && h.sus)) return;
+      var only = wanted.indexOf(h) >= 0;
       var b = null, bd = 95;
-      sup.forEach(function (r) { if (r.taken) return; var d = hyp(r.cx - h.x, r.cz - h.z) - (r.arm === 'support' ? 12 : w122 && worn(r) ? 20 : 0); if (d < bd) { bd = d; b = r; } });
+      sup.forEach(function (r) { if (r.taken || (only && free.indexOf(r) >= 0)) return; var d = hyp(r.cx - h.x, r.cz - h.z) - (r.arm === 'support' ? 12 : w122 && worn(r) ? 20 : 0); if (d < bd) { bd = d; b = r; } });
       if (b) { task(C, b, 'fire', h.x, h.z, { firm: bd < 55 }); m.fireIn = (m.fireIn || 0) + 1; }
     });
     // HEADQUARTERS, OBSERVERS AND TEAMS follow the nearest rifle section, thirty units back: nobody asks them to take anything
     C.recs.forEach(function (r) {
       if (!up(r) || gunRec(r) || r.arm === 'armour' || r.arm === 'support' || r.arm === 'indirect' || r.arm === 'at' || foot.indexOf(r) >= 0) return;
+      if (b122 && !r.taken) { var nk = nearest(C.K, r.cx, r.cz); if (((nk && nk.d < BACK.SEEN) || C.g._directContact(r)) && keepBack(C, r, all, vp, 'behind the platoon')) return; }      // (round 122) not in the street before the windows
       var f = null, fd = 1e9; foot.forEach(function (q) { var e = hyp(q.cx - r.cx, q.cz - r.cz); if (e < fd) { fd = e; f = q; } });
       if (fd > 46 && !C.g._directContact(r)) { var q9 = behind(f.cx, f.cz, 30); advance(C, r, q9.x, q9.z, { mode: 'normal', via: true, label: w122 && worn(r) ? 'The second wave' : 'Following the platoon' }); } else holdHere(C, r, w122 && worn(r) ? 'the second wave' : 'behind the platoon');
     });
@@ -3285,6 +3839,13 @@
     free.forEach(function (r, i) {
       if (r.taken) return;
       var h = null, hd = 1e9;
+      if (!on && !(J(r).base && (!m.wave.over || !J(r).base.legs[J(r).base.i]))) { var lb = m.wave.over ? 'under cover: the guns go on' : 'between two attacks'; if (J(r).base) J(r).base = null; if (!keepBack(C, r, all, vp, lb)) holdHere(C, r, lb); return; }      // (round 122) who fires them in from a house goes on with it, and who is on his way to one
+      if (w2 && bySide(C, r, H, targets, all, vp, b122)) return;      // (round 122) it fires them in, or waits out of sight
+      if (b122 || s122) {      // (round 122) nobody waits in the street before the windows: into a house, until the guns have done with one of theirs
+        var jw = J(r), nk2 = nearest(C.K, r.cx, r.cz), wt = (nk2 && nk2.d < BACK.SEEN) || H.some(function (q) { return q.st !== 'taken' && mayTake(q, r, toVp); });
+        if (!wt || (jw.waitT != null && now - jw.waitT > BACK.WAIT + 90)) jw.waitT = null; else if (jw.waitT == null) jw.waitT = now;
+        if (jw.waitT != null && now - jw.waitT < BACK.WAIT + 30 && keepBack(C, r, all, vp, 'waiting for the guns')) return;      // two minutes and a half at most: then it goes on as before
+      }
       targets.forEach(function (q) { var e = hyp(q.x - r.cx, q.z - r.cz); if (e < hd) { hd = e; h = q; } });
       if (h && hd < 48) { task(C, r, 'reserve', r.cx, r.cz); return; }
       if (h && hd < 95 && h.foe) { var p = behind(h.x, h.z, 30); advance(C, r, p.x, p.z, { mode: 'normal', via: true, label: 'Closing up' }); return; }
@@ -3298,15 +3859,15 @@
     C.recs.forEach(function (r) {
       var gun = gunRec(r), j = J(r);
       if (r.taken || (r.arm !== 'armour' && !gun)) return;
-      if (gun ? gunWork(C, r, vp, H, targets, foot) : runPlan(C, r)) { m.tankFire = (m.tankFire || 0) + 1; return; }
+      if (gun ? gunWork(C, r, vp, H, targets, foot) : runPlan(C, r)) { m.tankFire = (m.tankFire || 0) + 1; if (b122 || s122) { var sh = gun ? j.gp && j.gp.at && j.gp.aim : j.fp && j.fp.ok && j.fp.h; if (sh && sh.wantT != null) sh.shelled = (sh.shelled || 0) + dtB; } return; }
       var f = null, fd = 1e9, h = null, hd = 1e9, me = toVp(r.cx, r.cz);
       foot.forEach(function (q) { var e = hyp(q.cx - r.cx, q.cz - r.cz); if (e < fd) { fd = e; f = q; } });
       // the house for the tanks: one being assaulted, else any he is known to hold in front of our infantry
       if (!gun) H.forEach(function (q) {
-        if (!q.foe || q.st === 'taken') return;
+        if (!(q.foe || (s122 && q.sus && q.wantT != null && !(q.shelled >= BACK.SHELL))) || q.st === 'taken') return;
         var e = hyp(q.x - r.cx, q.z - r.cz), near9 = 1e9; foot.forEach(function (t) { near9 = Math.min(near9, hyp(t.cx - q.x, t.cz - q.z)); });
         if (near9 > 72 || e > 130) return;
-        var k = e - (targets.indexOf(q) >= 0 ? 40 : 0);
+        var k = e - (targets.indexOf(q) >= 0 ? 40 : 0) - ((b122 || s122) && q.wantT != null && !(q.shelled >= BACK.SHELL) ? 50 : 0);
         if (k < hd) { hd = k; h = q; }
       });
       if (h) {

@@ -179,6 +179,63 @@
     }
     sow(c, C, off);
   }
+  // ---- St Nicholas's church: its walls, roof and floor are the plan's; tower, transept, buttresses and tall windows are drawn over them (after VEGHEL's) ---------------------------
+  /** MEASURED off the height model of today, for the church still stands (AHN surface less ground, two metres a value; NOTES 7): ridge of the nave 18 m, its eaves 8 to 10, the transept as high as the nave 29 m behind the tower, the
+   *  tower's body 24 to 25 m, its spire 39 m in the highest value, a round stair turret of 20 m on its corner. By the register the church is of 1929 with the older tower kept (Jan Stuyt; the tower Carl Weber's). Windows, buttresses
+   *  and the four small turrets round the spire: a GUESS at their shape. It is turned to the grid like every house here (20 degrees in truth) */
+  var SLATE_ = [0.200, 0.215, 0.240], BRICK = [0.353, 0.157, 0.078], STONE = [0.52, 0.49, 0.44], GLASS = [0.060, 0.070, 0.085]; BRICK.laid = true;
+  var NOW = null;                                                                 // the large building being laid
+  /** a nave has one ridge along its length, each strip from its own eaves; the pipeline's hips and its four holes in a hundred are for the rest. The dice are thrown all the same, so the doors stay where they were */
+  function roof(S, cells, on, f, style, gone, r_) {
+    if (!NOW || NOW.plan !== 'nave') return CM_roof(S, cells, on, f, style, 0, r_);
+    var M = window.Structures, i; for (i = 0; i < cells.length; i += 2) { r_(); var a = cells[i], b = cells[i + 1], k = b * GRID + a, p = 0, q = 0; while (on[k - p - 1]) p++; while (on[k + q + 1]) q++; S.setRoof(a, b, f - 1, M.M_TILE, p === q ? M.R_RIDGE_Z : p < q ? 4 : 2, Math.min(4, p, q)); }
+  }
+  var CM_roof = null;
+  /** plain walls above the ground floor: the tall windows are drawn on them */
+  function plain(S, p, off) {
+    if (p.plan !== 'nave') return; var M = window.Structures, i, k, e, L;
+    for (i = 0; i < p.runs.length; i += 3) for (k = 0; k < p.runs[i + 2]; k++) for (L = 1; L < p.f; L++) for (e = 0; e < 4; e++) { var x = p.runs[i + 1] + off + k, z = p.runs[i] + off, m = S.wallMat(x, z, L, e); if (m && S.wallKind(x, z, L, e) === M.K_WINDOW) S.setWall(x, z, L, e, m, M.K_SOLID); }
+    var b = S.bid[(p.runs[0] + off) * GRID + p.runs[1] + off]; if (CM.BARE && b) (CM.BARE[KEY] || (CM.BARE[KEY] = {}))[b] = 1;      // no shutters on a church
+  }
+  function church(S, p, off, at, quad, tower) {
+    var M = window.Structures, x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1, i, k; for (i = 0; i < p.runs.length; i += 3) { z0 = Math.min(z0, p.runs[i]); z1 = Math.max(z1, p.runs[i] + 1); x0 = Math.min(x0, p.runs[i + 1]); x1 = Math.max(x1, p.runs[i + 1] + p.runs[i + 2]); }
+    var y0 = S.floorY(x0 + off, z0 + off, 0), he = (S.floorY(x0 + off, z0 + off, p.f) - y0) * 4, W = M.WALL_TH * 0.5 / TILE + 0.008, xm = (x0 + x1) / 2, ridge = he + (x1 - x0) / 2 * M.MATS[M.M_TILE].rise * 4;
+    var pt = function (gx, m, gz) { var q = at(gx, gz); return [q[0], y0 + m / 4, q[1]]; };
+    /** four points [along, up] on a wall: 0 the west one, 1 the east one, 3 the south one, `o` cells out from it */
+    var on = function (s, q, o, c) { var f = q.map(function (v) { return s === 0 ? pt(x0 - W - o, v[1], v[0]) : s === 1 ? pt(x1 + W + o, v[1], v[0]) : pt(v[0], v[1], z1 + W + o); }); if (s === 1) f = [f[1], f[0], f[3], f[2]]; quad(f[0], f[1], f[2], f[3], c); };
+    var arch = function (s, u, a, m0, m1, m2, o, c) { var b = 0.7 * a, h = m1 + 0.6 * (m2 - m1); on(s, [[u - a, m0], [u + a, m0], [u + a, m1], [u - a, m1]], o, c); on(s, [[u - a, m1], [u + a, m1], [u + b, h], [u - b, h]], o, c); on(s, [[u - b, h], [u + b, h], [u, m2], [u, m2]], o, c); };
+    var pane = function (s, u, a, m0, m1, m2) { arch(s, u, a + 0.05, m0 - 0.3, m1, m2 + 0.5, 0, STONE); arch(s, u, a, m0, m1, m2, 0.008, GLASS); on(s, [[u - 0.012, m0], [u + 0.012, m0], [u + 0.012, m1 + 0.7 * (m2 - m1)], [u - 0.012, m1 + 0.7 * (m2 - m1)]], 0.014, STONE); };
+    var block = function (a, b, c, d, m, t, col) { var q = [[a, b], [a, d], [c, d], [c, b]], f = function (j, h) { return pt(q[j & 3][0], h, q[j & 3][1]); }; for (var j = 0; j < 4; j++) quad(f(j, m), f(j + 1, m), f(j + 1, t[(j + 1) & 3]), f(j, t[j]), col); quad(f(0, t[0]), f(1, t[1]), f(2, t[2]), f(3, t[3]), col); };
+    // the crossing lies 32 m behind the front, measured
+    var tz = z0 + 32 / 6, za = tz - 1.05, zb = tz + 1.05, r = 0.17 + W, lo = he - 2.6, hi = he - 1.2;
+    for (k = z0 + 1; k < z1; k++) for (i = 0; i < 2; i++) { if (Math.abs(k + 0.5 - tz) > 1.1) pane(i, k + 0.5, 0.17, 2.8, he - 3.2, he - 1.3); if (Math.abs(k - tz) > 1.2) { var e_ = i ? x1 : x0; if (i) block(e_ + W, k - 0.075, e_ + r, k + 0.075, -0.3, [hi, hi, lo, lo], BRICK); else block(e_ - r, k - 0.075, e_ - W, k + 0.075, -0.3, [lo, lo, hi, hi], BRICK); } }
+    for (k = x0 + 1; k < x1 - 1; k++) pane(3, k + 0.5, 0.17, 2.8, he - 3.2, he - 1.3);      // the choir's end
+    // the transept: a cross roof, a gable at each end with one great window
+    var e = he - 0.15, a_ = x0 - 0.06, b_ = x1 + 0.06; quad(pt(b_, e, za), pt(a_, e, za), pt(a_, ridge, tz), pt(b_, ridge, tz), SLATE_); quad(pt(a_, e, zb), pt(b_, e, zb), pt(b_, ridge, tz), pt(a_, ridge, tz), SLATE_);
+    for (i = 0; i < 2; i++) { on(i, [[tz - 1, he - 0.4], [tz + 1, he - 0.4], [tz, ridge - 0.4], [tz, ridge - 0.4]], 0.006, BRICK); pane(i, tz, 0.34, 2.8, he - 0.4, he + 3.2); }
+    // the tower: eight metres square, its face flush with the front wall, down to the ground; four small turrets round the foot of the spire, the stair turret on its eastern corner
+    var w = at(xm, z0 - W + 4 / 6), o = [w[0], y0, w[1]], q, t; tower(o, 4, 5.66, -0.3, 5.66, 24.6, BRICK, Math.PI / 2); tower(o, 4, 5.95, 24.6, 5.95, 25.3, STONE, Math.PI / 2); tower(o, 8, 4.3, 25.3, 0.03, 40.5, SLATE_);
+    for (k = 0; k < 4; k++) { t = Math.PI / 4 + k * Math.PI / 2; q = [o[0] + Math.cos(t) * 5.0 / 4, y0, o[2] - Math.sin(t) * 5.0 / 4]; tower(q, 6, 0.75, 25.3, 0.75, 27.0, BRICK); tower(q, 6, 0.85, 27.0, 0.02, 30.5, SLATE_); }
+    q = [o[0] + 4.4 / 4, y0, o[2] + 3.4 / 4]; tower(q, 8, 1.7, -0.3, 1.7, 20.0, BRICK); tower(q, 8, 1.85, 20.0, 0.02, 23.4, SLATE_);
+    var f_ = function (u, m, d) { return [o[0] + u / 4, y0 + m / 4, o[2] - (4 + d) / 4]; }; [[-1.9, -0.5], [0.5, 1.9]].forEach(function (b) { quad(f_(b[1], 17.5, 0.05), f_(b[0], 17.5, 0.05), f_(b[0], 22.6, 0.05), f_(b[1], 22.6, 0.05), GLASS); });      // the bells' openings, to the front
+    quad(f_(1.5, 6, 0.05), f_(-1.5, 6, 0.05), f_(-1.5, 13, 0.05), f_(1.5, 13, 0.05), GLASS);
+    // a door of the hall that comes out under the tower is seen in its face as well: nobody walks through brick
+    for (k = x0; k < x1; k++) if (S.wallKind(k + off, z0 + off, 0, 0) === M.K_DOOR && Math.abs(k + 0.5 - xm) * 6 < 5) { t = (k + 0.5 - xm) * 6; quad(f_(t + 1.1, 0, 0.06), f_(t - 1.1, 0, 0.06), f_(t - 1.1, 3, 0.06), f_(t + 1.1, 3, 0.06), GLASS); }
+  }
+  /** once a load, when the far country is drawn (src_beyond.js): not a part of the fight, no dice of the battle */
+  function crowns(S) {
+    var L = S.lod122, C = CM.live && CM.live.C, off = CM.live && CM.live.off; if (!L || !L.rw || L.rw._crowned || !C || !window.THREE) return; var rw = L.rw; rw._crowned = true;
+    var P = [], NN = [], Q = [], I = [], at = function (gx, gz) { return [cellCenter(0) + (gx + off - 0.5) * TILE, cellCenter(0) + (gz + off - 0.5) * TILE]; };
+    var quad = function (A, B, D, E, c) { var e = [D[0] - A[0], D[1] - A[1], D[2] - A[2]], g = [E[0] - B[0], E[1] - B[1], E[2] - B[2]], n = [e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]], l = (Math.hypot(n[0], n[1], n[2]) || 1) * (c.laid ? 1 : 1.43), k = P.length / 3;      // a short normal is the houses' material's word for a plain face: only the brick is laid in courses
+      [A, B, D, E].forEach(function (p) { P.push(p[0], p[1], p[2]); NN.push(n[0] / l, n[1] / l, n[2] / l); Q.push(c[0], c[1], c[2]); }); I.push(k, k + 1, k + 2, k, k + 2, k + 3); };
+    /** `n` sides from radius r0 at y0 to r1 at y1, metres */
+    var tower = function (o, n, r0, y0, r1, y1, c, t) { for (var k = 0; k < n; k++) { var a = (k + 0.5) / n * 6.2832 + (t || 0), b = (k + 1.5) / n * 6.2832 + (t || 0), p = function (r, y, w) { return [o[0] + Math.cos(w) * r / 4, o[1] + y / 4, o[2] - Math.sin(w) * r / 4]; }; quad(p(r0, y0, a), p(r0, y0, b), p(r1, y1, b), p(r1, y1, a), c); } };
+    C.D.publics.forEach(function (p) { if (p.plan === 'nave' && S.mask[(p.runs[0] + off) * GRID + p.runs[1] + off]) church(S, p, off, at, quad, tower); });
+    if (!P.length) return; var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(NN, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Q, 3)); g.setIndex(I); g.computeBoundingSphere();
+    var M = new THREE.Mesh(g, S.mat); M.castShadow = M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); rw.add(M);
+    var gone = function () { rw.geometry.removeEventListener('dispose', gone); g.dispose(); }; rw.geometry.addEventListener('dispose', gone);
+  }
+
 
   // ---- the country past the edge of the sheet ----------------------------------------------------------------------------------------
   /** As GROESBEEK and OOSTERBEEK have it (after STALINGRAD's `beyond`): the margin of the map laid on once more behind the edge, mirrored: the ground at its own heights in the terrain's
@@ -250,7 +307,7 @@
     var build_ = CM.lod.buildTile, drop_ = CM.lod.dropTile;
     CM.lod.dropTile = function (S, t) { if (t.mir) { t.mir.forEach(function (M) { S.group.remove(M); M.geometry.dispose(); }); t.mir = null; } return drop_.call(CM.lod, S, t); };
     CM.lod.buildTile = function (S, t, c) { var r_ = build_.call(CM.lod, S, t, c); if (CM.live && CM.live.key === KEY) quietly(function () { mirror(S, t, c); }); return r_; };
-    var tracks_ = CM.railway; CM.railway = function (S) { tracks_.call(CM, S); if (CM.live && CM.live.key === KEY && S.lod122) quietly(function () { var T = S.terrain; if (T.heightsDirty || T.colorsDirty) T.flush(); beyond(S); }); };
+    var tracks_ = CM.railway; CM.railway = function (S) { tracks_.call(CM, S); if (CM.live && CM.live.key === KEY && S.lod122) quietly(function () { var T = S.terrain; if (T.heightsDirty || T.colorsDirty) T.flush(); beyond(S); crowns(S); }); };
   }
   /** THE TWO BRIDGES lie along the grid and are the game's own (assets/bridges120.js): masonry for the road, as its name says ("Steenen brug"), timber at the mill, a GUESS. Laid with the ground: a deck is a rule of the fight */
   function decks(c, C, off) {
@@ -267,7 +324,7 @@
   function lay(c) {
     var C = open(); if (!C) { console.warn('Valkenswaard: no data (assets/maps/valkenswaard122.data.js, built by tools/citymap122/valkenswaard)'); return; }
     C.main = C.main0 || (C.main0 = C.main); C.D.landmarks = [];
-    var was = { ground: CM.ground, house: CM.house, dress: CM.dress, line: CM.line }; HOUSE = CM.house; CM.ground = ground; CM.house = house; CM.dress = dress; CM.line = function () { return 0; };                  // no closed street fronts here
+    var was = { ground: CM.ground, house: CM.house, dress: CM.dress, line: CM.line, publicOne: CM.publicOne, _roof: CM._roof }; HOUSE = CM.house; CM_roof = CM._roof; CM._roof = roof; CM.publicOne = function (S, p, off, r_) { NOW = p; try { was.publicOne.call(CM, S, p, off, r_); } finally { NOW = null; } plain(S, p, off); }; CM.ground = ground; CM.house = house; CM.dress = dress; CM.line = function () { return 0; };                  // no closed street fronts here
     try { CM.lay(c, KEY); } finally { for (var k in was) CM[k] = was[k]; }
     var off_ = CM.live && CM.live.off || 0; decks(c, C, off_);
     if (window.document) paint(c, C, off_);
@@ -309,7 +366,7 @@
     d(1060, 1640, 2, ['jagdpz4', 'jagdpz4', 'jagdpz4']); d(980, 1660, 2, ['schreck']); d(860, 1960, 2, ['schreck']); d(1070, 1600, 2, ['germortar', 'germortar']);
   }
   var base = {
-    name: 'Valkenswaard 1944 — to scale', era: 'Market Garden', seed: 17918, relief: 0, fold: 0, grid: N, city122: KEY, fixedSize: true, air122: 0.30, damp122: false, ready: false,
+    name: 'Valkenswaard 1944 — to scale', era: 'Market Garden', seed: 17918, relief: 0, fold: 0, grid: N, city122: KEY, fixedSize: true, air122: 0.30, damp122: true, ready: false,
     serves122: ['market122:valkenswaard'], wrecks122: [],
     credits: 'Laid on the 1:25,000 sheets of the war years and of 1955 (Kadaster, Esri Nederland) · heights: AHN (CC0) · © OpenStreetMap contributors (ODbL) · the fighting: a Dutch local history of the road, the Tank Museum',
     support122: { 1: { fs_arty105: 2, fs_mortar81: 1, fs_airstrike: 1 }, 2: { fs_mortar8cm: 1 } },      // BALANCE; the village was shelled that day (NOTES 2)
@@ -318,7 +375,7 @@
       place: 'Valkenswaard · from the stone bridge over the Dommel to the market',
       weather: 'clear', player: 1, attacker: 1,
       situation: 'The woods are behind us, and nine of our tanks with them. The stone bridge is whole and the Dommel runs under it as if nothing had happened. From here the road goes dead straight to the first houses, fourteen hundred metres of it, and over the roofs at the end there is smoke.',
-      mission: 'Into the village before the light goes. The inn at the crossroads and the farms to the right of it come first, then the first houses, then the market. The market and three more of the seven places win the evening; the bridge is ours already and counts. By the river a tank sinks into the meadows. Farther up, between the hedges, the ground carries it.',
+      mission: 'Into the village before the light goes. The crossroads at the Wit Paard and the farms to the right of it come first, then the first houses, then the market. The market and three more of the seven places win the evening; the bridge is ours already and counts. By the river a tank sinks into the meadows. Farther up, between the hedges, the ground carries it.',
       intel: 'What got away from the road this afternoon: a few assault guns, light flak, parachutists and SS grenadiers who have not slept. Their headquarters was in the village until six o’clock.',
       history: 'There was hardly a fight for it. The Irish Guards reached the market between half past seven and half past eight, past burning cigar factories, and the five men on the road whom they fired at were the village fire brigade. Some thirty prisoners were put in the bandstand. This battle asks what the evening would have cost if the men who were left behind had stood.',
     },
@@ -347,9 +404,9 @@
       op: 'MARKET GARDEN', date: '18 September 1944', hour: 11 * 60, clock: 35,
       place: 'Valkenswaard · the station, the roads from Leende and the market',
       weather: 'overcast', player: 1, attacker: 2,
-      situation: 'The Guards have gone on to the north, and the village belongs to a battalion of infantry that came in after them. Everything two armies need goes over this market, lorry behind lorry. And on the roads from Leende somebody has started his engines.',
+      situation: 'The Guards have gone on to the north, and the village belongs to a battalion of infantry that came in after them. Everything the corridor lives on goes over this market, lorry behind lorry. And on the roads from Leende somebody has started his engines.',
       mission: 'Hold the market, and as much of the village as you can. They will come past the station and down the lanes from the north-east, assault guns in front. An assault gun between houses sees little and turns slowly: let it come close, shoot its infantry away from it, and use the PIATs from the side.',
-      intel: 'Three assault guns and what is left of two battalions, a few kilometres out toward Leende. They stopped our armoured cars there this morning.',
+      intel: 'Three assault guns and what is left of two battalions, a few kilometres out toward Leende. They have stopped our armoured cars there today.',
       history: 'They did not come. The assault guns stood at Valkhorst, on the road to Leende, held up the Household Cavalry on its way to Geldrop and stayed there, while infantry of the 50th Division took over the village. This is the battle that was not fought: what if they had turned round and gone for the road?',
     },
     hist122: {

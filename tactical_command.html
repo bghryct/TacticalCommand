@@ -1530,6 +1530,7 @@ body.fpv #tacMap { display: none !important; }
      the switch on, so a page with shrubs120 off never fetches or parses its 331 kB. -->
 <template id="shrubs120Pack"><script src="assets/shrubs120.pack.js"></script></template>
 <script src="assets/trees120.js"></script>
+<script src="assets/far122.js"></script>   <!-- (round 122) a hedge's coarse shapes for when it is small on the screen (window.Far122, `game.farProps122`); hooks in PropBatcher.bake and .cull -->
 <script src="assets/soldier.pack.js"></script>
 <script src="assets/gaits.js"></script>
 <script src="assets/hedges.pack.js"></script>
@@ -1650,6 +1651,8 @@ body.fpv #tacMap { display: none !important; }
 <script src="assets/maps/groesbeek122.js"></script>   <!-- (round 122) Groesbeek, 18-20 September 1944, the landing ground under the Reichswald: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script src="assets/maps/veghel122.data.js"></script>
 <script src="assets/maps/veghel122.js"></script>   <!-- (round 122) Veghel, 17-23 September 1944, the canal, the Aa and the road between them: window.CITY_MAPS122 (`ready: false` until judged) -->
+<script src="assets/maps/beek122.data.js"></script>
+<script src="assets/maps/beek122.js"></script>   <!-- (round 122) BEEK to scale, 19 to 21 September 1944: the village under the heights, three battles -->
 <script src="assets/maps/son122.data.js"></script>
 <script src="assets/maps/son122.js"></script>   <!-- (round 122) Son, 17-20 September 1944, the village street and the bridge over the Wilhelmina canal, which can be blown while the battle goes on: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script src="assets/maps/best122.data.js"></script>
@@ -1658,6 +1661,8 @@ body.fpv #tacMap { display: none !important; }
 <script src="assets/maps/neerpelt122.js"></script>   <!-- (round 122) Neerpelt, 17 September 1944, the road from the Belgian frontier into the woods: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script src="assets/maps/grave122.data.js"></script>
 <script src="assets/maps/grave122.js"></script>   <!-- (round 122) Grave, 17-19 September 1944, the nine spans over the Maas with the weir and the lock, the polder and the fortress town: window.CITY_MAPS122 (`ready: false` until judged) -->
+<script src="assets/maps/valkenswaard122.data.js"></script>
+<script src="assets/maps/valkenswaard122.js"></script>   <!-- (round 122) Valkenswaard, 17-18 September 1944, the bridge over the Dommel, the straight and the town to the market: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script>
 'use strict';
 /* ============================================================================
@@ -9375,6 +9380,7 @@ const FIRE = {
   // catches his clothes this often per tick (a gout: half the time).
   ambientMan:  0.3,
   ambientCatch: 0.06,
+  ambientCatch122: 0.025,   // (round 122, `burn122`) wool serge: some 7 % a second of standing in it, not 17
   // Seconds between a fire's hops into the next patch of flammable ground.
   spreadMin:   6,
   spreadMax:   11,
@@ -17818,7 +17824,7 @@ const MAPS = [
 for (const m of window.CITY_MAPS122 || []) if (m && m.ready !== false) MAPS.push(m);
 // (25 Dec, the user: "don't hide them, it's fine to keep testing, but I'd like them to be accessible in the meantime") THE UNFINISHED ONES ARE PLAYABLE TOO: behind the finished
 // ones, so that no map changes its place, and marked "(in testing)" in the picker. By name of the city, so that a map nobody has yet tried does not get in by itself.
-const TESTING122 = ['cologne', 'arnhem', 'berlin', 'groesbeek', 'nijmegen', 'oosterbeek', 'son', 'best', 'veghel', 'neerpelt', 'grave'];
+const TESTING122 = ['cologne', 'arnhem', 'berlin', 'groesbeek', 'nijmegen', 'oosterbeek', 'son', 'best', 'veghel', 'neerpelt', 'grave', 'valkenswaard', 'beek'];
 for (const k of TESTING122) for (const m of window.CITY_MAPS122 || []) if (m && m.ready === false && m.city122 === k) { m.testing122 = true; MAPS.push(m); }
 
 /** (25 Dec) THE LIST OF MAPS, one for the top bar, the pause card and the battle setup: the ones built to scale from wartime maps and photographs stand first, the
@@ -22225,6 +22231,10 @@ const FLAMMABLE_TERRAIN = new Set([TYPE.grass, TYPE.forest, TYPE.crops, TYPE.swa
 // (round 122) A DAMP MAP (`damp122` on the map: a wet Dutch September). Green wood in leaf does not catch from a shell and wet
 // grass does not carry a fire; houses, stacks, crates and whatever a flame gun lights burn as they always did.
 const DAMP122 = new Set(['tree', 'pine', 'oak', 'scrub', 'bush', 'hedge']);
+/** (round 122, `burn122`) A LIVING TREE BESIDE A BURNING ONE SELDOM CATCHES. Every hop of a fire (6 to 11 s) lit everything within its reach, and since round 120 a tree flames for two to five
+ *  minutes, so each lit all its neighbours many times over: at Neerpelt one 25-pounder shell in a pine wood was 154 fires four minutes later (CAMPAIGN's trace). The chance a hop now, by
+ *  what stands there: a tree lights fewer than one other on the average while it burns, a thicket about one. Dead wood, hay, houses and whatever burning fuel touches catch as they did. */
+const HOP122 = { tree: 0.004, pine: 0.006, oak: 0.002, hedge: 0.01, bush: 0.03, scrub: 0.04 };
 
 /** WHAT MAY STAND INSIDE A BUILDING. A map lays its props by rule — a cluster
  *  of rubble, a row of garden walls, a wreck every so many cells — and the rule
@@ -22413,7 +22423,7 @@ class PropBatcher {
    *  sectors gives each batch a tight bound the frustum test can throw away —
    *  a few more calls, a fraction of the triangles. */
   bake(list, burning) {
-    this.unbake(list, true);
+    this.unbake(list, true); this._far122 = null;
     this._cullSig = null;   // (round 108) `cull`: new batches are packed on the next frame
     // Props that are alight animate a point light every frame, so they cannot
     // be folded into a static batch — `Obstacles.fires` is the live set.
@@ -22534,7 +22544,9 @@ class PropBatcher {
       const t120u = b.geo.userData && b.geo.userData.t120;
       if (t120u && t120u.owner === b.geo && t120u.lod === 0 && window.Trees120 && window.game && window.game.trees120 === true)
         this.batches.push(window.Trees120.lodBatch(im, b, this.scene));
+      else if (window.Far122 && window.game && window.game.farProps122 === true) window.Far122.batch(this, im, b);   // (round 122) a hedge: its coarse shapes (assets/far122.js)
     }
+    if (this._far122) window.Far122.baked(this);
     // A REBAKE REUSES what it merged before (round 106): the bake runs again
     // in play every time enough props have changed (`maybeRebake`), and
     // re-merging The Sangro Ford's 1.8 million draped vertices each time was a
@@ -22725,6 +22737,7 @@ class PropBatcher {
       // a batch neither camera can see is culled whole by three, as before
       if (im.boundingSphere && !F1.intersectsSphere(im.boundingSphere) && !(cast && F2.intersectsSphere(im.boundingSphere))) continue;
       if (C.t120 && T120) { drawn += T120.packGroup(im, C, F1, F2, cast, down, Ld, T120.U.uT120Eye.value, t120Focal, split && cast, t120Out); continue; }
+      if (C.far122 && C.far122.mesh) { drawn += window.Far122.pack(im, C, F1, F2, cast, down, Ld, camera, split && cast); continue; }   // (round 122, `game.farProps122`)
       const sp = C.sph, vis = C.vis, sp2 = split && cast;
       let k = 0, ks = 0, changed = false;
       if (sp2) {
@@ -22775,6 +22788,7 @@ class PropBatcher {
       im.instanceMatrix.needsUpdate = true;
     }
     if (T120) T120.impEnd(this._t120Imp, t120Out, split);
+    if (this._far122) window.Far122.end(this, split);
     return drawn;
   }
 
@@ -36419,7 +36433,7 @@ class Unit {
     this._gibbed = undefined; this._deadFor = undefined; this._brewUp = undefined; this.burnT = undefined;
     this._scorchT = undefined; this.crewCas = undefined; this._ccPip = undefined; this._startN = undefined;
     this._moodDrift = undefined; this._moodT = undefined; this._dread = undefined; this._burnSrc = undefined;
-    this._burnWp = undefined; this._fireFleeT = undefined; this._fe118 = undefined; this._bz118 = undefined; this._playerAssault = undefined; this._hulk = undefined;
+    this._burnWp = undefined; this._fireFleeT = undefined; this._fireHit122 = undefined; this._fe118 = undefined; this._bz118 = undefined; this._playerAssault = undefined; this._hulk = undefined;
     this._cookT = undefined; this._medicCase = undefined; this._medicT = undefined; this._shyT = undefined;
     this._lastHitLoc = undefined; this._plates = undefined; this._turretProf = undefined; this._marks = undefined;
     this._stagOn = undefined; this._stagAcc = undefined; this._ip = undefined; this._flashOn = undefined; this._tsm = undefined;
@@ -40554,9 +40568,30 @@ class Unit {
   }
 
   // ---- Tactical AI: react to suppression / morale (a light utility layer) ---
+  /** (round 122, `breakOff122`) A HURT MAN OF THE ATTACK, or one without rounds, gets into the nearest house nobody holds, or lies flat where he is. The old walk is 136 m straight
+   *  back from the enemy down the street, and a quarter of the attack's dead at Arnhem's bridge were on it (INTEGRATE2, seed 7: 18 of 73). In a house he fights on with the rest (false).
+   *  Out of a fire first: a crew that had come out of its burning tank was sent back through the flames to the house behind it (round x_: six of them burnt). */
+  _lieUp122(now) {
+    const g = this.game, S = g.structures, t = this._lieT122 === undefined ? -99 : this._lieT122;
+    if (this._inRoom()) return false;
+    if (t <= now && now - t < 8 && this.path.length) return true;           // on his way in
+    if (t <= now && now - t < 4) { if (!this._indirect() && this.ammo > 0) return false; this._reflexDown(); return true; }
+    const gx = worldToCell(this.pos.x), gz = worldToCell(this.pos.z), B = g.groundFires && g.groundFires.length ? g._burnGrid118() : null; let best = null, bd = 1e9;
+    if (B && this.path.length && B[gz * GRID + gx] === 1) return true;      // he is running out of the flames (`_updateFires`)
+    this._lieT122 = now;
+    for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
+      const x = gx + dx, z = gz + dz, d = dx * dx + dz * dz;
+      if (d >= bd || !inGrid(x, z) || !S.has(x, z) || S.insideAt(x, z, 0) < 0.5 || !g.pathfinder.passable(x, z) || (B && B[z * GRID + x]) || (S.fires || []).some(f => Math.abs(f.gx - x) < 3 && Math.abs(f.gz - z) < 3) || g._knownFoeAt(this.team, cellCenter(x), cellCenter(z), 4, 30)) continue;
+      bd = d; best = { x, z };
+    }
+    this._assault = null;
+    if (best) { this._setPathTo(cellCenter(best.x), cellCenter(best.z)); if (this.path.length && !this._pathPartial) { this.target = null; this.state = 'advance'; this.moveMode = 'fast'; if (this.posture === 'prone') this.posture = 'normal'; return true; } }
+    this.path = []; this._reflexDown(); return !(this.ammo > 0);
+  }
   _aiReact() {
     if (this._cel122 && this._cel122.st < 2) return true;   // (round 122, `cellar122`) he is going down to the cellar, or in it: that is his reaction
     if (!this.alive || this.explicit || this.digT > 0) return false;
+    if (this.def.tanker && !this.hold && !this.path.length && this.game.crewRear122 === true && this._underAI()) { this.hold = true; this.anchor.copy(this.pos); }   // (round 122) his run for the rear is over: here he stays
     if (this._rush122 && (this.game.drill122 === true || this.game._ord122 > 0) && window.Buildings122.rushing(this)) return false;   // (round 122) on the rush to a house's wall he does not lie down short of it
     if ((this.game.drill122 === true || this.game._ord122 > 0) && window.Buildings122.bound(this)) return false;   // …nor look for cover outside the house he is taking
     const g = this.game, now = g.time;
@@ -40598,6 +40633,7 @@ class Unit {
     if (with119) { this._coh119R = 'wounded'; this._coh119T = now; }
     const in122 = g.garrison122 === true && (lowHp || dry) && this._garT122 !== undefined && this._keptHouse122() !== 0;      // (round 122)
     if (in122) { /* (round 122) in the house he holds: no walk back */ } else
+    if (!with119 && (lowHp || dry) && g.breakOff122 === true && g.mission122 && g.mission122.type === 'laststand' && g.mission122.at === this.team && !this.def.vehicle && !this.def.towed && g.structures && g.structures.any) { if (this._lieUp122(now)) return true; } else      // (round 122)
     if (with119) { /* with his section: no walk back */ }
     else if ((lowHp || dry) && threat && td < (this._indirect() ? this._vis() : this.def.rng) * 1.4 && !this.def.mgOnly) {
       if (!this.immobilized) {
@@ -41179,7 +41215,9 @@ class Unit {
    *
    *  `Game._aiOrders` is set around the AI decision layers only, so a queued
    *  order of YOURS executing inside the same tick still counts as yours. */
-  _byAI() { return !!this.game._aiOrders; }
+  // (round 122, `clearKeep122`) …nor is what a section does by itself (`sq.internal`) the player speaking: a section that was pinned stopped its own men with `orderStop`, and that read as
+  // an order of his: they were off the house they had been told to clear, and off the autopilot for eight seconds
+  _byAI() { const g = this.game; return !!g._aiOrders || (g.clearKeep122 !== false && this.team === g.playerTeam && !!this.squad && this.squad._internalOrder === true); }
 
   _underAI() {
     const g = this.game;
@@ -41303,6 +41341,7 @@ class Unit {
   }
   _pOrdOut() {
     if (this._pOrd && this._pOrd.post122) return !this.alive || this.downed || !!this.surrendered;   // (round 122, DEPLOY) the post he was given before the battle is still his when he has broken and come back (`Deploy122.posts`)
+    if (this._clear119 && this.game.clearKeep122 !== false && this._pOrd && this.game._ord122 > 0 && window.Buildings122.ordered(this)) return !this.alive || this.downed || !!this.surrendered;   // (round 122, main) …and so is the house he was told to clear
     return !this.alive || this.downed || this.surrendered || this.ccState === 'broken' || this.ccState === 'routed'
       || !!(this.squad && this.squad.state === 'broken');
   }
@@ -45048,7 +45087,7 @@ class Unit {
         const amb = opts.ambient && this.game._ambientFire !== false;
         dmg *= amb ? 1.7 * FIRE.ambientMan : 1.7;              // flamethrowers savage infantry
         this.applySuppression(amb ? 0.3 : 0.6);                // and TERRIFY the ones they miss
-        if (!opts.silent && Math.random() < (amb ? FIRE.ambientCatch : 0.5)) { this._burnT = Math.max(this._burnT || 0, rand(1.5, 3)); this._burnSrc = source; }
+        if (!opts.silent && Math.random() < (amb ? (this.game.burn122 === true ? FIRE.ambientCatch122 : FIRE.ambientCatch) : 0.5)) { this._burnT = Math.max(this._burnT || 0, rand(1.5, 3)); this._burnSrc = source; }
       }
       // High explosive & flame funnel through a garrisoned building — the way
       // you dig defenders out of a house (small arms just chip the walls).
@@ -57856,6 +57895,7 @@ class Game {
   _holdCover118(rec, t) {
     const live = rec.live, sq = rec.sq;
     if (!live.length || !t) return;
+    if (t.hid122 != null && this.time - t.hid122 < 5) return;   // (round 122, `wayIn122`) told to lie where none of his windows looks: nobody is sent to a place that looks at them
     const T = live[0].team;
     if (T === this.playerTeam || !(T > 0)) return;
     for (const u of live) {
@@ -58061,6 +58101,7 @@ class Game {
   _holdGunLine117(rec) {
     const live = rec.live, sq = rec.sq;
     if (!live.length) return;
+    if (sq._task && sq._task.hid122 != null && this.time - sq._task.hid122 < 5) return;   // (round 122, `wayIn122`) told to lie where none of his windows looks: nobody is sent to a place that looks at them
     const T = live[0].team;
     if (T === this.playerTeam || !(T > 0)) return;
     const now = this.time;
@@ -59453,6 +59494,7 @@ class Game {
     // first enemy out of range as well. Here each man stays in his own hole,
     // faces the enemy, and fights; a man caught out of one digs where he is.
     if (t.kind === 'hold' && t.inPlace) {
+      if (t.hid122 != null && this.time - t.hid122 < 5 && this.garrison122 === true) for (const man of live) man._garT122 = this.time;      // (round 122, `wayIn122`) it lies out of his sight, and who is in the house stays in it, as a garrison does: `Unit._keptHouse122`
       sq.task = 'Holding ' + (t.label || 'its position');
       if (this.support117 === true) this._holdGunLine117(rec);
       if (this.cover118 === true) this._holdCover118(rec, t);
@@ -61798,7 +61840,8 @@ class Game {
     // measured, four men called aboard and ONE actually climbing in.
     const mine = u => u.alive && u.team === T && !(u.squad && u.squad._arr122) && !u.downed && !u.crewBailed && !u.embarkedIn   // (round 122, DEPLOY) _arr122
       && !u._boardTarget
-      && (T !== this.playerTeam || u._autoFree());
+      && (T !== this.playerTeam || u._autoFree())
+      && !(this.crewRear122 === true && u.def.tanker);   // (round 122) a crew without its tank is nobody's to send forward
     const ai = this.units.filter(mine);
     const enemies = this.units.filter(u => u.alive && u.team === foe && !u.downed && !u.crewBailed && !u.embarkedIn);
     if (!ai.length || !enemies.length) return;
@@ -63974,6 +64017,7 @@ class Game {
   _udGarrison119(rec, t) {
     const S = this.structures, live = rec.live;
     if (!S || !S.any || !live.length) return;
+    if (t.hid122 != null && this.time - t.hid122 < 5) return;   // (round 122, `wayIn122`) told to lie where none of his windows looks: nobody is sent to a place that looks at them
     const T = live[0].team;
     // (round 122, `stayIn122`) …the player's sections too, those he has left to Auto: his garrison of Arnhem's bridge kept 20 of 91 men after ten minutes, the computer's 36 (INTEGRATE2)
     const mine122 = T === this.playerTeam;
@@ -65634,9 +65678,10 @@ class Game {
       if (u.path.length) {
         if (p && p.key === key && now >= p.next && hyp(cellCenter(p.ox) - u.pos.x, cellCenter(p.oz) - u.pos.z) <= ENTRY_PLAN_R) {
           u._entryPend119 = null;
-          const ai = u._underAI(), wasAI = this._aiOrders;
+          const ai = u._underAI(), wasAI = this._aiOrders, lo122 = u._lastOrderT;
           if (ai) this._aiOrders = true;
           try { this._entryPlan(u, key, p.tx, p.tz, p.L, p.mode); } finally { this._aiOrders = wasAI; }
+          if (!ai && this.clearKeep122 !== false && u.team === this.playerTeam) u._lastOrderT = lo122;      // (round 122) the last steps of an order he has are not a new one of the player's: two men a battle were off "Clear building" at the door
         }
         continue;
       }
@@ -71193,7 +71238,7 @@ class Game {
   explode(wx, wy, wz, radius, dmg, source, opts) {
     opts = opts || {};
     if (opts.grenade && this.urbanDef119 === true) this._udNade119(wx, wz);   // (round 119) a grenade into a room (`_udInHouse119`)
-    if (this.cellar122 === true && !opts.grenade && opts.filler >= 0.3) window.Buildings122.burst(this, wx, wz);   // (round 122) shell fire: who is in a house near it goes down to its cellar
+    if (this.cellar122 === true && !opts.grenade && opts.filler >= window.Buildings122.CEL.KG) window.Buildings122.burst(this, wx, wz, opts.filler);   // (round 122) shell fire: who is in a house near it goes down to its cellar
     if (this.squadFpv119 === true || this.squadUnit119 === true) this._boom119Note(wx, wz);   // (round 119) the ridden section goes to ground
     const groundY = this.terrain.heightAt(wx, wz);
     // WHAT YOU SEE IS THE CHARGE; WHAT KILLS YOU IS THE FRAGMENTS. `radius` is
@@ -76359,6 +76404,9 @@ class Game {
           // A VEHICLE KEEPS AN EXPOSURE ACCOUNT, a man just burns. See
           // `Unit._soakFire` for why those cannot be the same tick.
           if (u.def.vehicle) { u._soakFire(f, 0.35); continue; }
+          // (round 122, `burn122`) HE BURNS IN ONE FIRE AT A TIME. A burning wood is a fire a tree, and a man between four of them was burned four times over, with four chances
+          // a tick of his clothes catching: 38 of the 80 a battalion lost at Neerpelt burned in one pine wood, most of them inside two seconds. Burning fuel (a jet) always counts.
+          if (this.burn122 === true) { if (!(f.jetT > 0) && this.time - (u._fireHit122 == null ? -9 : u._fireHit122) < 0.33 && this.time >= u._fireHit122) continue; u._fireHit122 = this.time; }
           u.takeDamage(f.dps * 0.35, f.src || null, { flame: true, ambient: !(f.jetT > 0) });
           u.applySuppression(0.14);                          // fire shocks troops
           // A MAN IN A FIRE GETS OUT OF IT. Nothing moved him: a section lying
@@ -76371,7 +76419,7 @@ class Game {
           // and running, the leg kept until he is out, and the player's order kept and resumed (`_fireEscape118`).
           // `game.fireOrder118` (default ON): the same for the men a HUMAN drives, whatever the AI switch says —
           // the old flee below took them off their order for good (`hold = false`, `explicit = false`)
-          if (this.fireEscape118 === true || (this.fireOrder118 !== false && u.team === this.playerTeam && !u._underAI())) {
+          if (this.fireEscape118 === true || this.burn122 === true || (this.fireOrder118 !== false && u.team === this.playerTeam && !u._underAI())) {      // (round 122, `burn122`) up and out at a run, whoever leads him
             if (u.alive && !u.downed && !u.garrison && !u.embarkedIn) u._fireEscape118(f);
           }
           else if (this._fireFlee !== false && u.alive && !u.downed && !u.garrison && this.time - (u._fireFleeT || -99) > 2.5) {
@@ -76401,7 +76449,7 @@ class Game {
         const cx = worldToCell(f.x), cz = worldToCell(f.z), rad = Math.max(1, Math.ceil(f.r / TILE));
         for (let dz = -rad; dz <= rad; dz++) for (let dx = -rad; dx <= rad; dx++) {
           const o = this.obstacles.at(cx + dx, cz + dz);
-          if (o) this._igniteObstacle(o);
+          if (o && !(this.burn122 === true && !o.burning && HOP122[o.type] !== undefined && !(f.jetT > 0) && Math.random() >= HOP122[o.type])) this._igniteObstacle(o);      // (round 122)
         }
         if (f.life > 3 && f.r < 7 && !(this.mapDef && this.mapDef.damp122 === true)) {   // creep across flammable terrain (round 122: not over wet grass)
           const a = rand(0, Math.PI * 2), nx = f.x + Math.cos(a) * f.r * 0.85, nz = f.z + Math.sin(a) * f.r * 0.85;
@@ -78406,7 +78454,10 @@ class Game {
     // test that was made twice for every unit on the field is made once.
     const menOn = crowdOK ? (this._lodMenOn || 0) : 0, vehOn = crowdOK ? (this._lodVehOn || 0) : 0;
     let menNow = 0, vehNow = 0;
-    const crowd = crowdOK && menOn > (this.crowdMin != null ? this.crowdMin : CROWD_MIN);
+    const many = crowdOK && menOn > (this.crowdMin != null ? this.crowdMin : CROWD_MIN);
+    // (round 122) …AND ONE FOUR PIXELS TALL HOWEVER FEW THERE ARE, in a house too, his outline with him (assets/far122.js)
+    const FM = crowdOK && this.farMen122 === true && window.Far122 ? window.Far122.men : null, crowd = many || !!FM;
+    if (FM) FM.begin(); else if (window.Far122) window.Far122.men.idle();
     const VM = this._vehMini || (this._vehMini = new VehMini(this));
     const vmini = crowdOK && this.vehMini !== false && vehOn >= VEH_MINI_MIN;
     if (vmini) VM.begin(); else VM.idle();
@@ -78425,7 +78476,7 @@ class Game {
         this._pxK = Hh / (2 * Math.tan(cam.fov * Math.PI / 360));
       }
     } else CL.idle();
-    const pxMax = this.crowdPx || CROWD_PX, cp = cam.position;
+    const pxMax = many || !FM ? this.crowdPx || CROWD_PX : FM.PX, pxIn = FM ? Math.min(pxMax, FM.IN) : 0, cp = cam.position;
     // (round 108) WHOLE CELLS OFF SCREEN. Four in five units on a big field
     // are out of the frame, and each paid its frustum test and its state
     // writes every frame to stay exactly as it was. The coarse grid's cells
@@ -78568,12 +78619,12 @@ class Game {
       }
       // A man on screen, small enough on a crowded screen: a miniature in his pose
       let mini = null;
-      if (crowd && on && !u.def.vehicle && u.skin && u !== riding && !u._xrayWant) {
+      if (crowd && on && !u.def.vehicle && u.skin && u !== riding && (FM || !u._xrayWant)) {
         const c = CL.colours(u);
         if (c) {
           const dx = u.pos.x - cp.x, dy = u.pos.y - cp.y, dz = u.pos.z - cp.z;
           const px = c.H * g.scale.y * this._pxK / Math.max(1, Math.sqrt(dx * dx + dy * dy + dz * dz));
-          if (px < pxMax) {
+          if (px < (u._xrayWant ? pxIn : pxMax)) {
             const pose = crowdPoseOf(u, this.time);
             mini = CROWD_POSES[pose];
             const m = u.mesh, k = g.scale.y;
@@ -78582,6 +78633,7 @@ class Game {
             CROWD_P.set(m.position.x, m.position.y + c.y0 * k, m.position.z);
             CROWD_M.compose(CROWD_P, CROWD_Q, CROWD_S);
             CL.push(u, pose, c, CROWD_M);
+            if (u._xrayWant) FM.push(CL, pose, CROWD_M, u._xrayWant);   // (round 122) his outline through the walls
             if (u.squad && u._squadRing && u.alive && !u.downed && !this.fpv) {   // (round 111) none in first person
               const rs = u.def.size * (u.squad.leader === u ? 1.05 : 0.82);
               CROWD_S.set(rs, rs, rs); CROWD_P.set(m.position.x, u.pos.y + 0.04, m.position.z);
@@ -78638,6 +78690,7 @@ class Game {
       }
     }
     if (crowd) CL.end();
+    if (FM) FM.end(this.scene);
     if (vmini) VM.end();
     this._lodMenOn = menNow; this._lodVehOn = vehNow;
     this._lodVhMax = vhMax;      // (round 108) the tallest drawn unit, for next frame's cell padding
@@ -78809,7 +78862,7 @@ class Game {
           c.globalAlpha = 0.95 * scale;
           c.fillText(label, px, y0 - 8);
         }
-        const task = g.sq ? (g.sq.task || '') : (g.live[0].target ? 'Engaging' : '');
+        const task = g.sq ? ((this._ord122 > 0 && window.Buildings122.orderText(this, g.sq)) || g.sq.task || '') : (g.live[0].target ? 'Engaging' : '');
         if (task && mine) {
           const tw = c.measureText(task).width;
           if (roomFor(px, y0 + bh + 9, tw)) {
@@ -78977,7 +79030,10 @@ class Game {
     if (this.bunker118 === true && window.Bunker118) window.Bunker118.tick(this, dt);   // (round 118) bunkers take their crews
     if (this.bunkerMaps118 === true && window.BunkerMaps118) window.BunkerMaps118.tick(this, dt);   // (round 118) …and a map bunker's crew stays in
     this._windowShuffle(dt);                     // (round 110) …and men in a house go to the side the enemy is on
-    this._stackTick(dt);                         // (round 115) …and men going into a fight go in at a door, one at a time
+    // (round 122, `clearKeep122`) THE STACK AT A DOOR IS THE DRILL'S, NOT THE PLAYER SPEAKING: its moves stamped `_lastOrderT` on the player's own men, the clear order took that for a
+    // new order of his and let them go: two of four were off it seven seconds after they were in the house, at its first inner door
+    const wasAi122 = this._aiOrders; if (this.clearKeep122 !== false && !wasAi122 && this._stackers && this._stackers.size) for (const u of this._stackers) if (u.team === this.playerTeam) { this._aiOrders = true; break; }
+    try { this._stackTick(dt); } finally { this._aiOrders = wasAi122; }                         // (round 115) …and men going into a fight go in at a door, one at a time
     this._entryTick119(dt);                      // (round 119) entry119: …and a man sent into a house gets there
     this._playerClearTick119();                  // (round 119) playerClear119: …and the player's clear goes on room by room
     if (this.cellar122 === true) window.Buildings122.cellarTick(this);   // (round 122) under shell fire a garrison goes down to its cellar, and comes up after it
@@ -79823,13 +79879,17 @@ Game.ownBurstArm122 = on => { for (const k in OWN_BURST122.side) { const d = UNI
 if (Game.prototype.ownBurst122) Game.ownBurstArm122(true);
 Game.prototype.clear122 = false;      // (round 122, main) a man holds his fire for a comrade his round may strike, not for one well beside it or on another floor; and rounds go over the men who are down (CLEAR122)
 Game.prototype.garrison122 = false;   // (round 122, INTEGRATE2) a garrison fights from its houses: the second version of `stayIn122`, with `alarm122` for the side that defends (`Unit._keptHouse122`, `Game._fireRoom122`, `_holds122`)
+Game.prototype.shellFirst122 = false;   // (round 122, INTEGRATE2) in the attack on a last stand no held house is rushed before the guns have shelled it; where none can reach it within two minutes, under machine-gun fire and smoke (assets/missions122.js, `ready`)
+Game.prototype.breakOff122 = false;   // (round 122, INTEGRATE2) in the attack on a last stand a rush that has lost a third stops, goes back under cover, and the house is shelled first (assets/missions122.js, `breakOff`)
+Game.prototype.wayIn122 = false;   // (round 122, INTEGRATE2) in the attack on a last stand a section goes by the backs: the way his windows see least of, smoke on what is left, the start line where the last of it begins
+Game.prototype.crewRear122 = false;   // (round 122, INTEGRATE2) a crew that has left its tank stays in the rear on the computer's side as well: no assault, no chase, no march to the noise (`_aiDoctrineFor`, `Unit._aiReact`)
 Game.prototype.stayIn122 = false;     // (round 122, main) a garrison does not leave its house by itself while the enemy is about (`Unit._keepsIn122`), and the player's on Auto gets its windows (`_udGarrison119`)
 Game.prototype.ownWin122 = false;     // (round 122, main) the computer's men change windows within their own house, to one that sees the enemy, or not at all (`Deploy122.side`)
 Game.prototype.posts122 = null;       // (round 122, DEPLOY) the men the player put at a post before the battle (`Deploy122.post`); null = none
 Game.prototype.plan122 = null;        // (round 122, DEPLOY) the big arrow orders of this battle: { arrows: [...] }; null = nobody has drawn one
 Game.prototype.playerGuns122 = true;   // (round 122, MISSIONS) Auto never spends the player's off-map fire missions: it suggests them (assets/guns122.js); `game.autoArty122` gives them back
 Game.prototype.reseat122 = true;    // (round 122, main) a prop that was hit goes back into its batch at once: `PropBatcher.reseat122`
-Game.prototype.cityTanks122 = false;   // (round 122, tanks) in a town they stand where they see the house their infantry is about, shell it, and come round his armour: `Tanks122`
+Game.prototype.cityTanks122 = true;   // ON (tanks, 26 Dec, after the third hearing, Berlin 167/173/179: the attacker lost 82 > 59 of 130, 0.9 > 2.4 shells a minute at held houses, 8 > 0 of his own hurt by them). (round 122, tanks) in a town they stand where they see the house their infantry is about, shell it, and come round his armour: `Tanks122`
 Game.prototype.hulk122 = false;   // (round 122, main) a vehicle's route goes round a hull that will not move again: `_hulkGrid122`
 Game.prototype.roof122 = true;   // ON (main, 25 Dec: 27 battles, lost to artillery 12 > 1 vehicles, men within the null)   // (round 122, tanks) a bomb or a howitzer shell beats the roof of the vehicle it falls on, not of every vehicle its fragments reach: `Unit._beside122`
 Game.prototype.board122 = true;    // (round 122, main) half-tracks that lift: `_tryBoard122`, `_aiLift122`
@@ -79850,13 +79910,16 @@ Game.prototype.postWay122 = false;    // (round 122, MISSIONS) a post the map na
 Game.prototype.wpFire122 = true;     // ON (main, 26 Dec 00:12 UTC). (round 122, MISSIONS) a phosphorus shell sets fire to the few metres it bursts on, not to 74 m round it; an exploding magazine to twelve (tools/test_round122_wp.js)
 Game.prototype.meetEnd122 = true;    // ON (main, 26 Dec 00:12 UTC). (round 122, MISSIONS) a meeting engagement ends when a computer's side is beaten: under two fifths, outnumbered, not on the key ground (assets/missions122.js, `meetOver`): three battles of three, the same winner, over 4 minutes after instead of 25
 Game.prototype.tubes122 = false;     // (round 122, MISSIONS) in a battle with orders a mortar that fires is found by its sound, fired at, and changes position (assets/missions122.js, `listen`, `tubeWork`)
-Game.prototype.grade122 = false;     // (round 122, MISSIONS) the end of an attack pays for part of the ground and for a foothold (`partOf`)
+Game.prototype.grade122 = true;      // (round 122, MISSIONS) the end of an attack pays for part of the ground and for a foothold (`partOf`). ON since 26 Dec (main): it speaks only when a battle ends, nothing before that reads it
 Game.prototype.reserve122 = false;   // (round 122, MISSIONS) a defender's reserve goes for a lost place in front of the line too, when few are on it (`doDefend`)
 Game.prototype.raid122 = false;      // (round 122, MISSIONS) raiders shot at far out go on by covered ground instead of charging (`doRaid`, `trigger`)
 Game.prototype.recon122 = false;     // (round 122, MISSIONS) half of a reconnaissance goes on patrol (`doRecon`)
 Game.prototype.startLine122 = false; // (round 122, MISSIONS) an attack begins at most 130 u (520 m) from the defender's front, not where the map's old lists stood (`startLine`)
 Game.prototype.mainEffort122 = false; // (round 122, MISSIONS) an attack goes for the main objective and what lies on the way to it, not for the nearest flag (`nextGround`)
 Game.prototype.pace122 = false;      // (round 122, MISSIONS) a plain walk winds nobody: the run, the climb, the crawl and the water do (`_walkCost122`)
+Game.prototype.colHead122 = false;  // (round 122, main, OOSTERBEEK's find) an ambushed column marches in the order it stands in on the road, the furthest ahead first (`doColumn`)
+Game.prototype.burn122 = false;     // (round 122, main) a man burns in one ground fire at a time, gets out of it at a run whoever leads him, and wool does not catch at once (`_updateFires`)
+Game.prototype.clearKeep122 = true;  // (round 122, main) the player's "Clear building" is kept: by men in a stack at an inner door and by men who broke and rallied (`stepSim`, `_pOrdOut`); it never touches a battle nobody plays
 Game.prototype.waves122 = false;     // (round 122, MISSIONS) an attack is brought up to three (two) to one in waves, the player's too (`waves`)
 Game.prototype.postStay122 = false;   // (round 122, CITY-B, MISSIONS) a post the map tells to `stay` (Cologne, Friesenstrasse) leaves its house only when the enemy is in it or it burns
 const WET122 = 30;     // (round 122) seconds a man keeps his head over deep water
@@ -79915,6 +79978,8 @@ Game.prototype.shadowSet119 = true;    // ON: no worse at any camera on Village 
 // ON (main, 23 Nov 2026, from .claude/wip120/trees/sheet1_village_off_on.jpg and sheet3_*): Village's playing camera
 // -10 ms, zoom limit about half; first person facing open country +1.4 ms; seeded battles identical.
 Game.prototype.trees120 = true;
+Game.prototype.farProps122 = true;    // (round 122, GROESBEEK) a hedge small on the screen is drawn with a tenth of its triangles (assets/far122.js); read when the scenery is baked. Drawing only
+Game.prototype.farMen122 = true;      // (round 122, GROESBEEK) a man under 4.5 pixels on the screen is a miniature however few there are, one in a house with his outline too (assets/far122.js). Drawing only
 // (round 120, FOLIAGE-3) THE BUSHES AND THE SCRUB AS SHRUB SPECIES by theatre, in the trees' pipeline and bands
 // (`Obstacles._s120Swap`, assets/shrubs120.pack.js); needs trees120. OFF: round 98's clumps exactly. Read at map load.
 // ON (main, 24 Nov 04:49 UTC, from .claude/wip120/foliage/sheets/s14_core_village.jpg, s13_core_monte.jpg, s13_core_kasserine.jpg:
@@ -79982,7 +80047,7 @@ Game.prototype.drill122 = false;    // (round 122, BUILDINGS) a section takes a 
 Game.prototype.alarm122 = false;    // (round 122, HOUSE) nobody walks alone to the last contact reported: a man whose section has a task stays with it, a section with none goes as one (`Game._alarm122`); false = every idle man of the computer's, by himself
 Game.prototype.safeFire122 = true;   // ON (main, 25 Dec, after CITY-A's 18 battles; the player's own calls do not wait: main). (round 122, CITY-A) no battery off the map fires in a battle's first two minutes, and none where a round can reach its own side's men (`Game._safePick122`, `_layOver122`, `_checkFiring122`); OFF until battles prove it
 Game.prototype.fireMission122 = false;   // (round 122, main) a mortar section under the computer stays on one group of known enemies until its fire mission is fired (`Game._fireMission122`); OFF until battles prove it
-Game.prototype.brick122 = false;     // (round 122, main) half as much of a burst's fragments behind a brick wall (`FRAG_BRICK122`)
+Game.prototype.brick122 = true;     // ON with `cityTanks122` (26 Dec; alone it left three battles of Berlin as they were, to the last man). (round 122, main) half as much of a burst's fragments behind a brick wall (`FRAG_BRICK122`)
 /* (round 122, main, 25 Dec) A WITHDRAWAL ENDS AT ITS PLACE. Counted on Village, two battles of 1,200 s: 40 sections were told to give ground because they were outmatched, for 6 to 7.5 s each. Not one of them
    got there, 25 were sent back again within the minute, and 24 men fell on the way or in the half minute after it. The commander looks afresh at every pass: one contact out of sight, and the section goes forward
    again into the same fire. With the switch a section that gives ground gets a place out of his sight, behind it and near (`Deploy122.hiddenFor122`; else a bound towards the rally), goes there whatever the next
@@ -79996,7 +80061,7 @@ Game.prototype.houseOrders122 = true;
 Game.prototype.housePick122 = true;
 Game.prototype.houseFire122 = true;
 Game.prototype.shove122 = true;    // ON (main, 26 Dec 04:50 UTC: a 57 mm firing for three minutes was thrown up to 101 m off its place by its own bursts, 12 of 18; now 0 of 18, all at 0 m).   // (round 122, main) both sides: a burst throws a man by its charge and his distance, and he keeps his way (`Unit.shoved122`)
-Game.prototype.brickFire122 = false;   // (round 122, main) high explosive lights a brick house from the inside only, and seldom (`Buildings122.lightP`). OFF until its battles are fought (fire/PASS_brickFire122.md)
+Game.prototype.brickFire122 = true;    // (round 122, main) high explosive lights a brick house from the inside only, and seldom (`Buildings122.lightP`). ON since 26 Dec: twelve pairs on six maps, all six marks (fire/PASS_brickFire122.md): seats of fire in brick 49 > 0, houses alight at minute 10 39 > 0, timber as before, losses within 13 %, the step 28 % cheaper
 Game.prototype.wpVeh122 = true;    // (round 122, main) both sides: a phosphorus shell blinds a tank and does not burn it from a hundred metres (`_wpVeh122`)
 // (round 122, main) THE PLAYER'S ORDERS, CARRIED OUT (assets/orders122.js); his side only, the commanders of both sides know nothing of it
 Game.prototype.stand122 = true;      // a unit stays where he sent it, until his next order, the Auto button, or five quiet minutes

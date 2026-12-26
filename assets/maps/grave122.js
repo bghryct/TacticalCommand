@@ -467,14 +467,15 @@
     hist122: {
       type: 'hasty', attacker: 1, clockMin: 50, date: '17 September 1944', key: 'The bridge, Nederasselt end',
       zones: {
-        1: [r(-876, -330, -690, 60), r(850, 60, 1020, 330), r(850, -340, 1020, -110)].concat(platoon(-790, -130, 1.57), platoon(910, 200, -1.57, Math.PI), platoon(910, -225, -1.57, Math.PI)),      // one platoon in the polder, two in the meadows
+        1: [r(-876, -330, -730, 60), r(850, 60, 1020, 330), r(850, -340, 1020, -110)].concat(platoon(-822, -130, 1.57), platoon(910, 200, -1.57, Math.PI), platoon(910, -225, -1.57, Math.PI)),      // one platoon in the polder, two in the meadows
         // every section of the guard has its place: a gun on each stand, the headquarters and most of the men at the end by Grave, one group at the pumping station, one at the lock, a handful in the town.
         // Who stood where nobody wrote down but for the stands and the pumping station: a GUESS
-        2: [post('2 cm Flak', -300, 21, -1.57), post('2 cm Flak', -282, -17, -0.6), post('2 cm Flak', 300, -21, 1.57),
-          post('s.M.G.-Trupp', -334, 34, -1.57), post('s.M.G.-Trupp', 324, 26, 1.57), post('Kompanietrupp', -330, -44, -0.8),
-          post('1. Gruppe', -356, 112, -1.57), post('2. Gruppe', -396, -34, -1.2), post('3. Gruppe', -314, -112, -0.5), post('1. Gruppe', 316, 66, 2.2), post('2. Gruppe', 106, -40, 0.4), post('3. Gruppe', 344, -52, 1.2),
-          post('1. Gruppe', -374, 164, -1.9), post('2. Gruppe', -222, -1062, 3.14), post('3. Gruppe', -336, 62, -1.57), post('Zugtrupp', 292, 40, 1.57), post('Zugtrupp', -300, -52, -0.4), post('Zugtrupp', -252, -1040, 3.14),
-          post('Panzerfaust-Trupp', -352, -8, -1.57), post('Panzerfaust-Trupp', 336, -14, 1.57)],
+        // Fifty-three metres apart at least: the manual gives no section a place within thirteen units of another's, and a gun whose stand is nearer than that to the next one is set down in the field
+        2: [post('2 cm Flak', -300, 21, -1.57), post('2 cm Flak', -338, -16, -1.2), post('2 cm Flak', 300, -21, 1.57),
+          post('s.M.G.-Trupp', -350, 42, -1.57), post('s.M.G.-Trupp', 324, 26, 1.57), post('Kompanietrupp', -310, -62, -0.8),
+          post('1. Gruppe', -348, 150, -1.57), post('2. Gruppe', -408, -34, -1.2), post('3. Gruppe', -316, -116, -0.5), post('1. Gruppe', 338, 78, 2.2), post('2. Gruppe', 106, -40, 0.4), post('3. Gruppe', 344, -52, 1.2),
+          post('1. Gruppe', -396, 176, -1.9), post('2. Gruppe', -222, -1062, 3.14), post('3. Gruppe', -334, 96, -1.57), post('Zugtrupp', 276, 52, 1.57), post('Zugtrupp', -364, -66, -1.0), post('Zugtrupp', -270, -1036, 3.14),
+          post('Panzerfaust-Trupp', -400, 20, -1.57), post('Panzerfaust-Trupp', 376, -6, 1.57)],
       },
       forces: { 1: { id: 'us_para_44', name: '2nd Battalion, 504th Parachute Infantry', att: { us_hmg: 1, us_81: 1, us_baz: 1 } }, 2: { id: 'ger_gren_44', name: 'Flak crews and the bridge guard', str: 0.4, q: 0, att: { ger_f20: 3 } } },
     },
@@ -489,7 +490,7 @@
       d(890, 130, 1, ['usofficer', 'ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal'])); d(900, 210, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(930, 280, 1, ['ussmg'].concat(P5, ['uspara', 'usbar'])); d(160, 480, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal']));
       d(-740, -40, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(-770, -130, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal'])); d(-750, -230, 1, ['ussmg'].concat(P5, ['uspara', 'bazooka']));
       // three light guns on their stands, some sixty men: BALANCE (no source counts the guard)
-      d(-300, 21, 2, ['flak38']); d(-282, -21, 2, ['flak38']); d(300, -21, 2, ['flak38']); d(-332, 40, 2, ['gerofficer', 'gersani', 'germp40'].concat(V5, ['mg34'])); d(-396, -34, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'mg42']); d(-314, -112, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks']);
+      d(-300, 21, 2, ['flak38']); d(-338, -16, 2, ['flak38']); d(300, -21, 2, ['flak38']); d(-332, 40, 2, ['gerofficer', 'gersani', 'germp40'].concat(V5, ['mg34'])); d(-396, -34, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'mg42']); d(-314, -112, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks']);
       d(-356, 112, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'mg34']); d(106, -40, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks']); d(340, 48, 2, ['gerofficer', 'germp40'].concat(V5, ['mg42'])); d(344, -52, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'panzerfaust']); d(-222, -1062, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'mg34']);
     },
   };

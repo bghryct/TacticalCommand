@@ -85,7 +85,7 @@
     G('huber', 'Kampfgruppe Huber', { short: 'KG Huber', parent: '59. Infanterie-Division', arm: 'infantry', at: 'west', day: 5, stock: 'ger_line', force: { id: 'ger_gren_44', name: 'Kampfgruppe Huber', q: 1, str: 0.9, att: { ger_pzjgs: 1, ger_ig: 1, ger_8cm: 1 } }, text: 'Sent from Schijndel at the bridges of Veghel.' }),
     G('heydte', 'Fallschirmjäger-Regiment 6', { short: 'Fsj.-Rgt. 6', arm: 'airborne', at: 'west', day: 6, stock: 'ger_para', force: { id: 'ger_fj_44', name: 'I. Bataillon, Fallschirmjäger-Regiment 6', str: 0.75, q: 1, att: { ger_8cm: 1, ger_smgs: 1 } }, text: 'They met the 101st at Carentan in June. Few of those men are left.' }),
     G('jungwirth', 'Bataillon Jungwirth', { short: 'Btl. Jungwirth', arm: 'airborne', at: 'west', day: 7, stock: 'ger_para', force: { id: 'ger_fj_44', name: 'Bataillon Jungwirth', str: 0.9, q: 1, att: { ger_pzjgs: 1, ger_pak40: 1 } }, text: 'A battalion and a few tank destroyers, for the road at Koevering.' }),
-    G('gravewache', 'The bridge guard at Grave', { short: 'Grave guard', arm: 'infantry', at: 'grave', static: true, force: { id: 'ger_gren_44', name: 'Landesschützen', n: 1, str: 0.6, q: 0, att: { ger_f20: 2 } }, text: 'Two Flak towers and a sleepy company.' }),
+    G('gravewache', 'The bridge guard at Grave', { short: 'Grave guard', arm: 'infantry', at: 'grave', static: true, force: { id: 'ger_gren_44', name: 'Flak crews and the bridge guard', str: 0.4, q: 0, att: { ger_f20: 3 } }, text: 'Two Flak towers, a third gun at the other end, and a sleepy company.' }),      // the force the map's maker gave that day (NIJMEGEN, assets/maps/grave122.js), as at Son
     G('henke', 'Kampfgruppe Henke', { short: 'KG Henke', parent: 'Fallschirm-Panzer-Ersatz- und Ausbildungs-Brigade H. G.', arm: 'infantry', at: 'nijmegen', stock: 'ger_line', force: { id: 'ger_gren_44', name: 'Kampfgruppe Henke', str: 0.65, q: 1, att: { ger_88: 1, ger_f20: 1, ger_smgs: 1 } }, text: 'A training regiment, railway guards and Flak, on both bridges.' }),
     G('div406', '406. Division z. b. V.', { short: '406. Division', parent: 'Korps Feldt', arm: 'infantry', at: 'reichswald', day: 1, stock: 'ger_line', force: { id: 'ger_gren_44', name: '406. Division', str: 0.8, q: 0, att: { ger_f20: 1, ger_8cm: 1, ger_spaeh: 1 } }, text: 'Convalescents, gunners without guns, old men. Ordered to attack all the same.' }),
     G('euling', 'Kampfgruppe Euling', { ranks: 'ss', short: 'KG Euling', parent: '10. SS-Panzer-Division', arm: 'infantry', at: 'waal', alt: ['elst'], day: 1, stock: 'ger_ss', force: { id: 'ger_ss_44', name: 'I. Bataillon, SS-Panzergrenadier-Regiment 22', str: 0.5, att: { ger_stugs: 0.67, ger_pak40: 1 } }, text: 'The first of the 10th SS to reach the Waal, by the ferry at Pannerden.' }),
@@ -128,7 +128,9 @@
       about: 'Young pinewoods in straight blocks, a second bridge over the canal, and the main road from Boxtel. A company was sent. It became a battle of two days.',
       brief: { 1: { att: 'The other canal bridge is here, and the enemy is thicker in these woods than anybody said. Clear them and the flank of the road is safe.', def: 'Hold the wood line. If they come through here they are at Son by evening.' },
         2: { att: 'Out of the woods and on to Son. Their road is five kilometres away.', def: 'Hold the woods and the bridge. More of the division is getting off the trains at Boxtel.' } } },
-    veghel: { name: 'Veghel', title: 'Veghel and its bridges', at: [5.549, 51.617], front: 'corridor', side: 0, worth: { 1: 9, 2: 9 }, cover: 0.55, tank: 0.8, town: 0.6, dig: 0, dz: true, fight: { 1: 'counter', 2: 'assault' }, maps: ['Veghel 1944 — to scale'],
+    veghel: { name: 'Veghel', title: 'Veghel and its bridges', at: [5.549, 51.617], front: 'corridor', side: 0, worth: { 1: 9, 2: 9 }, cover: 0.55, tank: 0.8, town: 0.6, dig: 0, dz: true, fight: { 1: 'counter', 2: 'assault' },
+      // the blow of the 22nd comes with everything there is, tanks too, and is fought on the map of the place itself; whoever is still led from Schijndel the day after comes down the Aa, on foot (GROESBEEK's ground)
+      maps: ['Veghel 1944 — to scale', { name: 'Veghel 1944 — out of the north', att: 2, from: 'west', day: [6, 9] }],
       // when the Germans come here before the 22nd: the map of those days is the Americans' own attack, so both start where they do on the 22nd (GROESBEEK, veghel122.js)
       starts: { 2: { map: 'Veghel 1944 — the four bridges', 1: [[0.853, 0.628, 0.925, 0.692], [0.804, 0.688, 0.873, 0.748], [0.813, 0.256, 0.893, 0.316], [0.652, 0.576, 0.756, 0.668], [0.56, 0.256, 0.632, 0.324], [0.236, 0.776, 0.312, 0.845], [0.452, 0.572, 0.536, 0.652]],
         2: [[0.934, 0.776, 0.995, 0.905], [0.005, 0.676, 0.105, 0.796], [0.005, 0.212, 0.115, 0.328]] } }, back: { 1: ['son', 'grave'], 2: ['east', 'west'] },
@@ -140,7 +142,7 @@
       brief: { 1: { att: 'One company has come down on the south side by luck. Take the bridge from both ends at once.', again: 'They have the Maas bridge, and there is no other for thirty kilometres. Take it back before it goes up.', def: 'Hold both ends. There is no other bridge over the Maas for thirty kilometres.' }, 2: { att: 'Take the bridge back or bring it down.', def: 'The towers are to hold the bridge until it can be blown.' } } },
     groesbeek: { name: 'Groesbeek', title: 'The Groesbeek heights', at: [5.934, 51.775], front: 'waal', side: 0, worth: { 1: 7, 2: 7 }, cover: 0.5, tank: 0.7, town: 0.2, dig: 0, dz: true, fight: { 1: 'counter', 2: 'hasty' }, hours: { 1: 8, 3: 8 }, maps: ['Groesbeek 1944 — to scale'],
       // the ridge is ten kilometres long: the two strong groups of the 20th go for its ends (US Army history), the line in the middle sees only local attacks after the 18th
-      parts: [{ by: ['hermann'], name: 'Mook' }, { by: ['becker'], name: 'Beek' }], back: { 1: ['nijmegen', 'grave'], 2: ['reichswald'] },
+      parts: [{ by: ['hermann'], id: 'mook', name: 'Mook' }, { by: ['becker'], id: 'beek', name: 'Beek' }], back: { 1: ['nijmegen', 'grave'], 2: ['reichswald'] },
       about: 'The only high ground in the Netherlands for a long way, with the German frontier and the Reichswald at its foot. The gliders land in the fields between.',
       brief: { 1: { att: 'They are on the landing zone and the gliders are already in the air. Clear it.', again: 'They have the ridge, and from the ridge they have the bridges. Take it back.', def: 'Whoever has this ridge has the bridges behind it. Hold the line from Mook to Beek, and keep the fields clear for the gliders.' },
         2: { att: 'Out of the Reichswald, over the landing fields and on to the ridge. The bridges are behind it.', def: 'Stay on the ridge. From here their road can be shelled.' } } },
@@ -539,11 +541,12 @@
       { side: 1, name: 'the Guards’ field regiments', if: { node: ['nijmegen', 'waal', 'elst'], road: 0, from: 2 }, give: { uk_25pdr: 2, uk_medium: 1 } },
       { side: 1, name: 'a hundred guns and the Irish Guards’ tanks on the south bank', if: { node: 'waal', road: 1, from: 3, to: 5, attack: true }, give: { uk_25pdr: 3, uk_medium: 1 } },
       { side: 1, name: 'the 64th Medium Regiment, on the Waal', if: { front: 'arnhem', road: 2, from: 2 }, give: { uk_medium: 2 } },
-      { side: 1, name: 'the 82nd’s pack howitzers', if: { front: 'waal', ammo: 1 }, give: { pack75: 1 } },
+      { side: 1, name: 'the 82nd’s pack howitzers', if: { front: 'waal', ammo: 1, from: 1 }, give: { pack75: 1 } },
+      { side: 1, name: 'the battalion’s own mortars', if: { front: 'waal', to: 0 }, give: { us_81mm: 1 } },      // the first afternoon: the howitzers came down by Groesbeek, and none was in action while the bridge at Grave was taken
       { side: 1, name: 'the Light Regiment at the old church', if: { front: 'arnhem', ammo: 1 }, give: { pack75: 1 } },
       { side: 1, name: 'the 101st’s mortars', if: { front: 'corridor', nation: 'us' }, give: { us_81mm: 1 } },
       { side: 1, name: 'the heavy mortars of the division', if: { front: 'corridor', nation: 'uk' }, give: { uk_42in: 1 } },
-      { side: 2, name: 'mortars', if: {}, give: { ger_8cm: 1 } },
+      { side: 2, name: 'mortars', if: { not: ['sonwache', 'gravewache'] }, give: { ger_8cm: 1 } },      // Flak gunners at a canal bridge have nobody behind them (the maps of Son and Grave say so too)
       { side: 2, name: 'the guns in the Reichswald', if: { node: ['groesbeek', 'nijmegen'], from: 2 }, give: { ger_105: 1 } },
       { side: 2, name: 'Nebelwerfers', if: { front: 'arnhem', from: 2, attack: true }, give: { ger_nebel: 1, ger_8cm: 1 } },
       { side: 2, name: 'the artillery of the 10. SS', if: { node: ['nijmegen', 'waal', 'elst', 'driel'], from: 1 }, give: { ger_105: 1 } },

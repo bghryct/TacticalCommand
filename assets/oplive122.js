@@ -289,7 +289,7 @@
     var g = game(), mi = mapIndex(b.map), M = mi && L.G.MAPS[mi - 1], p = st.player, s, k;
     if (!g || !M || b.done) return false;
     W.OpScreens122.close();
-    L.on = { st: st, id: b.id, sent: {}, live: false, day: null, auto: g.autoCommand !== false };
+    L.on = { st: st, id: b.id, sent: {}, live: false, day: null, felled: {}, hit: { n: 0, mortar: 0 }, auto: g.autoCommand !== false };
     g.campaign = { op122: st.op };
     g.playerTeam = p;
     g.campaignDeploy = function () {};                         // the map's own men stay away
@@ -730,9 +730,25 @@
     var P = (W.Deploy122 && W.Deploy122.arrowsOf ? W.Deploy122.arrowsOf(g, T) : []).filter(function (a) { return a._run && a._run.state !== 'wait' && { assault: 1, advance: 1, flank: 1 }[a.kind]; });
     return P.length > 0 && P.every(function (a) { return a._run.state === 'back'; });
   }
+  /** WHO DOES IT. At Neerpelt and Oosterbeek two thirds of the attacker's men fell to three tubes nobody ever saw, and nothing on the screen said so: a newcomer lost his platoons in the open and did not know to what.
+   *  A tube may fire only at what somebody on its side can see (`_teamSeesMortarTarget`), so smoke is the answer until it is known where they stand; then the guns are (`mission122.tubes`: found by ear, `tubes122`; or simply seen). */
+  function tubes(g, T) {
+    var H = L.on.hit || { n: 0, mortar: 0 }, m = g.mission122 || {}, at = null, best = 0;
+    if (H.n < 8 || H.mortar < 0.4 * H.n) return '';
+    if (m.tubes && m.tubes.forEach) m.tubes.forEach(function (q, u) { if (q.at && u.alive && u.team !== T && u.def && u.def.kind === 'mortar' && g.time - q.t < 90 && q.n > best) { best = q.n; at = q.at; } });
+    if (!at) (g.units || []).some(function (u) { var c = u.alive && !u.downed && u.team === 3 - T && u.def && u.def.kind === 'mortar' && u._contactT && u._contactT[T]; if (c == null || c === false || g.time - c > 60) return false; at = (u._contactAt && u._contactAt[T]) || u.pos; return true; });
+    return '<li><b>Their mortars</b> hit ' + H.mortar + ' of the ' + H.n + ' men we lost. ' + (at ? 'They fire from ' + esc(whereabouts(g, at)) + ': put the guns on them.' : 'Smoke in front of a platoon hides it from them.') + '</li>';
+  }
+  /** A place in words: "200 m north of the pool by the road". */
+  function whereabouts(g, p) {
+    var b = null, bd = 1e9, C9 = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east'];
+    ((g.mission122 || {}).objectives || []).forEach(function (o) { var d = dist(o.x, o.z, p.x, p.z); if (o.kind === 'flag' && o.label && d < bd) { bd = d; b = o; } });
+    if (!b) return 'behind their line';
+    return bd < 12 ? b.label.replace(/^The /, 'the ') : Math.max(50, Math.round(bd * 4 / 50) * 50) + ' m ' + C9[((Math.round(Math.atan2(p.z - b.z, p.x - b.x) / (Math.PI / 4)) % 8) + 8) % 8] + ' of ' + b.label.replace(/^The /, 'the ');
+  }
   /** WHAT HE HAS LEFT when his attack stands: who has not been in it (no arrow, and still within sixty metres of where they started), smoke, what can be called for. */
   function left(g, T) {
-    var fit = W.Missions122.fit, new9 = idle(g, T, true), sm = 0, calls = [], o = '';
+    var fit = W.Missions122.fit, new9 = idle(g, T, true), sm = 0, calls = [], o = tubes(g, T);
     (g.squads || []).forEach(function (s) { if (s.members.some(function (u) { return u.team === T && fit(u) && u.smokeAmmo > 0; })) sm++; });
     (g.supportOptions ? g.supportOptions(T) : []).forEach(function (q) { if (q.n > 0) calls.push(q.def.name + (q.n === 1 ? ' once' : q.n === 2 ? ' twice' : ' ' + q.n + ' times')); });
     if (new9.length) o += '<li><b>The reserve.</b> ' + new9.slice(0, 2).map(function (q) { return esc(q[0]); }).join(' and ') + (new9.length === 1 ? ' has' : ' have') + ' not been in it yet.</li>';
@@ -752,7 +768,7 @@
   function rail(g) {
     var q = L.on, D = q.day, h = W.document.getElementById('hudRail'), p = W.document.getElementById('op9day'), b, o, s, B = q.back, tell = D && D.tell && !asked(q, D) ? D.tell : null;
     if (!h || !g.playerTeam || g.playerTeam > 2) return;
-    if (!p) { styles(); p = W.document.createElement('div'); p.id = 'op9day'; p.addEventListener('click', onRail); h.insertBefore(p, h.children[1] || null); }
+    if (!p) { styles(); p = W.document.createElement('div'); p.id = 'op9day'; p.addEventListener('click', onRail); h.insertBefore(p, h.children[1] || null); if (W.addEventListener) W.addEventListener('resize', function () { if (p.isConnected) fitIn(p); }); }
     b = A().battle(q.st, q.id); o = offer(q.st, b, g);
     s = q.ask === 'leave' ? '<b>Leave this battle undecided?</b><p>The day goes back to before it. You can fight it again, or give it to the staff.</p><div><button type="button" data-d9="yes">Leave</button><button type="button" data-d9="no">Fight on</button></div>'
       : B && B.by !== g.playerTeam ? (B.how === 'gave in' ? '<b>They are laying down their arms</b><p>There is no way out for them, and hardly a man left.</p>'
@@ -761,8 +777,16 @@
       : q.ask ? '<p>' + esc(o.ask) + '</p><div><button type="button" data-d9="yes">' + esc(o.word === 'Pull out' ? 'Pull out' : 'Break off') + '</button><button type="button" data-d9="no">Fight on</button></div>'
       : tell ? '<p>' + esc(tired(tell, D)) + '</p>' + (b.att === g.playerTeam ? left(g, g.playerTeam) : '') + (W.Deploy122 && W.Deploy122.openPlan ? '<div><button type="button" data-d9="plan">New orders</button></div>' : '') + '<div><button type="button" data-d9="ask">' + esc(o.word === 'Pull out' ? 'Pull out' : 'Break off') + '</button><button type="button" data-d9="on">Fight on</button></div>'
       : (W.Deploy122 && W.Deploy122.openPlan ? '<button type="button" data-d9="plan" title="Shift+P: the battle waits while you draw new arrows">New orders</button>' : '') + '<button type="button" data-d9="ask">' + esc(o.word) + '</button>');
-    if (p.d9 !== s) { p.d9 = s; p.innerHTML = s; }
+    if (p.d9 !== s) { p.d9 = s; p.innerHTML = s; fitIn(p); }
     p.className = !B && D.f <= DAY.warn || tell ? 'on hot' : 'on';
+  }
+  /** ON A LOW SCREEN (1280 x 720) the list of what he has left gets a scroll bar of its own: the buttons under it stay in sight, or the battle would wait for a word he cannot give. */
+  function fitIn(p) {
+    var u = p.querySelector && p.querySelector('ul'), over;
+    if (!u || !u.style || !p.getBoundingClientRect) return;
+    u.style.maxHeight = ''; u.style.overflowY = '';
+    over = p.getBoundingClientRect().bottom - (W.innerHeight - 8);
+    if (over > 0) { u.style.maxHeight = Math.max(56, u.clientHeight - over) + 'px'; u.style.overflowY = 'auto'; }
   }
   function pc(f) { return Math.round(100 * Math.min(1, f == null ? 1 : f)); }
   /** What the player is told when his side has reached the point where the computer's would stop. */
@@ -886,12 +910,16 @@
     var st = L.on.st, b = A().battle(st, L.on.id), r = g.battleResult || {}, p = st.player, foe = p === 1 ? 2 : 1, O = A().OBJ, left = {}, kills = {}, gid, uid;
     var won = r.team != null ? r.team : kind === 'win' ? p : kind === 'lose' ? foe : 0;
     for (gid in L.on.sent) { left[gid] = {}; kills[gid] = {}; for (uid in L.on.sent[gid]) left[gid][uid] = []; }
+    // ONE MAN, ONE KILL. The engine credits whoever brings a man down, and once more when that man bleeds to death: the squads of a report claimed 71 where the others had lost 55. Counted here are the dead, as they fell
+    // (`felled`, kept by `install`), and whoever still lies on the field at the end
+    var claim = function (k, n) { var i = String(k).indexOf(':'), G = k.slice(0, i), U = k.slice(i + 1); if (kills[G] && left[G][U]) kills[G][U] = (kills[G][U] | 0) + n; };
+    for (var k9 in L.on.felled || {}) claim(k9, L.on.felled[k9]);
     var off = (L.on.off || []).filter(function (u) { return g.units.indexOf(u) < 0; });      // whoever left the field on his own feet, or drove through, is alive
     g.units.concat(off).forEach(function (u) {
       if (!u.op122) return;
       var i = u.op122.indexOf(':'), G = u.op122.slice(0, i), U = u.op122.slice(i + 1);
       if (!left[G] || !left[G][U]) return;
-      kills[G][U] = (kills[G][U] | 0) + (u.kills | 0);
+      var by = u.alive && u.downed && u._downSource; if (by && by.op122 && by.team !== u.team) claim(by.op122, 1);
       if (off.indexOf(u) >= 0 || (u.alive && !u.downed && !u.surrendered && !u.captured)) left[G][U].push(u.type);
     });
     var att = b.att || b.first, def = att === 1 ? 2 : 1, ground = groundOf(g) || (won === 1 ? [O, 0] : won === 2 ? [0, O] : [Math.round(O / 2), O - Math.round(O / 2)]);
@@ -1010,6 +1038,7 @@
     wrap('restartBattle', function (g) { if (!L.on) return false; again(g); return true; });
     wrap('loadMap', left); wrap('load', left);
     wrap('removeUnit', function (g, a) { var q = L.on, u = a[0]; if (q && q.live && u && u.op122 && u.alive && !u.downed && !u.surrendered && !u.captured) (q.off || (q.off = [])).push(u); return false; });
+    wrap('_moraleOnDeath', function (g, a) { var q = L.on, u = a[0], by = a[1]; if (q && q.live && q.felled && u && u.op122 && by && by.op122 && by.team !== u.team) q.felled[by.op122] = (q.felled[by.op122] | 0) + 1; if (q && q.live && q.hit && u && u.op122 && u.team === g.playerTeam && !(u.def && u.def.vehicle)) { q.hit.n++; if (by && by.def && by.team !== u.team && by.def.kind === 'mortar') q.hit.mortar++; } return false; });
     wrap('setMode', function (g, a) { if (!L.on || !L.on.live || L.loading || a[0] === 'play') return false; if (g.ui && g.ui.toast) g.ui.toast('No editor in a campaign battle. The Campaign button leads out of it'); return true; });
     return true;
   }

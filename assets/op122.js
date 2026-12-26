@@ -36,7 +36,7 @@
  *   axis     {1: [node...], 2: [...]}                                the way each side's motorised groups go
  *   rp       {front: {1: [per day], 2: [per day]}}
  *   stocks   {id: [{t: template, max, day, road}]}                   what a division could send up
- *   support  [{side, name, if: {...}, give: {fire support key: missions}}]
+ *   support  [{side, name, if: {...}, give: {fire support key: missions}}]     if: front, node, air, from, to (days), attack, nation, group (one of these is there), not (somebody else than these is there), arrived, ammo, road
  *   plan     {1: [[day, group, kind, node, weight, with]...], 2: [...]}   what was really ordered; the staff leans on it (weight 9 unless said;
  *            `with`: only on a day when that battlegroup can do the same)
  *   endings  [{id, if: condition, title, grade: {1, 2}, text: {1, 2}}]   the first whose condition holds
@@ -120,7 +120,7 @@
       ((D.plan || {})[s] || []).forEach(function (p) { if (!G[p[1]]) say('the plan of side ' + s + ' names no such battlegroup: ' + p[1]); else if (G[p[1]].side !== s) say('the plan of side ' + s + ' orders the enemy: ' + p[1]); if (p[3]) node(p[3], 'the plan of side ' + s); if (!(p[0] >= 0 && p[0] < D.days)) say('the plan of side ' + s + ' has a day ' + p[0]); });
       ((D.axis || {})[s] || []).forEach(function (n) { node(n, 'the axis of side ' + s); });
     });
-    (D.support || []).forEach(function (r) { for (var g in r.give) if (!GUNS[g] && !FIRE_RP[g]) say('support "' + r.name + '" gives guns nobody knows: ' + g); });
+    (D.support || []).forEach(function (r) { for (var g in r.give) if (!GUNS[g] && !FIRE_RP[g]) say('support "' + r.name + '" gives guns nobody knows: ' + g); ['group', 'not'].forEach(function (k) { [].concat((r.if || {})[k] || []).forEach(function (id) { if (!D.groups.some(function (q) { return q.id === id; })) say('support "' + r.name + '" names a battlegroup nobody knows: ' + id); }); }); });
     if (!D.endings.length || D.endings[D.endings.length - 1].if) say('the last ending must hold always, or an operation can end as nothing');
     return bad;
   }
@@ -357,6 +357,7 @@
       if (c.attack != null && c.attack !== !!attacking) ok = false;
       if (c.nation && !ids.some(function (id) { return (X.G[id].nation || D.sides[s].nation) === c.nation; })) ok = false;
       if (c.group && !ids.some(function (id) { return [].concat(c.group).indexOf(id) >= 0; })) ok = false;
+      if (c.not && ids.every(function (id) { return [].concat(c.not).indexOf(id) >= 0; })) ok = false;      // a bridge guard by itself has no battery behind it
       if (c.arrived && ![].concat(c.arrived).every(function (id) { return here(st, id); })) ok = false;
       if (ok && c.ammo && !ids.some(function (id) { return st.groups[id].ammo >= c.ammo; })) ok = false;
       if (ok && c.road != null) {                   // the corps' guns: here or within `road` battlefields of where its lorries are; an attack brings them next door
@@ -701,13 +702,21 @@
     if (no) b.map = no;
     return b;
   }
-  /** A BATTLEFIELD TOO LONG FOR ONE FIGHT (the heights of Groesbeek are ten kilometres of it): who attacks decides where on it he does. `parts` of
-   *  the battlefield, [{ by: [battlegroups], name }]; the part keeps the fight as long as it goes on, and is decided by the rules, because the map is of
-   *  the place itself. '' when it is fought there. */
+  /** A BATTLEFIELD TOO LONG FOR ONE FIGHT (the heights of Groesbeek are ten kilometres of it): who LEADS the attack decides whether it is fought in the place itself or at an end of it; the end keeps the
+   *  fight as long as it goes on. `parts` of the battlefield, [{ by: [battlegroups], name, id }]. The map of the place itself is not of its ends: a part has a map when one serves '<campaign>:<id of the
+   *  part>', and then it is fought there and whoever he brings with him comes there too; without one it is decided by the rules, at every end whose battlegroup is in it. */
+  function partsOf(st, b) {
+    var P = of(st).N[b.node].parts, a = b.att, his, all;
+    if (!P || !a) return [];
+    his = P.filter(function (p) { return p.by.indexOf(b.lead[a]) >= 0 || (b.was && p.by.indexOf(b.lead[foe(a)]) >= 0); });
+    if (!his.length || groundFor(st, b, his[0])) return his.slice(0, 1);
+    all = P.filter(function (p) { return p.by.some(function (id) { return b.sides[a].indexOf(id) >= 0 || (b.was && b.sides[foe(a)].indexOf(id) >= 0); }); });
+    return all;
+  }
+  /** The map that serves an end of it, or null. */
+  function groundFor(st, b, p) { var f = W.Op122.maps; return f && p.id ? f((p.maps || []).slice(), of(st).D.id + ':' + p.id, b) || null : null; }
   function partOf(st, b) {
-    var P = of(st).N[b.node].parts, a = b.att, n = [];
-    if (!P || !a) return '';
-    P.forEach(function (p) { if (p.by.some(function (id) { return b.sides[a].indexOf(id) >= 0 || (b.was && b.sides[foe(a)].indexOf(id) >= 0); })) n.push(p.name); });
+    var n = partsOf(st, b).map(function (p) { return p.name; });
     return n.length > 2 ? n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1] : n.join(' and ');
   }
   /** What a battle's ground is called: { name, title }. */
@@ -728,7 +737,12 @@
   }
   /** The to-scale map this battle is fought on, or null: then the rules decide it. The page tells us what is loaded
    *  (`Op122.maps`: (names, node, battle) -> name); in node there are none. */
-  function mapFor(st, b) { var N = of(st).N[b.node], f = W.Op122.maps; return f && !b.part ? f((N.maps || []).slice(), of(st).D.id + ':' + b.node, b) || null : null; }
+  function mapFor(st, b) {
+    var N = of(st).N[b.node], f = W.Op122.maps, p;
+    if (!f) return null;
+    if (b.part) { p = partsOf(st, b); return p.length === 1 ? groundFor(st, b, p[0]) : null; }
+    return f((N.maps || []).slice(), of(st).D.id + ':' + b.node, b) || null;
+  }
 
   /** Where side `s` could fall back to from here, or null. */
   function way0(st, n, s, G) {

@@ -3013,7 +3013,7 @@
       });
       var html = '', lastP = -999;
       for (i = 0; i < mine.length; i++) {
-        var r = mine[i], d = r.sq.moraleDef();
+        var r = mine[i], d = r.sq.moraleDef(), task = (this._ord122 > 0 && window.Buildings122 && window.Buildings122.orderText(this, r.sq)) || r.sq.task || '';      // (round 122) on the player's order to clear a house: what it is at
         var pl = r.sq.platoon === null || r.sq.platoon === undefined ? 99 : r.sq.platoon;
         if (pl !== lastP) {
           lastP = pl;
@@ -3029,7 +3029,7 @@
           + '<span class="sq-st" style="color:' + d.color + '">' + d.short + '</span>'
           // …and a `title` for the few that are longer than any sane column,
           // so nothing the commander wrote is ever unrecoverable.
-          + '<span class="sq-task" title="' + esc(r.sq.task || '') + '">' + esc(r.sq.task || '') + '</span>'
+          + '<span class="sq-task" title="' + esc(task) + '">' + esc(task) + '</span>'
           + '</div>';
       }
       list.innerHTML = html || '<div class="sq-empty">No formations in the field</div>';

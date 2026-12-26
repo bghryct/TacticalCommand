@@ -290,7 +290,7 @@
     d(-60, 1250, 2, ['pak75']); d(66, 1290, 2, ['pak75']); d(-20, 1350, 2, ['germp40'].concat(F6, ['mg42'])); d(40, 790, 2, ['germp40', 'gerfj', 'gerfj', 'gerfj', 'mg42', 'panzerfaust']); d(-90, 1560, 2, ['stug', 'stug', 'stug']); d(60, 1580, 2, ['germortar', 'germortar']);
   }
   var base = {
-    name: 'Neerpelt 1944 — to scale', era: 'Market Garden', seed: 17914, relief: 0, fold: 0, grid: N, city122: KEY, fixedSize: true, air122: 0.28, damp122: false, ready: false,
+    name: 'Neerpelt 1944 — to scale', era: 'Market Garden', seed: 17914, relief: 0, fold: 0, grid: N, city122: KEY, fixedSize: true, air122: 0.28, damp122: true, ready: false,
     serves122: ['market122:neerpelt'], wrecks122: [], tick122: verges,
     credits: 'Laid on the 1:25,000 sheets of the war years and of 1955 (Kadaster, Esri Nederland) · heights: AHN (CC0) · © OpenStreetMap contributors (ODbL) · the fighting: Dutch and Belgian local histories, the war diary of the 2nd Devons, U.S. Army official history',
     // the barrage and the aircraft (NOTES 2). In the campaign the British guns come under their own names; a battle by itself has the game's common ones, and the numbers of missions are BALANCE

@@ -1573,7 +1573,7 @@
       var px = m.pos.x - o.x, pz = m.pos.z - o.z, a = (px * dx + pz * dz) / L, f = a / L, b = Math.abs(px * dz - pz * dx) / L; if (a < -aoe - 1 || a > L + 8 + Math.max(aoe, K.SAME)) continue;
       var V = m.def.vehicle ? vehBody(m.def) : null, r = V ? V.R : m.def.size * 0.5 + 0.15 * K_FIG, top = m.pos.y + (V ? (V.turret ? V.turret.top : V.H) : m.def.size * 1.6);
       if (b < Math.max(aoe, K.SAME) + 1 + e) by.push(m);
-      if (a < 0.2 || a > L + (half ? 0 : 1) || b > r + e * f + 0.05) continue;
+      if (a < 0.2 ? hy(Math.min(a, 0), b) > r + 0.05 : a > L + (half ? 0 : 1) || b > r + e * f + 0.05) continue;      // (a body the muzzle stands in: the page's shell strikes it in its first step. Berlin, 26 Dec: an IS-2's into the ZiS-3 under its own barrel, six of ours hurt)
       if (a < 3.5 || o.y + dy * f - e * 0.5 * f < top + 0.1) return 'through';                       // before the muzzle, or not a clear foot over him
     }
     AT = 16; if (!by.length && !all) return null;

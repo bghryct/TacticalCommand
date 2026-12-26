@@ -1714,6 +1714,14 @@
     },
     /** IS HE ON THE PLAYER'S ORDER TO CLEAR A HOUSE (`drillOrder122`)? From the order till they hold the house and are sent elsewhere, have given up, or he is told something else. */
     ordered: function (u) { var r = u && u._clear119; return !!(r && r.dr122 && !r.over122 && !(u._lastOrderT > (u._clrT122 || 0))); },
+    /** WHAT A SECTION ON THE PLAYER'S CLEAR ORDER IS AT, for the order of battle and the counters: it said "Holding where it stands" of men on their way up the stairs. '' when most of it is not on one, or has broken. */
+    orderText: function (g, sq) {
+      var n = 0, all = 0, rec = null, me = this; if (!sq || sq.state === 'broken' || sq.state === 'pinned') return '';
+      sq.members.forEach(function (u) { if (!u.alive || u.downed || u.team !== g.playerTeam || u.def.vehicle) return; all++; if (me.ordered(u)) { n++; rec = u._clear119; } });
+      if (!rec || n * 2 < all) return ''; var d = rec.dr122, foes = d.b ? this._foesIn(g, rec.team, d.b).length : 0, seen = foes ? ', ' + foes + ' seen in it' : '';
+      if (d.phase === 'held') return 'Holding the house' + seen; if (d.phase === 'in') return 'In the house, room by room' + seen; if (d.phase === 'rush') return 'Going into the house' + seen; if (d.phase === 'fire') return 'Fire on the windows' + seen;
+      return 'Closing up on the house' + seen;
+    },
     /** How many such orders are being carried out (`Game._ord122`). The page asks that number first: with none, a game without `drill122` asks nothing of the drill. */
     countOrders: function (g) { var n = 0; if (g._clears119) g._clears119.forEach(function (c) { if (c.dr122 && !c.over122 && c.men.length) n++; }); return g._ord122 = n; },
     /** The player's "Clear building" by the drill (`Game._clearHouse119`): his men, whatever sections they are of, on one
@@ -1738,11 +1746,14 @@
     clearTick: function (g, rec) {
       var d = rec.dr122, me = this, b = d.b, was = g._aiOrders, mine = rec.team === g.playerTeam;
       var men = rec.men = rec.men.filter(function (u) { return u.alive && !u.downed && u._clear119 === rec && !(u._lastOrderT > (u._clrT122 || 0)); });
-      if (!men.length) return true;
-      var live = men.filter(function (u) { return me.canSeat(u) && u.ccState !== 'routed' && u.ccState !== 'broken'; }); if (!live.length) return false;
       var toast = function (t, bad) { if (mine && g.ui) g.ui.toast(t, bad); };
+      if (!men.length) { if (g.clearKeep122 !== false && rec.roll122 && !rec.cleared && !rec.roll122.some(function (u) { return u.alive && !u.downed && !u.surrendered; })) toast('Nobody is left to clear that house', 'bad'); return true; } rec.roll122 = men;      // (all of them down, not sent elsewhere)
+      var live = men.filter(function (u) { return me.canSeat(u) && u.ccState !== 'routed' && u.ccState !== 'broken'; }); if (!live.length) return false;
       var say = function (ph, n) {
-        if (ph === 'fire') { if (me._foesIn(g, rec.team, b).length) toast('Fire on the windows first, then in'); }
+        if (ph === 'fire') {
+          var fo = me._foesIn(g, rec.team, b).length;      // (26 Dec, main) twenty-two such orders on four city maps: fifteen men took a house held by two or three, five to nine against eight were gone in a minute. He is told so while he can still send a tank
+          if (fo) toast(g.clearKeep122 !== false && fo * 2 > live.length ? fo + ' of them seen in that house, and ' + (live.length === 1 ? 'one man goes' : live.length + ' go') + ' in: shells on it first, or a second section' : 'Fire on the windows first, then in');
+        }
         else if (ph === 'rush') toast((n === 1 ? 'One man going' : n + ' men going') + (d.ap && d.ap.hole ? ' in through the wall from next door' : ' in') + (d.cover && d.cover.size ? ', ' + d.cover.size + ' covering' : ''));
         else if (ph === 'in') toast('In the house: room by room');
         else if (ph === 'held') { rec.cleared = g.time; g._housesCleared119 = (g._housesCleared119 || 0) + 1; toast('House cleared: ' + (n === 1 ? 'one man' : n + ' men') + ' holding it'); if (g.effects) g.effects.marker(rec.x, rec.z, 0x80ff80); }
@@ -1998,8 +2009,9 @@
 
     // ---- CELLARS (`game.cellar122`, with `he122`) ------------------------------
     /* UNDER SHELL FIRE THE GARRISON GOES DOWN. Every masonry house of CELLS rooms or more has a cellar the size of the
-     * house. When N shells of KG or more have burst within R of a man in it in WIN s, and no enemy is known within FOE, he
-     * goes to the ground floor by the stairs and down; one man of three or more stays up to watch. In the cellar he sees
+     * house. When N shells of KG or more have burst within R of a man in it in WIN s (one of less than SMALL, a tank's five
+     * centimetres, only within CLOSE: in his house or before it), and no enemy on foot is known within FOE, he goes to the
+     * ground floor by the stairs and down; on each floor one man stays at his window to watch. In the cellar he sees
      * and shoots nobody and nobody sees him, a burst reaches him CUT of what it would (BIGCUT from BIG kg on the ground
      * floor over him), and he comes up UP s after the last shell is QUIET s old, when the watch sees somebody within FOE,
      * when the enemy is in the house, or when it burns — and goes back to the window he left. That is the race every
@@ -2014,9 +2026,18 @@
      * goes what they have, one thing every GAP s: an engineer's charge or a flamethrower first (`ANS`: the share of the men
      * below each puts down), else a grenade a man of theirs on the ground floor still has. Who is on his feet after it gives
      * himself up as often as not. With nothing to throw they wait at the head of the steps, and the men come up to them. */
-    CEL: { KG: 0.3, R: 12, N: 2, WIN: 12, QUIET: 9, DOWN: 1.8, UP: 1.4, DEPTH: 0.62, FOE: 18, CELLS: 4, CUT: 0.03, BIG: 4, BIGCUT: 0.12, TRAP: 0.12, FIGHT: 0.5, FIND: 4, GAP: 4, GIVE: 0.5, STAY: 25, ANS: { charge: 0.9, flame: 0.95, nade: 0.55 } },
+    CEL: { KG: 0.1, SMALL: 0.3, CLOSE: 4, R: 10, N: 2, WIN: 20, NEW: 1.5, QUIET: 6, DOWN: 1.8, UP: 1.4, DEPTH: 0.62, FOE: 25, CELLS: 4, CUT: 0.03, BIG: 4, BIGCUT: 0.12, TRAP: 0.12, FIGHT: 0.5, FIND: 4, GAP: 4, GIVE: 0.5, STAY: 25, ANS: { charge: 0.9, flame: 0.95, nade: 0.55 } },
     /** `Game.explode`: a shell has burst here. */
-    burst: function (g, x, z) { var Q = g._shell122 || (g._shell122 = []); if (Q.length > 40) Q.shift(); Q.push({ x: x, z: z, t: g.time }); },
+    burst: function (g, x, z, kg) { var Q = g._shell122 || (g._shell122 = []); if (Q.length > 40) Q.shift(); Q.push({ x: x, z: z, t: g.time, r: kg < this.CEL.SMALL ? this.CEL.CLOSE : this.CEL.R }); },
+    /** Is an enemy ON FOOT known within `r` of him these last `age` s? (`_knownFoeAt` counts the tank that is shelling the house, and that is no reason to come up; its index keeps places, not men: so the men are asked.) */
+    _footNear: function (g, u, r, age) {
+      for (var i = 0; i < g.units.length; i++) {
+        var e = g.units[i]; if (!e.alive || e.downed || e.def.vehicle || !e._contactT || !areHostile(u.team, e.team)) continue;
+        var t = e._contactT[u.team]; if (t == null || g.time - t > age) continue;
+        var at = (e._contactAt && e._contactAt[u.team]) || e.pos; if (hyp(at.x - u.pos.x, at.z - u.pos.z) <= r) return true;
+      }
+      return false;
+    },
     /** The house at a cell, if it has a cellar (looked at again after a minute: it may have come down). */
     _cellarOf: function (g, id, x, z) {
       var C = this._cels; if (!C || C.S !== g.structures || C.map !== g.mapDef) C = this._cels = { S: g.structures, map: g.mapDef, m: new Map() };
@@ -2028,22 +2049,22 @@
       var now = g.time, C = this.CEL, me = this; if (now < (g._celT122 || 0) && now > (g._celT122 || 0) - 5) return; g._celT122 = now + 0.5;
       var Q = g._shell122, IN = g._inCel122 || (g._inCel122 = new Set()), i, up = new Map();
       while (Q && Q.length && (now - Q[0].t > C.WIN || now < Q[0].t)) Q.shift();
-      var near = function (u, s) { var n = 0; if (Q) for (var j = 0; j < Q.length; j++) if (now - Q[j].t <= s && hyp(Q[j].x - u.pos.x, Q[j].z - u.pos.z) < C.R) n++; return n; };
+      var near = function (u, s) { var n = 0; if (Q) for (var j = 0; j < Q.length; j++) if (now - Q[j].t <= s && hyp(Q[j].x - u.pos.x, Q[j].z - u.pos.z) < (Q[j].r || C.R)) n++; return n; };
       if (Q && Q.length) for (i = 0; i < g.units.length; i++) {
         var u = g.units[i];
         if (!u.alive || u.downed || u.def.vehicle || u.def.towed || u.embarkedIn || u.garrison || u.surrendered || u._cel122 || u._stack || u._assault || KIND_EMPLACED.has(u.def.kind) || !u._inRoom()) continue;
         // a man whose nerve has gone under it runs for the cellar, not for the street
         var bad = u._cc().rank >= 3;
-        if ((u.path.length && !bad && !g._atStrSpot(u)) || (g.fpv && g.fpv.unit === u) || near(u, C.WIN) < (bad ? 1 : C.N)) continue;
+        if ((u.path.length && !bad && !g._atStrSpot(u)) || (g.fpv && g.fpv.unit === u) || near(u, C.WIN) < (bad ? 1 : C.N) || !near(u, bad ? C.QUIET : C.NEW)) continue;      // (and the last of them NEW s ago at most: who came up after the quiet is not sent down again by shells long over)
         if (u.team === g.playerTeam && u._lastOrderT != null && now - u._lastOrderT < 4) continue;
-        if (this.assaulting(u) || g._knownFoeAt(u.team, u.pos.x, u.pos.z, C.FOE, 10)) continue;
+        if (this.assaulting(u) || this._footNear(g, u, C.FOE, 10)) continue;
         var x = worldToCell(u.pos.x), z = worldToCell(u.pos.z), id = this._hid(g, x, z), b = id ? this._cellarOf(g, id, x, z) : null; if (!b) continue;
-        // the watch: of three or more of a side in a house, one stays up
-        var k = id * 8 + u.team, w = up.get(k);
-        if (!w) { w = { n: 0, all: 0 }; for (var q = 0; q < g.units.length; q++) { var o = g.units[q]; if (o.alive && !o.downed && o.team === u.team && this.inHouse(g, o, id)) { w.all++; if (!o._cel122) w.n++; } } up.set(k, w); }
-        if (w.all >= 3 && w.n <= 1 && !bad) continue;
+        // the watch: on each floor one man of a side stays up, one who is at his window if there is one (a single man in a house watches nobody's sleep)
+        var k = (id * 8 + u.team) * 4 + (u.lvl | 0), w = up.get(k);
+        if (!w) { w = { all: 0, one: null, at: false }; for (var q = 0; q < g.units.length; q++) { var o = g.units[q]; if (o.alive && !o.downed && o.team === u.team && this.inHouse(g, o, id)) { w.all++; if (!o._cel122 && (o.lvl | 0) === (u.lvl | 0)) { var at = g._atStrSpot(o) && o._cc().rank < 3; if (!w.one || (at && !w.at)) { w.one = o; w.at = at; } } } } up.set(k, w); }
+        if (w.all >= 2 && w.one === u && !bad) continue;
         if (bad) { u.path = []; u.state = 'idle'; u._releaseMove(); }
-        if (this._toCellar(g, u, b, x, z)) w.n--;
+        this._toCellar(g, u, b, x, z);
       }
       IN.forEach(function (u) {
         var c = u._cel122; if (!c || !u.alive || u.downed) { u._cel122 = null; u._celIn122 = false; IN.delete(u); return; }
@@ -2061,7 +2082,7 @@
           var foeIn = me._enemyIn(g, u, c.id);
           if (foeIn && c.trap == null) c.trap = Math.random() < C.FIGHT ? 0 : now;      // up and at them, or caught below
           if (!foeIn) c.trap = null;
-          if (u.path.length || burn || (foeIn ? c.trap === 0 || now - c.trap > C.STAY : !near(u, C.QUIET) || g._knownFoeAt(u.team, u.pos.x, u.pos.z, C.FOE, 5))) { c.st = 2; c.at = now + C.UP; u._celIn122 = false; }
+          if (u.path.length || burn || (foeIn ? c.trap === 0 || now - c.trap > C.STAY : !near(u, C.QUIET) || me._footNear(g, u, C.FOE, 5))) { c.st = 2; c.at = now + C.UP; u._celIn122 = false; }
           return;
         }
         if (now >= c.at) me._outOfCellar(g, u, IN);

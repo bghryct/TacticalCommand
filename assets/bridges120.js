@@ -204,7 +204,7 @@
         if (!E) continue;
         for (var k = 0; k < E.length; k++) { var i = E[k]; if (RT.indexOf(T.type[i]) >= 0 && ov.idx.indexOf(i) < 0) { ov.idx.push(i); ov.was.push(T.type[i]); ov.to.push(TYPE.grass); n++; } }
       }
-      T._drawOv120 = n ? ov : null;
+      if (n) T._drawOv120 = ov;   // (round 122) none found: what a map painted before this (Son, Veghel, Best, Grave: crops, the verges of the lanes) stays; `clear` empties it before every map
       return n;
     },
 

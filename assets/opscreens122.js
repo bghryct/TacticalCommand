@@ -631,7 +631,7 @@
         if (!ids.length) return;
         var c = s === me ? 'own' : 'foe', bw, bh, b;
         if (full) {
-          bw = Math.max.apply(0, ids.map(function (id) { return (X.G[id].short || X.G[id].name).length; })) * 5.5 + 32; bh = ids.length * 16 + 3;
+          bw = Math.max.apply(0, ids.map(function (id) { return wide(X.G[id].short || X.G[id].name); })) * 0.84 + 33; bh = ids.length * 16 + 3;      // (by its letters, as the names are: "KG Henke" ran two pixels over its box when they were only counted)
           b = find(q.x, q.y, bw, bh, s === 1 ? -0.7 : 0.7, s === 1 ? 0.7 : -0.7, 9);
           out += '<div class="ct ' + c + '" style="left:' + r1(b[0]) + 'px;top:' + r1(b[1]) + 'px;width:' + r1(bw) + 'px">' + ids.map(function (id) { return '<button type="button" data-do="' + (s === me ? 'group' : 'node') + '" data-v="' + (s === me ? id : q.n) + '" title="' + esc(X.G[id].name) + '" class="' + (ui.gid === id ? 'sel' : '') + '">' + arm(X.G[id], c) + esc(X.G[id].short || X.G[id].name) + '</button>'; }).join('') + '</div>';
         } else {
@@ -654,7 +654,8 @@
       else for (; i < P.length; i++) { p = S1(P[i]); if (d9(p) >= R9) { var z = i ? S1(P[i - 1]) : [q.x, q.y], a0 = d9(z), a1 = d9(p), f = a1 > a0 ? Math.max(0, Math.min(1, (R9 - a0) / (a1 - a0))) : 1; p = [z[0] + (p[0] - z[0]) * f, z[1] + (p[1] - z[1]) * f]; break; } }
       if (!p) return;
       var x = r1(p[0]), y = r1(p[1]);
-      marks += w9.k === 'bailey' ? '<path class="bx-c" d="M' + x + ' ' + y + 'h.01"/><path class="bx-b" d="M' + x + ' ' + y + 'h.01"/>' : '<path class="bx-c" d="M' + x + ' ' + y + 'h.01"/><path class="bx" d="M' + r1(p[0] - 3.6) + ' ' + r1(p[1] - 3.6) + 'l7.2 7.2m0 -7.2l-7.2 7.2"/>';
+      // (a Bailey bridge is its truss, as in the list on the left; it was a line of no length with blunt ends, and the disc stood there empty)
+      marks += w9.k === 'bailey' ? '<path class="bx-c" d="M' + x + ' ' + y + 'h.01"/><path class="bx-b" d="M' + r1(p[0] - 5) + ' ' + r1(p[1] - 2.6) + 'h10m-10 5.2h10m-9 -5.2l2 5.2 2 -5.2 2 5.2 2 -5.2"/>' : '<path class="bx-c" d="M' + x + ' ' + y + 'h.01"/><path class="bx" d="M' + r1(p[0] - 3.6) + ' ' + r1(p[1] - 3.6) + 'l7.2 7.2m0 -7.2l-7.2 7.2"/>';
       took.push([p[0] - 6, p[1] - 6, p[0] + 6, p[1] + 6]);
       if (w9.k === 'bailey' && !w9.fresh && !full) return;
       var bw = wide(w9.s) * 0.84 + 35, b = find(p[0], p[1], bw, 17, 1, 0.1, 9), cx = Math.max(b[0], Math.min(b[2], p[0])), cy = Math.max(b[1], Math.min(b[3], p[1])), dx = cx - p[0], dy = cy - p[1], L = Math.sqrt(dx * dx + dy * dy);
@@ -878,7 +879,7 @@
       '.op-m .arm.own{stroke:var(--pown)}.op-m .arm.foe{stroke:var(--pfoe)}.op-m .arm .a-b{fill:var(--ochip)}.op-m .arm.foe .a-b{fill:var(--fchip)}#ops122 .st{height:15px}.st .arm{position:absolute;top:0;width:20px;height:15px}',
       '.ct{background:#efe6cb;border-radius:2px;box-shadow:0 1px 3px rgba(40,25,5,.45);border-left:3px solid var(--pown);padding:1px 0}.ct.foe{border-left-color:var(--pfoe)}#ops122 .ct button{display:flex;align-items:center;gap:5px;height:16px;width:100%;padding:0 5px;font-size:10.5px;color:#221a0b;white-space:nowrap}.ct .arm{width:15px;height:12px}#ops122 .ct.own button:hover{background:#dccfa5}#ops122 .ct .sel{background:var(--pown);color:#fff}',
       '#ops122 .bm{display:flex;align-items:center;gap:5px;height:17px;padding:0 6px 0 5px;background:#efe6cb;border-radius:2px;border-left:3px solid #8a2417;box-shadow:0 1px 3px rgba(40,25,5,.45);font-size:10.5px;font-weight:600;color:#221a0b;white-space:nowrap}#ops122 .bm:hover{background:#dccfa5}#ops122 .bm.b-work{border-left-color:#8a6a1c}#ops122 .bm.b-bailey{border-left-color:#5b5a3a}.bm .span{width:15px;height:10px;stroke:#3a3226}.bm .span.b-blown{stroke:#3a3226}.bm .span .x{stroke:#a02c1d}.bm .span.b-bailey{stroke:#3a3226}',
-      '.op-lead .bx-c{stroke:#efe6cb;stroke-width:15px;stroke-linecap:round}.op-lead .bx{stroke:#a02c1d;stroke-width:2.6;stroke-linecap:round}.op-lead .bx-b{stroke:#3a3226;stroke-width:8px;stroke-linecap:butt}.op-lead .bx-l{stroke:#3a3226}',
+      '.op-lead .bx-c{stroke:#efe6cb;stroke-width:15px;stroke-linecap:round}.op-lead .bx{stroke:#a02c1d;stroke-width:2.6;stroke-linecap:round}.op-lead .bx-b{stroke:#3a3226;stroke-width:1.2;stroke-linejoin:round}.op-lead .bx-l{stroke:#3a3226}',
       '.op-in{position:absolute;left:10px;top:10px;display:none;overflow:hidden;background:var(--paper);border:1.5px solid #3f331b;box-shadow:0 2px 8px rgba(40,25,5,.4)}.op-in.on{display:block}.op-in>b{position:absolute;left:0;top:0;padding:1px 7px 2px;font-size:11px;font-weight:600;background:#3f331b;color:#efe6cb}.op-in>.k-s{position:absolute;right:6px;bottom:4px;font-size:9.5px;color:#33290f;text-shadow:0 0 3px var(--paper)}.op-in .m-neat,.op-in .m-neat2{display:none}',
       '.in-box{stroke:#3f331b;stroke-width:calc(1.2px*var(--u))}.in-ray{stroke:#3f331b;stroke-width:calc(.8px*var(--u));opacity:.6}',
       '.op-key{grid-area:key;display:flex;align-items:center;gap:12px;padding:0 10px;background:#c5b78f;color:#33290f;font-size:10px;border-top:1px solid #7a6a40;min-width:0;overflow:hidden}.k-n{display:flex;align-items:center;gap:3px;font-weight:700}.k-n svg{width:9px;height:14px;fill:#33290f}.k-s{display:flex;align-items:center;gap:5px;white-space:nowrap}.k-s i{display:block;height:5px;border:1px solid #33290f;border-top:0}.k-c{margin-left:auto;font-size:9px;line-height:1.15;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
