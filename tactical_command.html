@@ -11025,6 +11025,10 @@ const WAY122_REACH = 26, WAY122_KEEP = 45;
 const MARCH122_FAR = 60, MARCH122_FOE = 60, MARCH122_CALM = 15;
 /** (round 122, `assaultOver122`) An assault that has not come nearer for this long is over (s), and for this long when it is under fire. */
 const ASSAULT122_STUCK = 45, ASSAULT122_FIRE = 120;
+/** (round 122, `assaultWay122`) The way an assault has asked for is kept this long (s). */
+const ASSAULT122_WAY = 30;
+/** (round 122, `backEvery122`) Who falls back gets a new leg this often at most (s). */
+const BACK122_EVERY = 0.5;
 
 
 // ---------------------------------------------------------------------------
@@ -37950,6 +37954,9 @@ class Unit {
   _setPathTo(wx, wz, wlvl) {
     if ((this.game.stayIn122 === true || this._post122 === true) && this._garT122 !== undefined && this._keepsIn122(wx, wz)) { this.path = []; this.pathIdx = 0; this._pathPartial = false; this._kept122 = true; this._releaseMove(); return; }
     if (this.game.garrison122 === true && this._garT122 !== undefined && this._keepsIn122(wx, wz)) { this.path = []; this.pathIdx = 0; this._pathPartial = false; this._kept122 = true; this._releaseMove(); return; }
+    // (round 122, `lame122`) TRACKS OFF: NO WAY IS ASKED FOR ONE WHO CANNOT GO IT. `_updateMove` takes the way from a hull that cannot move in the same step, and whoever had sent it sent it again: two Shermans of a second
+    // wave asked 14,413 times in forty minutes, two thirds of all the search time of that battle.
+    if (this.game.lame122 === true && this.def.vehicle && this.immobilized) { this.path = []; this.pathIdx = 0; this._pathPartial = false; return; }
     // WHO MOVES A TANK: A CENSUS, AND A COMMITMENT THAT DID NOT HELP.
     //
     // THREE separate systems order every tank to move, several times a second.
@@ -38199,6 +38206,7 @@ class Unit {
     const via = this._via122(this.pos.x, this.pos.z, wp, L); if (!via.length) return false;
     const P = this.path.slice(0, this.pathIdx).concat(via, this.path.slice(this.pathIdx));
     if (this._backLeg122 === this.path) this._backLeg122 = P;       // (the same leg still, for those who know it by its list)
+    if (this._forced122 === this.path) this._forced122 = P;
     if (this._ahead122 === this.path) this._ahead122 = P;
     this.path = P;
     return true;
@@ -56961,6 +56969,7 @@ class Game {
       u.explicit = false; u.hold = true; u.posture = 'prone'; u.moveMode = 'normal';
       u.anchor.copy(u.pos);
     } else {
+      if (this.assaultWay122 === true && this._assaultByWay122(u, a, false)) return;      // (round 122) a river across the straight line: along the way there is
       // bound: rush the next tranche toward the objective, heads down
       const dx = a.obj.x - u.pos.x, dz = a.obj.z - u.pos.z;
       const dd = hyp(dx, dz) || 1;
@@ -56968,7 +56977,43 @@ class Game {
       const bx = u.pos.x + dx / dd * step, bz = u.pos.z + dz / dd * step;
       u._clearDigIn();
       this.pathfinderMoveAssault(u, bx, bz);
+      if (this.assaultWay122 === true && !u.path.length && dd > a.arriveR + 1) this._assaultByWay122(u, a, true);      // (round 122) …and nobody stands where the bound ends
     }
+  }
+  /** (round 122, `assaultWay122`) AN ASSAULT GOES BY THE WAY THERE IS. A bound was forty-four metres straight at the objective, and where it ended in a river nobody had a way: on The Rapido 34 of 84
+   *  assaults stood at the bank (seed 843; a quarter of all the time men spent assaulting), every one of them with a bridge 130 to 180 u away; they were given up after three quarters of a minute
+   *  (`_assaultStuck122`) and ordered again. While the straight line is shut (`_lineShut122`), or the last bound found no way, the next one is laid along the way a man on foot finds to the objective, asked
+   *  once for the whole group and kept half a minute. True when `u` has been given his bound; false: straight on, as before. */
+  _assaultByWay122(u, a, shut) {
+    const now = this.time, ox = a.obj.x, oz = a.obj.z;
+    u._assault.left = null;
+    if (!shut && !this._lineShut122(u.pos.x, u.pos.z, ox, oz)) return false;
+    let w = a.way122;
+    if (!w || w.x !== ox || w.z !== oz || !(now - w.t >= 0 && now - w.t < ASSAULT122_WAY)) {
+      const p = this._askWay122(u, ox, oz);
+      if (!w || !w.pts) a.near122 = undefined;      // (how near they are is measured along the way from now on)
+      w = a.way122 = { x: ox, z: oz, t: now, pts: p && p.length ? [{ x: u.pos.x, z: u.pos.z }].concat(p.map(q => ({ x: q.x, z: q.z }))) : null };
+    }
+    const W = w.pts;
+    if (!W) return false;
+    let bi = 0, x = W[0].x, z = W[0].z, bd = 1e9;
+    for (let i = 0; i + 1 < W.length; i++) {      // where on it he is
+      const p = W[i], q = W[i + 1], dx = q.x - p.x, dz = q.z - p.z, k = clamp(((u.pos.x - p.x) * dx + (u.pos.z - p.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      const d = hyp(p.x + dx * k - u.pos.x, p.z + dz * k - u.pos.z);
+      if (d < bd - 0.01) { bd = d; bi = i; x = p.x + dx * k; z = p.z + dz * k; }
+    }
+    let step = a.bound, i = bi;
+    while (i + 1 < W.length) {      // …and a bound further
+      const q = W[i + 1], L = hyp(q.x - x, q.z - z);
+      if (L >= step) { x += (q.x - x) / L * step; z += (q.z - z) / L * step; break; }
+      step -= L; x = q.x; z = q.z; i++;
+    }
+    let left = hyp(x - u.pos.x, z - u.pos.z), px = x, pz = z;
+    for (let j = i + 1; j < W.length; j++) { left += hyp(W[j].x - px, W[j].z - pz); px = W[j].x; pz = W[j].z; }
+    u._assault.left = left + hyp(ox - px, oz - pz);
+    u._clearDigIn();
+    this.pathfinderMoveAssault(u, x, z);
+    return u.path.length > 0;
   }
   /** orderMove for a bounding unit that keeps its _assault state alive. */
   pathfinderMoveAssault(u, wx, wz) {
@@ -58508,6 +58553,9 @@ class Game {
       if (far122) this._marchUp122(u);
       if (u.path.length && !opts.force) return;             // he is already on his leg
       if (opts.back && ((u._bound && u._bound.back === opts.back) || (u.path.length && u._backLeg122 === u.path && u._backT122 === opts.back))) return;   // …or on the leg back that this withdrawal gave him, or next in line for it
+      // (round 122, `backEvery122`) WHO FALLS BACK GETS A NEW LEG TWICE A SECOND, NOT TWENTY TIMES. `force` replaces whatever way he had; from the second pass on it replaced its own: 70,000 legs chosen and searched in one battle,
+      // three in five of all it asked for. Half a second is a step or two of a leg of twenty-three units: he never comes to the end of one, and does not stop (`backOnce122`, one leg to its end, did: closed).
+      if (this.backEvery122 === true && opts.force && ((u._bound && u._bound.forced122) || (u.path.length && u._forced122 === u.path && this.time - u._forcedT122 >= 0 && this.time - u._forcedT122 < BACK122_EVERY))) return;
       // A blown man is not ordered anywhere, and a winded one is not ordered to
       // run. Ordering him anyway is how an advance turns into twenty men lying
       // in a field unable to act: he is handed a leg, sprints it, collapses,
@@ -58534,6 +58582,7 @@ class Game {
       // What made the difference was never the stride. See `_squadFire`.
       this._boundToward(u, s, opts.len || AICFG.boundLen, mode, opts.urgency, opts.onFail);
       if (opts.back && u._bound) u._bound.back = opts.back;
+      if (opts.force && u._bound) u._bound.forced122 = true;
     });
   }
 
@@ -58617,7 +58666,7 @@ class Game {
    *  section. What the player ordered himself goes on until he says otherwise. */
   _assaultStuck122(a) {
     let d = 0, hot = false;
-    for (const u of a.units) { d += dist2(u.pos, a.obj); if (u._playerAssault) return false; if (u.suppression >= AICFG.calmSupp || (this.time - (u._attackedT === undefined ? -99 : u._attackedT)) < 10) hot = true; }
+    for (const u of a.units) { d += this.assaultWay122 === true && u._assault && u._assault.left != null ? u._assault.left : dist2(u.pos, a.obj); if (u._playerAssault) return false; if (u.suppression >= AICFG.calmSupp || (this.time - (u._attackedT === undefined ? -99 : u._attackedT)) < 10) hot = true; }
     d /= a.units.length;
     if (a.near122 === undefined || d < a.near122 - 1.5 || a.n122 !== a.units.length) { a.near122 = d; a.n122 = a.units.length; a.nearT122 = this.time; return false; }
     return this.time - a.nearT122 > (hot ? ASSAULT122_FIRE : ASSAULT122_STUCK);
@@ -59245,6 +59294,8 @@ class Game {
       // which is what "fire discipline" meant and what an NCO shouted about.
       if (u.squad && u.squad._ammoState === 'low' && d > eff * 0.7 && !u.target) continue;
       if (u.ammo !== Infinity && u.ammo <= 0) continue;
+      // (round 122, `rounds122`) …and below three fifths of the load its riflemen fire at a PLACE by turns; the automatic weapons go on (`Supply122.saves`)
+      if (this.rounds122 === true && !u.target && !u.explicit && window.Supply122.saves(this, u)) { if (u.groundAtk) { u.groundAtk = null; if (u.state === 'attack') u.state = 'idle'; } u.orderFace(x, z); continue; }
       // A TANK IS NOT A BEATEN ZONE, AND THIS IS WHAT FROZE ARMOUR SOLID.
       //
       // `orderAttackGround` makes a unit stand and fire at a patch of ground,
@@ -67208,6 +67259,7 @@ class Game {
       // them at the last gate does not make them agree.
       const gone = this._boundNow(u, b.goal, b.maxLen, b.mode, b.urgency);
       if (!gone && b.onFail) b.onFail(u);
+      if (gone && b.forced122) { u._forced122 = u.path; u._forcedT122 = this.time; }      // (round 122, `backEvery122`)
       if (gone && b.back) { u._backLeg122 = u.path; u._backT122 = b.back; }     // (round 122) the leg of a withdrawal: he is left to walk it (`backOnce122`)
     }
   }
@@ -80218,6 +80270,9 @@ Game.prototype.recon122 = false;     // (round 122, MISSIONS) half of a reconnai
 Game.prototype.startLine122 = false; // (round 122, MISSIONS) an attack begins at most 130 u (520 m) from the defender's front, not where the map's old lists stood (`startLine`)
 Game.prototype.mainEffort122 = false; // (round 122, MISSIONS) an attack goes for the main objective and what lies on the way to it, not for the nearest flag (`nextGround`)
 Game.prototype.pace122 = true;       // ON (26 Dec, 16 pairs of battles, all nine marks: winded or blown 5.6 % against 28.6 %, lying or sneaking with far to go 16 % against 38 %). (round 122, MISSIONS) a plain walk winds nobody: the run, the climb, the crawl and the water do (`_walkCost122`); and with far to go and no enemy near a section marches on its feet (`_farMarch122`)
+Game.prototype.assaultWay122 = false;     // (round 122, main) an assault goes by the way there is while a river lies across the straight line (`_assaultByWay122`)
+Game.prototype.lame122 = false;          // (round 122, main) a vehicle that cannot move asks for no way (`_setPathTo`)
+Game.prototype.backEvery122 = false;     // (round 122, main) who falls back gets a new leg twice a second at most (`_squadFormMove`)
 Game.prototype.assaultOver122 = true;      // ON (26 Dec, the same battles: assaults that stood for two minutes, none against twelve). (round 122, MISSIONS) an assault that has come no nearer for 45 s (120 s under fire) ends, its men go back to their section (`_assaultStuck122`)
 Game.prototype.byWay122 = true;      // ON (main, 26 Dec 09:45 UTC: sections standing still with over 60 u to go 14.8 % > 0.0 %; its mark for the step was missed, +9 %, +1.5 % per 100 men on the field). (round 122, MISSIONS) a section with far to go gets legs its tether allows, and goes over the bridge and not at the river (`_wayAim122`)
 Game.prototype.nightKnow122 = false; // (round 122) what the commander sees of a man is cut by the dark, as every man's own eye is (`_knowMul119`)
@@ -80331,7 +80386,7 @@ const WHEELS122 = new Set(['puma', 'sdkfz222', 'm8', 'frm8', 'usm20', 'frm20', '
   'usjeep', 'ukjeep', 'frjeep', 'ustruck', 'gertruck', 'frtruck', 'katyusha', 'ushalftrack', 'gerhalftrack', 'ukhalftrack', 'frhalftrack', 'm16aa', 'usm15', 'usm3gmc', 'stummel']);
 Game.prototype.spread122 = false;    // (round 122) OFF until its battles are read (`main/spread/MARKS.md`): halted sections of an attack do not stand in one heap (`Missions122`, spreadOut)
 Game.prototype.houseFree122 = false; // (round 122, main) OFF until its battles are read (`main/stal/FREE.md`): a house given to a section that is no longer fit to assault is given back
-Game.prototype.rounds122 = false;    // (round 122, main) OFF until its battles are heard: carrying parties bring small-arms rounds up to a section that has fired two thirds of its load
+Game.prototype.rounds122 = true;     // (round 122, main) carrying parties bring small-arms rounds up to a section that has fired two thirds of its load ON (26 Dec, publish 36; .claude/wip122/main/stal/ROUNDS.md: ten battles played with arrows, men without a round after 22 minutes 33.2 > 2.6 %, sent back for want of them 34,078 > 8, places at the end 12 > 15; sixteen pairs between computers 34 > 35 places, attackers lost 1,428 > 1,429)
 // ON since publish 35 (main, 26 Dec), the two together (`.claude/wip122/main/stal/LETOUT.md`): A HOUSE HAS A WAY OUT. `ladder122`: the route search climbed a ladder and never found the way
 // down it, so whoever went up to a window by one stayed there for the battle (`Structures.portalDown`, `set_ladder` in the module). `letOut122`: who is shut in all the same while half of his
 // section can walk (seated in a closed gap, a stair shot away) is put where a way leads out, and a flight whose foot faces a wall gets a door at the loading of the map (`Buildings122.freeStairs`).

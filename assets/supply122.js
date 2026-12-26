@@ -9,7 +9,7 @@
    *  of the dead and the badly wounded beside them. So a section below ASK of its load sends for rounds; a party carries them from where the side began, LOAD seconds to pack and then PACE u a
    *  second; it waits out of the fire while the section is being shot at (at most WAIT); every pouch near the section is filled to FILL. One load is for one section, and a side has one party
    *  to PER sections. Nothing for a side that is cut off (`M.cut`). Mortars and guns have their own train (`Game._ammoTrain`). */
-  var BEAR = { ASK: 0.34, FILL: 0.7, PACE: 0.3, LOAD: 30, MIN: 45, MAX: 420, PER: 3, QUIET: 12, WAIT: 90, NEAR: 15, STRIP: 5 };
+  var BEAR = { ASK: 0.34, FILL: 0.7, PACE: 0.3, LOAD: 30, MIN: 45, MAX: 420, PER: 3, QUIET: 12, WAIT: 90, NEAR: 15, STRIP: 5, SAVE: 0.6, SPARE: 0.4, TURN: 12 };
   function pouch(u) { return u.alive && !u.downed && !u.embarkedIn && !u.def.vehicle && !u.def.towed && u.def.ammo > 0 && u.ammo !== Infinity && u.ammo != null && u.def.kind !== 'mortar' && u.def.kind !== 'artillery' && u.def.kind !== 'flame'; }
   function dumpOf(g, T) {      // the ammunition point: the middle of the side where it began this battle
     var D = g._dump122; if (!D || D.key !== g.terrain || g.time < D.t) D = g._dump122 = { key: g.terrain, t: g.time, at: {} };
@@ -27,11 +27,12 @@
     });
     return n;
   }
+  function load(men) { var f = 0; men.forEach(function (u) { f += Math.min(1, u.ammo / u.def.ammo); }); return f / men.length; }
   function bearers(g, sq, all) {      // called for every section once in its mood slice (3.5 s); true when a load was handed out
     var men = all.filter(pouch); if (!men.length) { sq._bear122 = null; return false; }
     var T = men[0].team, now = g.time, M = g.mission122, B = sq._bear122, D = dumpOf(g, T); strip(sq, men);      // (the point is where the side stood at the battle's first look)
+    var f = load(men); sq._load122 = f;      // (a side that gets nothing up saves its rounds all the same)
     if (M && M.cut && M.cut.indexOf(T) >= 0) { sq._bear122 = null; return false; }
-    var f = 0; men.forEach(function (u) { f += Math.min(1, u.ammo / u.def.ammo); }); f /= men.length;
     if (!B) {
       if (f >= BEAR.ASK) return false;
       var n = 0, busy = 0; g.squads.forEach(function (s) { var m = s.members[0]; if (!m || m.team !== T || !s.members.some(pouch)) return; n++; if (s._bear122) busy++; });
@@ -55,7 +56,14 @@
     men.forEach(function (u) { var d = hyp(u.pos.x - x, u.pos.z - z); if (d < bd) { bd = d; b = u; } }); return b.pos;
   }
   /** …and a man without rounds goes where his section goes, not 34 u back by himself every two and a half seconds: is he one of a section that stands? */
-  function ofSection(u) { return !!u.squad && !u.def.vehicle && !u.def.towed && u.squad.members.some(function (v) { return v !== u && v.alive && !v.downed && hyp(v.pos.x - u.pos.x, v.pos.z - u.pos.z) <= BEAR.NEAR; }); }
+  function ofSection(u) { return !!u.squad && !u.def.vehicle && !u.def.towed && u.squad.members.some(function (v) { return v !== u && v.alive && !v.downed; }); }
+  /** THE SECTION LEADER SAVES ROUNDS. Asked for a man who has nobody in his sights and is to fire at a place where the enemy was seen: with less than SAVE of the load left in the section its riflemen do
+   *  that by turns of TURN seconds, every second man, below SPARE every third; its automatic rifle and its machine gun go on. (The arrow's platoon at Cologne fired two rounds in three that way and stood
+   *  empty after seventeen minutes, and the first load that was brought up went the same way in five.) */
+  function saves(g, u) {
+    var q = u.squad, f = q && q._load122; if (!(f < BEAR.SAVE) || u.def.autoRifle || u.def.kind === 'hmg' || !pouch(u)) return false;
+    return (q.members.indexOf(u) + Math.floor(g.time / BEAR.TURN)) % (f < BEAR.SPARE ? 3 : 2) !== 0;
+  }
 
-  window.Supply122 = { bearers: bearers, ofSection: ofSection, BEAR: BEAR, _strip: strip, _dumpOf: dumpOf };
+  window.Supply122 = { bearers: bearers, ofSection: ofSection, saves: saves, BEAR: BEAR, _strip: strip, _dumpOf: dumpOf };
 })();
