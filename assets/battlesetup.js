@@ -896,6 +896,10 @@
    *  for a field without one off the men. */
   function mapGave(g) {
     var md = g.mapDef, o = { 1: { men: 0, veh: 0 }, 2: { men: 0, veh: 0 } }, n = 0, G = A.grid();
+    // (round 122) a city map sets more men down than its deploy() names (posts, crews): "61 against 62" for the 87 and 86 that stood at Stalingrad. For those, what stood
+    // on the field when the screen opened (`ownOdds`)
+    var stood = md && md.city122 && g._own122 && g._own122.map === md.name && g._own122.gave;
+    if (stood) return { 1: { men: stood[1].men, veh: stood[1].veh }, 2: { men: stood[2].men, veh: stood[2].veh } };
     var add = function (t, T) { var d = DEF(t); if (!o[T] || !d) return; n++; if (d.vehicle && d.kind !== 'apc' && d.kind !== 'suicide') o[T].veh++; else o[T].men++; };
     try {
       if (md && typeof md.deploy === 'function') md.deploy({ gx: function (f) { return Math.round(G * f); }, deploy: function (cx, cz, T, list) { (list || []).forEach(function (t) { add(t, T); }); } });
@@ -916,8 +920,12 @@
   function ownOdds(g, name, reason) {
     var o = g._own122, a = (g.mapDef && g.mapDef.brief && g.mapDef.brief.attacker) | 0, w = { 1: 0, 2: 0 };
     if ((reason === 'map' || !o || o.map !== name) && !(g.squads || []).some(function (sq) { return sq.tmpl; })) {
-      g.units.forEach(function (u) { if (u.alive && w[u.team] != null) w[u.team] += u.def && u.def.vehicle ? 4 : 1; });
-      o = g._own122 = { map: name, odds: a && w[1] && w[2] ? w[a] / w[a === 1 ? 2 : 1] : 0, gap: 0, goal: 0 };
+      var gave = { 1: { men: 0, veh: 0 }, 2: { men: 0, veh: 0 } };
+      g.units.forEach(function (u) {
+        if (!u.alive || w[u.team] == null) return; var d = u.def; w[u.team] += d && d.vehicle ? 4 : 1;
+        if (d) gave[u.team][d.vehicle && d.kind !== 'apc' && d.kind !== 'suicide' ? 'veh' : 'men']++;
+      });
+      o = g._own122 = { map: name, odds: a && w[1] && w[2] ? w[a] / w[a === 1 ? 2 : 1] : 0, gap: 0, goal: 0, gave: gave };
       var q = apart(g); if (q) { o.gap = q.near; o.goal = q.goal; o.men = q.men; }
     }
     return o && o.map === name && o.odds > 0 ? Math.min(3, o.odds) : STANDARD122;

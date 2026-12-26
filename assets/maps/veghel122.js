@@ -72,11 +72,13 @@
       while (q.length) { var i = q.pop(), x = i % N, z = (i / N) | 0; for (var e = 0; e < 4; e++) { var a = x + (e === 0 ? 1 : e === 1 ? -1 : 0), b = z + (e === 2 ? 1 : e === 3 ? -1 : 0), j = b * N + a; if (a < 0 || b < 0 || a >= N || b >= N || L[j] || K[j] !== YARD || V[j] !== V[s]) continue; L[j] = n; q.push(j); } } }
     return L;
   }
+  /** the outermost corners of a water beside a grown bank: drawn as mud they stood above the water line as teeth of six metres */
+  function bank(K, x, z) { for (var b = -1; b < 2; b++) for (var a = -1; a < 2; a++) { var X = x + a, Z = z + b; if (X >= 0 && Z >= 0 && X < N && Z < N && K[Z * N + X] === YARD) return true; } return false; }
   function paint(c, C, off) {
     var T = c.T, V = C.cov, K_ = C.kind, Y = TYPE, L = lots(C), I = [], W = [], O = []; if (!T || !T.mesh) return;
     // LARGE PATCHES, FEW SURFACES: the ground's shader pays for every surface that touches a pixel, each cell takes a little from its four neighbours, and `grass` alone is four of them. In clumps of four
     // cells every pixel had three to six, and the ground cost 12 of 21 ms zoomed out (25 Dec); thirteen cells are 78 m
-    for (var z = 0; z < N; z++) for (var x = 0; x < N; x++) { var i = z * N + x, l = L[i], v = V[i]; if (K_[i] !== YARD) continue; var n = clump(x, z, 13, 41), h = hsh(l, 3, 77), g = (z + off) * c.G + x + off, t;
+    for (var z = 0; z < N; z++) for (var x = 0; x < N; x++) { var i = z * N + x, l = L[i], v = V[i]; if (K_[i] === WATER && bank(K_, x, z)) { I.push((z + off) * c.G + x + off); W.push(Y.water); O.push(clump(x, z, 13, 41) < 0.62 ? Y.grass : Y.roughgrass); } if (K_[i] !== YARD) continue; var n = clump(x, z, 13, 41), h = hsh(l, 3, 77), g = (z + off) * c.G + x + off, t;
       if (v === STUBBLE) t = h < 0.62 ? (n < 0.76 ? Y.sand : Y.dirttrack) : h < 0.88 ? (n < 0.50 ? Y.dirttrack : Y.sand) : (n < 0.52 ? Y.sand : Y.drygrass);       // clean straw; trodden, the weeds coming; an older one going green
       else if (v === TURNIP) t = n < 0.72 ? Y.pasture : Y.roughgrass; else if (v === POTATO) t = n < 0.58 ? Y.heath : Y.ploughed; else if (v === BEET) t = n < 0.70 ? Y.roughgrass : Y.pasture; else if (v === CLOVER) t = n < 0.62 ? Y.grass : Y.pasture;
       else if (v === PASTURE) t = n < 0.68 ? Y.pasture : Y.roughgrass; else if (v === HAY) t = n < 0.46 ? Y.grass : n < 0.74 ? Y.pasture : Y.roughgrass; else if (v === ORCHARD) t = Y.pasture; else if (v === PINE) t = Y.pinefloor; else if (v === BANK) t = n < 0.62 ? Y.grass : Y.roughgrass; else continue;
@@ -102,14 +104,17 @@
     }
   }
 
-  // ---- a house of the town or a farm on the lanes: brick, now and then whitewashed, one or two storeys under a tiled roof ---------------------
+  // ---- a house of the town: brick, now and then whitewashed, one or two storeys under a steep roof of pantiles; on the lanes a long farm with the byre under the same roof, thatched here and there; a tarred barn behind --
+  // What each was roofed with no source says house by house: the kind is Brabant's of the time, which house has which is a GUESS
   var HOUSE = null;                                                               // the pipeline's own, for a burnt one
   function look(h, x, z) { var u = hsh(x, z, 31), v = hsh(x, z, 32), a = h.m === 1 ? (u < 0.5 ? 4 : u < 0.8 ? 6 : 7) : (u < 0.52 ? 1 : u < 0.72 ? 3 : u < 0.92 ? 2 : 4); return a + 9 * (2 + ((v * 97) | 0) % 24); }
   function house(S, h, off, r_) {
     if (h.st) return HOUSE(S, h, off, r_);
-    var M = window.Structures, x = h.x + off, z = h.z + off, mill = MILL && Math.abs(h.x - MILL[0]) < 2 && Math.abs(h.z - MILL[1]) < 2;
-    S.build({ gx: x, gz: z, w: h.w, d: h.d, preset: 'townhouse', mat: M.M_BRICK, floorMat: M.M_WOOD, stairMat: M.M_WOOD, floors: mill ? 2 : h.f, seed: (h.s * 7919 + x * 104729 + z * 1299709) >>> 0, _part: true, _noFlush: true, flatten: false, rooms: 0,
-      roof: mill ? 'flat' : 'gable', ridge: ((h.e & 1) === 0) !== !!h.g ? 'x' : 'z', doorEdge: h.e, backDoor: true, winEvery: 1, winCorners: true, ruin: 0, look: look(h, x, z) });
+    var M = window.Structures, x = h.x + off, z = h.z + off, mill = MILL && Math.abs(h.x - MILL[0]) < 2 && Math.abs(h.z - MILL[1]) < 2, long = h.w !== h.d, u = hsh(x, z, 33), v = hsh(x, z, 34);
+    var town = Math.hypot(h.x + h.w / 2 - gx_(480), h.z + h.d / 2 - gz_(-250)) < 75, farm = !mill && long && h.f === 1 && !town, barn = !mill && !long && h.f === 1 && !town && u < 0.20;
+    var ridge = long ? (h.w > h.d ? 'x' : 'z') : ((h.e & 1) === 0) !== !!h.g ? 'x' : 'z';                                                         // along a long house; a square one with its side or its gable to the street, as the plan says
+    S.build({ gx: x, gz: z, w: h.w, d: h.d, preset: 'townhouse', mat: barn ? M.M_PLANK : M.M_BRICK, floorMat: M.M_WOOD, stairMat: M.M_WOOD, roofMat: mill || !M.M_PANTILE ? M.M_TILE : farm && v < 0.34 || barn && v < 0.25 ? M.M_THATCH : M.M_PANTILE, floors: mill ? 2 : h.f,
+      seed: (h.s * 7919 + x * 104729 + z * 1299709) >>> 0, _part: true, _noFlush: true, flatten: false, rooms: 0, roof: mill ? 'flat' : 'gable', ridge: ridge, doorEdge: h.e, backDoor: true, winEvery: 1, winCorners: true, ruin: 0, look: look(h, x, z) });
     if (h.f > 1 && S._ensureUpward) S._ensureUpward(x, z, x + h.w - 1, z + h.d - 1, h.f, {});
   }
   var MILL = null;
@@ -164,11 +169,13 @@
   }
 
 
-  // ---- drawn over the houses of the plan: the mill's upper works, the tower of St Lambert's -----------------------------------------------------
-  /** the mill on its brick base (the sheets have only its sign, `Km`: a smock mill is the usual kind here, the shape a GUESS), its sails at rest and square to the south-west, and the little
-   *  ridge turret of the church (also a GUESS). Drawn only: what stops a man or a round is the house under it. Metres; one mesh */
+  // ---- drawn over the houses of the plan: the mill's upper works, St Lambert's with its tower, buttresses and tall windows, the quays ----------------
+  /** the houses' own colours, for the houses' own material (a bare one has no sky in it: the tower stood there black). A short normal is that material's word for a plain face: only the brick is laid in courses */
+  var TAR = [0.150, 0.132, 0.112], WOOD = [0.36, 0.30, 0.22], PALE = [0.80, 0.78, 0.72], SLATE_ = [0.200, 0.215, 0.240], BRICK = [0.353, 0.157, 0.078], STONE = [0.52, 0.49, 0.44], GLASS = [0.060, 0.070, 0.085], COPING = [0.250, 0.245, 0.228], PAVED = [0.165, 0.156, 0.142]; BRICK.laid = true;
+  /** the mill on its brick base (the sheets have only its sign, `Km`: a smock mill is the usual kind here, the shape a GUESS), its sails at rest and square to the south-west. Drawn only: what stops a man or a round
+   *  is the house under it. Metres; one mesh */
   function works(S, C, off, at, mat, trash, rw) {
-    var P = [], NN = [], Q = [], I = [], quad = function (A, B, D, E, c) { var e = [D[0] - A[0], D[1] - A[1], D[2] - A[2]], g = [E[0] - B[0], E[1] - B[1], E[2] - B[2]], n = [e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]], l = Math.hypot(n[0], n[1], n[2]) || 1, k = P.length / 3;
+    var P = [], NN = [], Q = [], I = [], quad = function (A, B, D, E, c) { var e = [D[0] - A[0], D[1] - A[1], D[2] - A[2]], g = [E[0] - B[0], E[1] - B[1], E[2] - B[2]], n = [e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]], l = (Math.hypot(n[0], n[1], n[2]) || 1) * (c.laid ? 1 : 1.43), k = P.length / 3;
       [A, B, D, E].forEach(function (p) { P.push(p[0], p[1], p[2]); NN.push(n[0] / l, n[1] / l, n[2] / l); Q.push(c[0], c[1], c[2]); }); I.push(k, k + 1, k + 2, k, k + 2, k + 3); };
     /** a tower of `n` sides from radius r0 at y0 to r1 at y1 */
     var tower = function (o, n, r0, y0, r1, y1, c, t) { for (var k = 0; k < n; k++) { var a = (k + 0.5) / n * 6.2832 + (t || 0), b = (k + 1.5) / n * 6.2832 + (t || 0), p = function (r, y, w) { return [o[0] + Math.cos(w) * r / 4, o[1] + y / 4, o[2] - Math.sin(w) * r / 4]; }; quad(p(r0, y0, a), p(r0, y0, b), p(r1, y1, b), p(r1, y1, a), c); } };
@@ -176,35 +183,52 @@
     var bar = function (o, a, u0, u1, v0, v1, w0, w1, c) { var ca = Math.cos(a), sa = Math.sin(a), p = function (u, v, w) { return [o[0] + (u * ca - v * sa) / 4, o[1] + (u * sa + v * ca) / 4, o[2] + w / 4]; }, q = [p(u0, v0, w0), p(u1, v0, w0), p(u1, v1, w0), p(u0, v1, w0), p(u0, v0, w1), p(u1, v0, w1), p(u1, v1, w1), p(u0, v1, w1)];
       [[4, 5, 6, 7], [1, 0, 3, 2], [0, 1, 5, 4], [2, 3, 7, 6], [1, 2, 6, 5], [3, 0, 4, 7]].forEach(function (f) { quad(q[f[0]], q[f[1]], q[f[2]], q[f[3]], c); }); };
     var top = function (gx, gz, f) { var y = S.floorY(gx + off, gz + off, 0); return y + f * (S.floorY(gx + off, gz + off, 1) - y); };
-    var m = C.D.mill, tar = [0.16, 0.14, 0.12], wood = [0.40, 0.34, 0.25], pale = [0.62, 0.60, 0.55], slate = [0.20, 0.215, 0.245], brick = [0.46, 0.24, 0.17], paving = [0.34, 0.27, 0.225];
+    var m = C.D.mill;
     if (m && S.mask[(m[1] + off) * GRID + m[0] + off]) {
-      var w = at(m[0] + 1, m[1] + 1), y = top(m[0], m[1], 2), o = [w[0], y, w[1]]; tower(o, 8, 4.7, 0, 4.5, 1.1, pale); tower(o, 8, 4.5, 1.1, 2.75, 10.2, tar); tower(o, 8, 3.1, 10.2, 3.0, 11.2, pale); tower(o, 8, 3.0, 11.2, 1.5, 13.3, tar); tower(o, 8, 1.5, 13.3, 0.02, 13.9, tar);
-      var hub = [w[0], y + 12.1 / 4, w[1]]; bar(hub, 0, -0.35, 0.35, -0.35, 0.35, 0, 4.6, wood);
-      for (var k = 0; k < 4; k++) { var a = Math.PI / 4 + k * Math.PI / 2; bar(hub, a, 0, 11.8, -0.17, 0.17, 4.1, 4.4, wood); bar(hub, a, 2.4, 11.8, -0.62, -0.17, 4.2, 4.26, pale); bar(hub, a, 2.4, 11.8, 1.86, 1.98, 4.2, 4.3, wood); bar(hub, a, 2.4, 11.8, 0.98, 1.08, 4.2, 4.3, wood); for (var j = 0; j < 9; j++) bar(hub, a, 2.4 + j * 1.165, 2.52 + j * 1.165, 0.17, 1.98, 4.2, 4.3, wood); }
+      var w = at(m[0] + 1, m[1] + 1), y = top(m[0], m[1], 2), o = [w[0], y, w[1]]; tower(o, 8, 4.7, 0, 4.5, 1.1, PALE); tower(o, 8, 4.5, 1.1, 2.75, 10.2, TAR); tower(o, 8, 3.1, 10.2, 3.0, 11.2, PALE); tower(o, 8, 3.0, 11.2, 1.5, 13.3, TAR); tower(o, 8, 1.5, 13.3, 0.02, 13.9, TAR);
+      var hub = [w[0], y + 12.1 / 4, w[1]]; bar(hub, 0, -0.35, 0.35, -0.35, 0.35, 0, 4.6, WOOD);
+      for (var k = 0; k < 4; k++) { var a = Math.PI / 4 + k * Math.PI / 2; bar(hub, a, 0, 11.8, -0.17, 0.17, 4.1, 4.4, WOOD); bar(hub, a, 2.4, 11.8, -0.62, -0.17, 4.2, 4.26, PALE); bar(hub, a, 2.4, 11.8, 1.86, 1.98, 4.2, 4.3, WOOD); bar(hub, a, 2.4, 11.8, 0.98, 1.08, 4.2, 4.3, WOOD); for (var j = 0; j < 9; j++) bar(hub, a, 2.4 + j * 1.165, 2.52 + j * 1.165, 0.17, 1.98, 4.2, 4.3, WOOD); }
     }
     // the harbour's quays along their own line, a brick wall with a stone edge and the paving behind it: cut by cells of six metres they were a saw
     (C.D.quay || []).forEach(function (q) {
       var n = q.length / 2, p = [], i, y1 = C.D.quayh * HSCALE + 0.012, y0 = S.terrain.waterY - 0.4, nx = [], nz = [], at_ = function (i, o, y) { return [p[i][0] + nx[i] * o / 4, y, p[i][1] + nz[i] * o / 4]; };
       for (i = 0; i < n; i++) p.push(at(q[i * 2], q[i * 2 + 1]));
       for (i = 0; i < n; i++) { var a = p[Math.max(0, i - 1)], b = p[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; nx.push(-dz / l); nz.push(dx / l); }      // the water on the left hand of the line, the land on its right
-      for (i = 0; i + 1 < n; i++) { quad(at_(i + 1, 0, y0), at_(i, 0, y0), at_(i, 0, y1 + 0.02), at_(i + 1, 0, y1 + 0.02), brick); quad(at_(i, 0, y1 + 0.02), at_(i, 0.55, y1 + 0.02), at_(i + 1, 0.55, y1 + 0.02), at_(i + 1, 0, y1 + 0.02), pale); quad(at_(i, 0.55, y1), at_(i, 5.4, y1), at_(i + 1, 5.4, y1), at_(i + 1, 0.55, y1), paving); }
+      for (i = 0; i + 1 < n; i++) { quad(at_(i + 1, 0, y0), at_(i, 0, y0), at_(i, 0, y1 + 0.02), at_(i + 1, 0, y1 + 0.02), BRICK); quad(at_(i, 0, y1 + 0.02), at_(i, 0.55, y1 + 0.02), at_(i + 1, 0.55, y1 + 0.02), at_(i + 1, 0, y1 + 0.02), COPING); quad(at_(i, 0.55, y1), at_(i, 6.2, y1), at_(i + 1, 6.2, y1), at_(i + 1, 0.55, y1), PAVED); }
     });
-    C.D.publics.forEach(function (p) {
-      if (p.plan !== 'nave') return; var x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1; for (var i = 0; i < p.runs.length; i += 3) { z0 = Math.min(z0, p.runs[i]); z1 = Math.max(z1, p.runs[i]); x0 = Math.min(x0, p.runs[i + 1]); x1 = Math.max(x1, p.runs[i + 1] + p.runs[i + 2] - 1); }
-var cells = (x1 - x0 + 1) * (z1 - z0 + 1), w = at((x0 + x1 + 1) / 2, z1 + 0.35), y = top(x1, z0, p.f), o = [w[0], y, w[1]], q;
-      if (cells < 40) { o = [at((x0 + x1 + 1) / 2, z1 + 0.6)[0], y, at(x0, z1 + 0.6)[1]]; tower(o, 4, 1.9, 0, 1.9, 4.6, pale, Math.PI / 2); tower(o, 4, 2.2, 4.6, 0.02, 10.0, slate, Math.PI / 2); return; }       // the small Reformed church: a turret on its front
-      // St Lambert's as the photograph of 1 September 1939 shows it (NIMH 080009): a heavy front tower that ends square, a slender spire on its western corner, a spirelet over the crossing. Heights off the picture: a GUESS
-      tower(o, 4, 7.4, -6, 7.2, 13.5, brick, Math.PI / 2); tower(o, 4, 7.7, 13.5, 7.7, 14.3, pale, Math.PI / 2); tower(o, 4, 7.0, 14.3, 0.02, 18.6, slate, Math.PI / 2);
-      for (q = 0; q < 4; q++) { var a_ = Math.PI / 4 + q * Math.PI / 2, c_ = [o[0] + Math.cos(a_) * 7.2 / 4 * 0.98, y, o[2] - Math.sin(a_) * 7.2 / 4 * 0.98], big = q === 1; tower(c_, 8, big ? 1.7 : 1.05, -6, big ? 1.7 : 1.0, big ? 17.5 : 15.6, brick); tower(c_, 8, big ? 1.8 : 1.1, big ? 17.5 : 15.6, 0.02, big ? 33 : 19.4, slate); }
-      w = at((x0 + x1 + 1) / 2, z0 + 4.2); tower([w[0], y, w[1]], 8, 1.3, 3, 1.2, 9.5, slate); tower([w[0], y, w[1]], 8, 1.35, 9.5, 0.02, 19, slate);
-    });
+    C.D.publics.forEach(function (p) { if (p.plan === 'nave') church(S, p, off, at, top, quad, tower); });
     if (!P.length) return; var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(NN, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Q, 3)); g.setIndex(I); g.computeBoundingSphere();
     var M = new THREE.Mesh(g, mat); M.castShadow = M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); trash.push(g); rw.add(M);
+  }
+  /** A CHURCH on its plain walls: tall windows with stone frames, buttresses between them, and for St Lambert's what the photograph of 1 September 1939 shows (NIMH 080009): a transept with its two gables, a spirelet over the
+   *  crossing, a heavy square front tower with turrets and a slender spire on the western one. Heights off the picture: a GUESS. Cells along x and z, metres up from the floor */
+  function church(S, p, off, at, top, quad, tower) {
+    var x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1, n = 0, i, k; for (i = 0; i < p.runs.length; i += 3) { z0 = Math.min(z0, p.runs[i]); z1 = Math.max(z1, p.runs[i]); x0 = Math.min(x0, p.runs[i + 1]); x1 = Math.max(x1, p.runs[i + 1] + p.runs[i + 2] - 1); n += p.runs[i + 2]; } x1++; z1++;
+    var y0 = top(x0, z0, 0), ye = top(x0, z0, p.f), he = (ye - y0) * 4, pt = function (gx, m, gz) { var q = at(gx, gz); return [q[0], y0 + m / 4, q[1]]; }, big = n >= 40, M = window.Structures, W = M.WALL_TH * 0.5 / TILE + 0.008, rise = (x1 - x0) / 2 * M.MATS[M.M_PANTILE].rise * 4;
+    /** four points [along, up] on a wall: 0 the west one, 1 the east one, 2 the north one, `o` cells out from it */
+    var on = function (s, q, o, c) { var f = q.map(function (v) { return s === 0 ? pt(x0 - W - o, v[1], v[0]) : s === 1 ? pt(x1 + W + o, v[1], v[0]) : pt(v[0], v[1], z0 - W - o); }); if (s) f = [f[1], f[0], f[3], f[2]]; quad(f[0], f[1], f[2], f[3], c); };
+    var arch = function (s, u, a, m0, m1, m2, o, c) { var b = 0.7 * a, h = m1 + 0.6 * (m2 - m1); on(s, [[u - a, m0], [u + a, m0], [u + a, m1], [u - a, m1]], o, c); on(s, [[u - a, m1], [u + a, m1], [u + b, h], [u - b, h]], o, c); on(s, [[u - b, h], [u + b, h], [u, m2], [u, m2]], o, c); };
+    var pane = function (s, u, a, m0, m1, m2) { arch(s, u, a + 0.05, m0 - 0.3, m1, m2 + 0.5, 0, STONE); arch(s, u, a, m0, m1, m2, 0.008, GLASS); on(s, [[u - 0.012, m0], [u + 0.012, m0], [u + 0.012, m1 + 0.7 * (m2 - m1)], [u - 0.012, m1 + 0.7 * (m2 - m1)]], 0.014, STONE); };
+    var block = function (a, b, c, d, m, t, col) { var q = [[a, b], [a, d], [c, d], [c, b]], f = function (j, h) { return pt(q[j & 3][0], h, q[j & 3][1]); }; for (var j = 0; j < 4; j++) quad(f(j, m), f(j + 1, m), f(j + 1, t[(j + 1) & 3]), f(j, t[j]), col); quad(f(0, t[0]), f(1, t[1]), f(2, t[2]), f(3, t[3]), col); };
+    var tz = z0 + 4, xm = (x0 + x1) / 2, lo = he - 2.8, hi = he - 1.3, r = 0.17 + W;
+    if (!big) {                                                                   // the small Reformed church: round-headed windows, a turret on its front
+      for (k = z0; k < z1; k++) for (i = 0; i < 2; i++) pane(i, k + 0.5, 0.15, 2.0, 4.1, 5.0);
+      var f_ = at(xm, z1 - 0.4), o_ = [f_[0], ye + rise / 4, f_[1]]; tower(o_, 4, 1.9, -2.2, 1.9, 2.6, PALE, Math.PI / 2); tower(o_, 4, 2.2, 2.6, 0.02, 8.4, SLATE_, Math.PI / 2); return;
+    }
+    for (k = z0; k < z1 - 2; k++) for (i = 0; i < 2; i++) { if (k !== tz - 1 && k !== tz) pane(i, k + 0.5, 0.17, 3.4, he - 4.0, he - 1.9); if (k > z0 && k !== tz) { var e_ = i ? x1 : x0; if (i) block(e_ + W, k - 0.075, e_ + r, k + 0.075, -0.3, [hi, hi, lo, lo], BRICK); else block(e_ - r, k - 0.075, e_ - W, k + 0.075, -0.3, [lo, lo, hi, hi], BRICK); } }
+    for (k = x0; k < x1; k++) pane(2, k + 0.5, 0.17, 3.4, he - 4.0, he - 1.9); for (k = x0 + 1; k < x1; k++) block(k - 0.075, z0 - r, k + 0.075, z0 - W, -0.3, [lo, hi, hi, lo], BRICK);
+    // the transept: a cross roof as high as the nave's, a gable at each end with one great window
+    var e = he - 0.15, a_ = x0 - 0.06, b_ = x1 + 0.06, za = tz - 1.05, zb = tz + 1.05, up = he + rise; quad(pt(b_, e, za), pt(a_, e, za), pt(a_, up, tz), pt(b_, up, tz), SLATE_); quad(pt(a_, e, zb), pt(b_, e, zb), pt(b_, up, tz), pt(a_, up, tz), SLATE_);
+    for (i = 0; i < 2; i++) { on(i, [[tz - 1, he - 0.4], [tz + 1, he - 0.4], [tz, up - 0.4], [tz, up - 0.4]], 0.006, BRICK); pane(i, tz, 0.36, 3.4, he + 0.4, he + 4.6); }
+    var w = at(xm, tz), c = [w[0], ye + rise / 4, w[1]]; tower(c, 8, 1.4, -2, 1.3, 3.2, SLATE_); tower(c, 8, 1.6, 3.2, 0.02, 14, SLATE_);
+    // the front tower: its face flush with the front wall, the turrets on its corners down to the ground
+    w = at(xm, z1 + W - 5.2 / 6); var o = [w[0], ye, w[1]]; tower(o, 4, 7.4, -7, 7.4, 16.5, BRICK, Math.PI / 2); tower(o, 4, 7.8, 16.5, 7.8, 17.4, STONE, Math.PI / 2); tower(o, 4, 7.1, 17.4, 0.02, 23.0, SLATE_, Math.PI / 2);
+    for (k = 0; k < 4; k++) { var t = Math.PI / 4 + k * Math.PI / 2, q = [o[0] + Math.cos(t) * 7.2 / 4, ye, o[2] - Math.sin(t) * 7.2 / 4], s = k === 1, g = s ? 1.9 : 1.25, h = s ? 21 : 18.6; tower(q, 8, g, -he - 0.3, g, h, BRICK); tower(q, 8, g + 0.15, h, g + 0.15, h + 0.5, STONE); tower(q, 8, g + 0.1, h + 0.5, 0.02, s ? 37 : 24, SLATE_); }
   }
   /** once a load, when the far country is drawn (src_beyond.js): not a part of the fight */
   function crowns(S) {
     var L = S.lod122, g = window.game, C = CM.live && CM.live.C, off = CM.live && CM.live.off; if (!L || !L.rw || L.rw._crowned || !C || !g || !g.terrain || !window.THREE) return; var rw = L.rw; rw._crowned = true;
-    var trash = [], mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); trash.push(mat);
+    var trash = [], mat = S.mat;                                                          // the houses' own: sky in the shade, courses on the brick
     var at = function (gx, gz) { return [cellCenter(0) + (gx + off - 0.5) * TILE, cellCenter(0) + (gz + off - 0.5) * TILE]; };
     works(S, C, off, at, mat, trash, rw);
     var gone = function () { rw.geometry.removeEventListener('dispose', gone); trash.forEach(function (o) { o.dispose(); }); }; rw.geometry.addEventListener('dispose', gone);
@@ -218,6 +242,14 @@ var cells = (x1 - x0 + 1) * (z1 - z0 + 1), w = at((x0 + x1 + 1) / 2, z1 + 0.35),
    *  Local metres: z + toward the town, x + toward the lower pound, y over the water. */
   var BRICK_ = [0.40, 0.165, 0.095], STONE_ = [0.52, 0.50, 0.45], PAVE_ = [0.30, 0.225, 0.185], PAINT_ = [0.70, 0.70, 0.66], IRON_ = [0.20, 0.225, 0.215], PLANK_ = [0.36, 0.31, 0.24], OAK_ = [0.27, 0.21, 0.15], RAIL_ = [0.33, 0.29, 0.26];
   function seat_(r, T) { Landmarks122.REG.moltke_bridge.seat(r, T); }             // how high the deck lies over the water; and the cells under it are drawn as the water beside them
+  /** the lock: the ground of the plan rises to its bank within the chamber's own width; every corner of it nearer than eight metres to the middle line is drawn under water and the next ones just over it (its paving and its lawn cover the rest) */
+  function seatLock(r, T) {
+    if (!r._lowered) { var L = Landmarks122, W = CM.live && CM.live.off || 0, way = [[-571, -833], [-601, -781], [-612, -764], [-624, -743]].map(function (p) { return [gx_(p[0]) + W, gz_(p[1]) + W]; }), G = GRID, out = [], x, z, i;
+      var from = function (px, pz) { var best = 1e9; for (var k = 0; k + 1 < way.length; k++) { var a = way[k], b = way[k + 1], dx = b[0] - a[0], dz = b[1] - a[1], u = Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / (dx * dx + dz * dz))); best = Math.min(best, Math.hypot(a[0] + dx * u - px, a[1] + dz * u - pz)); } return best * 6; };
+      var wl = T.waterY / HSCALE; for (z = Math.floor(way[3][1]) - 3; z < way[0][1] + 3; z++) for (x = Math.floor(way[3][0]) - 3; x < way[0][0] + 3; x++) { i = z * G + x; var d = from(x + 0.5, z + 0.5); if (d < 10 && T.h[i] > wl - 0.25) out.push(d < 8 ? [i, wl - (d < 4.5 ? 0.35 : 0.08), 1] : [i, wl + 0.15, 0]); }
+      L.low = (L.low || []).concat(out); }
+    seat_(r, T);
+  }
   /** three bars on thin posts from (x0, z0) to (x1, z1); far off one */
   function bars(G, lod, x0, z0, x1, z1, y, c) {
     var L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 1.6)), i;
@@ -233,17 +265,17 @@ var cells = (x1 - x0 + 1) * (z1 - z0 + 1), w = at((x0 + x1 + 1) / 2, z1 + 0.35),
     a = P[0]; b = P[P.length - 1]; G.quad([q, a[1], a[0]], [l, a[1], a[0]], [l, a[2], a[0]], [q, a[2], a[0]], c); G.quad([l, b[1], b[0]], [q, b[1], b[0]], [q, b[2], b[0]], [l, b[2], b[0]], c);
   }
   function lockParts(r) {
-    var d = r.deck, out = 10.8, two = [-1, 1];
+    var d = r.deck, out = 14.6, two = [-1, 1], GRASS_ = [0.175, 0.205, 0.075];
     return [['lock', function (G, lod) {
       G.push(6, 0, 6);
       // the walls: heads and chamber, brick with a stone edge, paved behind; [from, to, half the opening]
       [[-9.5, 7.5, 3.7], [-52, -9.5, 5.2], [-63, -52, 3.7]].forEach(function (w) { two.forEach(function (s) {
         var a = s * w[2], b = s * out, z0 = Math.min(a, b), z1 = Math.max(a, b), e = s * (w[2] + 0.6);
-        G.box(w[0], -1.6, z0, w[1], d - 0.06, z1, { c: BRICK_, top: PAVE_ }, 31);
+        G.box(w[0], -1.6, z0, w[1], d - 0.06, z1, { c: BRICK_, top: PAVE_ }, 31); if (w[2] > 4) G.deck(function () { var p = Math.min(s * 8.6, b), q = Math.max(s * 8.6, b); G.quad([w[0], d - 0.03, q], [w[1], d - 0.03, q], [w[1], d - 0.03, p], [w[0], d - 0.03, p], GRASS_); });
         G.box(w[0], d - 0.34, Math.min(a - s * 0.04, e), w[1], d + 0.02, Math.max(a - s * 0.04, e), STONE_, 31);
       }); });
       // the road over the lower head's walls, up to where the ground carries it
-      two.forEach(function (s) { var a = s * 4.1, b = s * 11.4, z0 = Math.min(a, b), z1 = Math.max(a, b); G.deck(function () { G.quad([-5.4, d + 0.03, z1], [5.4, d + 0.03, z1], [5.4, d + 0.03, z0], [-5.4, d + 0.03, z0], PAVE_); }); });
+      two.forEach(function (s) { var a = s * 4.1, b = s * 13, z0 = Math.min(a, b), z1 = Math.max(a, b); G.deck(function () { G.quad([-5.4, d + 0.03, z1], [5.4, d + 0.03, z1], [5.4, d + 0.03, z0], [-5.4, d + 0.03, z0], PAVE_); }); });
       // the gates: two leaves each, their point toward the upper pound, a plank to walk on and a bar to hold
       [-6.4, -56].forEach(function (x) { two.forEach(function (s) {
         var a = [x, 0, s * 3.75], b = [x - 1.6, 0, 0], at = function (p, y) { return [p[0], y, p[2]]; }, y0 = -1.4, y1 = d - 0.55;
@@ -274,7 +306,7 @@ var cells = (x1 - x0 + 1) * (z1 - z0 + 1), w = at((x0 + x1 + 1) / 2, z1 + 0.35),
   function swingParts(r) {
     var d = r.deck, two = [-1, 1], L = 14.6;
     return [['span', function (G, lod) {
-      G.push(6, 0, 18); var i, n, z;
+      G.push(6, 0, 15); var i, n, z;
       // the banks' walls and the round pier
       two.forEach(function (s) { var a = s * (L - 0.2), b = s * (L + 3.4), c = s * (L + 1.0); G.box(-5.6, -1.8, Math.min(a, b), 5.6, d - 1.15, Math.max(a, b), { c: BRICK_, top: STONE_ }, 31); G.box(-5.6, d - 1.2, Math.min(c, b), 5.6, d - 0.07, Math.max(c, b), { c: BRICK_, top: STONE_ }, 31); });
       n = lod > 1 ? 8 : lod ? 12 : 20; G.frustum(0, 0, -1.8, d - 1.55, 3.1, 2.9, n, BRICK_, 0, 0); G.frustum(0, 0, d - 1.6, d - 1.35, 3.15, 3.15, n, STONE_, 0, 1); G.frustum(0, 0, d - 1.35, d - 1.0, 2.35, 2.35, n, IRON_, 0, 0);
@@ -296,8 +328,8 @@ var cells = (x1 - x0 + 1) * (z1 - z0 + 1), w = at((x0 + x1 + 1) / 2, z1 + 0.35),
   /** into the register, once a page, when the map is first laid */
   function models() {
     var L = window.Landmarks122; if (!L || !L.define || !L.REG || !L.REG.moltke_bridge || L.REG.veghel_drawbridge) return;
-    L.define('veghel_drawbridge', { name: 'Lock 4 and its drawbridge', city: 'veghel', w: 2, d: 2, h: 13, bridge: true, reach: 14, fig: { leaf: 8.5, posts: 8, chamber: 68 }, seat: seat_, parts: lockParts, lodAt: [0, 14, 60] });
-    L.define('veghel_swingbridge', { name: 'The railway bridge over the canal', city: 'veghel', w: 2, d: 6, h: 6, bridge: true, reach: 5, fig: { note: 'a swing bridge; its shape a guess' }, seat: seat_, parts: swingParts, lodAt: [0, 14, 60] });
+    L.define('veghel_drawbridge', { name: 'Lock 4 and its drawbridge', city: 'veghel', w: 2, d: 2, h: 13, bridge: true, reach: 14, fig: { leaf: 8.5, posts: 8, chamber: 68 }, seat: seatLock, parts: lockParts, lodAt: [0, 14, 60] });
+    L.define('veghel_swingbridge', { name: 'The railway bridge over the canal', city: 'veghel', w: 2, d: 5, h: 6, bridge: true, reach: 5, fig: { note: 'a swing bridge; its shape a guess' }, seat: seat_, parts: swingParts, lodAt: [0, 14, 60] });
   }
   /** THE BRIDGES OVER THE AA and the small one at the harbour's mouth lie along the grid and are the game's own (assets/bridges120.js): masonry for the road, iron for the railway, timber at the harbour. The two over the canal
    *  lie across it and are models of this file (src `models`), road and track under them the ground's own. Laid with the ground: a deck is a rule of the fight. */
@@ -310,18 +342,39 @@ var cells = (x1 - x0 + 1) * (z1 - z0 + 1), w = at((x0 + x1 + 1) / 2, z1 + 0.35),
       B._ensure(g); B.register(g, { kind: d.kind, ax: nz ? 'z' : 'x', s0: s[0] + off, s1: s[1] + off, c0: s[2] + off, c1: s[3] + off, lo: s[2] + off, hi: s[3] + off, site: false });
     });
   }
-  /** a building's roof takes its colour from its number (`ROOF_LOOK` in assets/structures.js: 1 and 4 are slate, 2 and 3 fired clay): the churches get slate, the rest red tiles, and none the pale grey of lichen */
-  function tiles(S, p, off) {
-    var want = p.plan === 'nave' ? [1, 4] : [2, 3], G = GRID, q = [], i, k; for (i = 0; i < p.runs.length; i += 3) for (k = 0; k < p.runs[i + 2]; k++) q.push((p.runs[i] + off) * G + p.runs[i + 1] + off + k);
+  /** A building's roof takes its colour from its number (`ROOF_LOOK`, `PAN_LOOK` in assets/structures.js): the churches get slate, the rest red tiles, and none the pale grey of lichen. And no shutters on a church, a convent or a
+   *  works (`CM.BARE`, by the same number); a church's walls are plain, its tall windows are drawn on them (`church`) */
+  function number(S, p, off) {
+    var nave = p.plan === 'nave', want = nave ? [3] : [2, 3], G = GRID, M = window.Structures, q = [], i, k, e, L; for (i = 0; i < p.runs.length; i += 3) for (k = 0; k < p.runs[i + 2]; k++) q.push((p.runs[i] + off) * G + p.runs[i + 1] + off + k);
     var b = S.bid[q[0]]; if (!b) return; for (i = 0; i < 255; i++) { k = 1 + (b - 1 + i) % 255; if (want.indexOf((k * 2654435761 >>> 7) % 6) >= 0) break; } q.forEach(function (j) { if (S.bid[j] === b) S.bid[j] = k; });
+    if (CM.BARE && (nave || p.f > 1)) (CM.BARE[KEY] || (CM.BARE[KEY] = {}))[k] = 1;
+    if (nave) q.forEach(function (j) { for (L = 1; L < p.f; L++) for (e = 0; e < 4; e++) { var x = j % G, z = (j / G) | 0, m = S.wallMat(x, z, L, e); if (m && S.wallKind(x, z, L, e) === M.K_WINDOW) S.setWall(x, z, L, e, m, M.K_SOLID); } });
+  }
+  /** THE LARGE ROOFS (after Son's). The pipeline lets four cells in a hundred fall in even where nothing has been hit, and its hips leave slots where two slopes meet: here an outline has one ridge along its longer side, each
+   *  strip of it from its own eaves to its own ridge, and a church the high slate roof of its nave. The dice are thrown all the same, so the doors stay where they were */
+  function roof(S, cells, on, f, style, gone, r_) {
+    var M = window.Structures, G = GRID, nave = NOW && NOW.plan === 'nave', x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1, i; for (i = 0; i < cells.length; i += 2) { r_(); x0 = Math.min(x0, cells[i]); x1 = Math.max(x1, cells[i]); z0 = Math.min(z0, cells[i + 1]); z1 = Math.max(z1, cells[i + 1]); }
+    for (i = 0; i < cells.length; i += 2) {
+      var a = cells[i], b = cells[i + 1], k = b * G + a, long = x1 - x0 >= z1 - z0, u = long ? G : 1, p = 0, q = 0; while (on[k - (p + 1) * u]) p++; while (on[k + (q + 1) * u]) q++;
+      S.setRoof(a, b, f - 1, nave ? M.M_PANTILE : M.M_TILE, p === q ? (long ? M.R_RIDGE_X : M.R_RIDGE_Z) : long ? (p < q ? 1 : 3) : (p < q ? 4 : 2), Math.min(4, p, q));
+    }
+  }
+  var NOW = null;                                                                 // the large building being laid
+  /** the foot of the quays: a corner of the ground hardly behind the wall came down into the harbour as a heap of earth; drawn under the water it is hidden by the paving */
+  function foot(c, C, off) {
+    var L = window.Landmarks122, wl = C.D.water, seen = {}, out = []; if (!L || !C.D.quay) return;
+    C.D.quay.forEach(function (q) { for (var i = 2; i < q.length; i += 2) { var ax = q[i - 2], az = q[i - 1], dx = q[i] - ax, dz = q[i + 1] - az, l = dx * dx + dz * dz || 1;
+      for (var z = Math.floor(Math.min(az, az + dz)) - 1; z <= Math.max(az, az + dz) + 1; z++) for (var x = Math.floor(Math.min(ax, ax + dx)) - 1; x <= Math.max(ax, ax + dx) + 1; x++) { var k = z * N + x; if (seen[k] || C.kind[k] === WATER) continue; var u = Math.max(0, Math.min(1, ((x + 0.5 - ax) * dx + (z + 0.5 - az) * dz) / l)); if (Math.hypot(ax + dx * u - x - 0.5, az + dz * u - z - 0.5) * 6 < 2.3) { seen[k] = 1; out.push([(z + off) * c.G + x + off, wl - 0.05, 1]); } } } });
+    L.low = (L.low || []).concat(out);
   }
   function lay(c) {
     var C = open(); if (!C) { console.warn('Veghel: no data (assets/maps/veghel122.data.js, built by tools/citymap122/veghel)'); return; }
     models(); C.main = C.main0 || (C.main0 = C.main); MILL = C.D.mill; var REG = window.Landmarks122 && Landmarks122.REG || {}; if (!C.D.marks0) C.D.marks0 = C.D.landmarks || []; C.D.landmarks = C.D.marks0.filter(function (q) { return REG[q.id]; });
-    var was = { ground: CM.ground, house: CM.house, dress: CM.dress, line: CM.line, publicOne: CM.publicOne }; HOUSE = CM.house; CM.publicOne = function (S, p, off, r_) { was.publicOne.call(CM, S, p, off, r_); tiles(S, p, off); }; CM.ground = ground; CM.house = house; CM.dress = dress; CM.line = function () { return 0; };                  // no closed street fronts here
+    var was = { ground: CM.ground, house: CM.house, dress: CM.dress, line: CM.line, publicOne: CM.publicOne, _roof: CM._roof }; HOUSE = CM.house; CM._roof = roof; CM.publicOne = function (S, p, off, r_) { NOW = p; try { was.publicOne.call(CM, S, p, off, r_); } finally { NOW = null; } number(S, p, off); }; CM.ground = ground; CM.house = house; CM.dress = dress; CM.line = function () { return 0; };                  // no closed street fronts here
     try { CM.lay(c, KEY, { edge: true }); } finally { for (var k in was) CM[k] = was[k]; }
     var off_ = CM.live && CM.live.off || 0; decks(c, C, off_);
-    c.T._dryEdge122 = c.T._dryWay122 = window.game && window.game.mapDef;              // nobody walks off a deck, a quay or a bank into the water (`Unit._dryStep122`); without it 44 of 91 dead of one battle had drowned
+    c.T._dryEdge122 = c.T._dryWay122 = c.T._dryShove122 = window.game && window.game.mapDef;      // nobody walks off a deck, a quay or a bank into the water (`Unit._dryStep122`), and nobody is shoved off one (`Unit._footPassAt`); without it 44 of 91 dead of one battle had drowned
+    if (window.document) foot(c, C, off_);
     if (window.document) paint(c, C, off_);
     if (window.document && window.Lanes122 && C.D.lanes) { var x0_ = cellCenter(0) + (off_ - 0.5) * TILE; Lanes122.lay(c.T, { lanes: C.D.lanes, x0: x0_, z0: x0_, cell: TILE, n: N }); }
     if (window.document) C.main = new Uint8Array(N * N);                          // and no kerbs on a sand lane
@@ -337,7 +390,7 @@ var cells = (x1 - x0 + 1) * (z1 - z0 + 1), w = at((x0 + x1 + 1) / 2, z1 + 0.35),
   var G9 = ['gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren'], V9 = ['gervolks', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'gervolks'], P5 = ['uspara', 'uspara', 'uspara', 'uspara', 'uspara'];
   var EAST = r(1084, -1010, 1236, -690), WEST = r(-1236, -740, -985, -440), NORTH = r(-1236, 430, -960, 720);
   var base = {
-    name: 'Veghel 1944 — to scale', era: 'Market Garden', seed: 22944, relief: 0, fold: 0, grid: N, city122: KEY, fixedSize: true, air122: 0.34, damp122: true, ready: false,
+    name: 'Veghel 1944 — to scale', era: 'Market Garden', seed: 22944, relief: 0, fold: 0, grid: N, city122: KEY, fixedSize: true, air122: 0.34, damp122: true, rake122: true, ready: false,
     serves122: ['market122:veghel'], days122: [5, 9],                             // the campaign's days (0 = the 17th): when the Germans come for the road
     wrecks122: [],
     credits: 'Laid on the 1:25,000 sheets of 1940 (Kadaster, Esri Nederland) · heights: AHN (CC0) · © OpenStreetMap contributors (ODbL) · hedges and houses compared with air photographs of 1939 (NIMH, CC BY-SA 4.0) · the fighting: U.S. Army official history',

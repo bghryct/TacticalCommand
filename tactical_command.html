@@ -17813,7 +17813,7 @@ const MAPS = [
 for (const m of window.CITY_MAPS122 || []) if (m && m.ready !== false) MAPS.push(m);
 // (25 Dec, the user: "don't hide them, it's fine to keep testing, but I'd like them to be accessible in the meantime") THE UNFINISHED ONES ARE PLAYABLE TOO: behind the finished
 // ones, so that no map changes its place, and marked "(in testing)" in the picker. By name of the city, so that a map nobody has yet tried does not get in by itself.
-const TESTING122 = ['cologne', 'arnhem', 'berlin', 'groesbeek', 'nijmegen', 'oosterbeek', 'son', 'best'];
+const TESTING122 = ['cologne', 'arnhem', 'berlin', 'groesbeek', 'nijmegen', 'oosterbeek', 'son', 'best', 'veghel'];
 for (const k of TESTING122) for (const m of window.CITY_MAPS122 || []) if (m && m.ready === false && m.city122 === k) { m.testing122 = true; MAPS.push(m); }
 
 /** (25 Dec) THE LIST OF MAPS, one for the top bar, the pause card and the battle setup: the ones built to scale from wartime maps and photographs stand first, the
@@ -45799,6 +45799,16 @@ class Unit {
     if (jet && this._fireSoak > FIRE.brewSoak && Math.random() < FIRE.brewRate * dt) this._brewUp = true;
   }
 
+  /** (round 122, `game.shove122`) WHAT A BURST THROWS. `knockback` moved everybody inside the CASUALTY radius of a shell by 1.1 to 6 m, whatever the shell, and emptied his path: a 57 mm gun of 1.2 tonnes whose rounds
+   *  burst on the rise in front of it walked 46 m backwards in sixteen rounds, and a section on the march stood for three seconds at every bomb within 30 m of it, three bombs an order (.claude/wip122/main/po/tr5..7.js).
+   *  The blast's impulse on a man of 90 kg: v = 2.7 * W^(2/3) / R metres a second (W kilograms, R metres), and he slides v*v/16 metres: a 105 at two metres moves him a foot, at five nothing. He ducks; he knows where he was going. */
+  shoved122(nx, nz, d, kg) {
+    if (this.def.vehicle || this.def.towed) return;
+    this.staggerT = Math.max(this.staggerT, 0.35);
+    const v = 2.7 * Math.pow(kg != null ? kg : 0.5, 2 / 3) / Math.max(0.6, d * METERS_PER_UNIT), m = Math.min(4, v * v / 16); if (m < 0.15) return;
+    const k = 5.5 * m / METERS_PER_UNIT; this.vel.x += nx * k; this.vel.z += nz * k;
+  }
+
   knockback(dirX, dirZ, power) {
     if (this.def.vehicle && power < 7) return;   // 30 tonnes doesn't stagger (a big enough blow does)
     this.vel.x += dirX * power; this.vel.z += dirZ * power;
@@ -71468,7 +71478,8 @@ class Game {
       if (u.alive) {
         const dx = u.pos.x - wx, dz = u.pos.z - wz;
         const L = hyp(dx, dz) || 1;
-        if (!(in122 && in122.k < 0.3)) u.knockback(dx / L, dz / L, 7 * fall + 1.5);   // (round 122) not through a wall or a floor
+        if (this.shove122 === true) { if (!(in122 && in122.k < 0.3)) u.shoved122(dx / L, dz / L, d, opts.filler); }
+        else if (!(in122 && in122.k < 0.3)) u.knockback(dx / L, dz / L, 7 * fall + 1.5);   // (round 122) not through a wall or a floor
         // WP splashes burning particles over everyone in the burst
         if (opts.wp && !u.def.vehicle && !(wp122 && !this._wpOn122(u, d, slabCut, opts.wp))) {
           u._burnT = Math.max(u._burnT || 0, rand(2, 3.5)); u._burnSrc = source;
@@ -79924,6 +79935,7 @@ Game.prototype.houseOrders122 = true;
 // window he points at and those beside it, storey by storey, from everybody who has a line to it (assets/housefire122.js).
 Game.prototype.housePick122 = true;
 Game.prototype.houseFire122 = true;
+Game.prototype.shove122 = false;   // (round 122, main) both sides: a burst throws a man by its charge and his distance, and he keeps his way (`Unit.shoved122`). OFF until its battles are fought
 // (round 122, main) THE PLAYER'S ORDERS, CARRIED OUT (assets/orders122.js); his side only, the commanders of both sides know nothing of it
 Game.prototype.stand122 = true;      // a unit stays where he sent it, until his next order, the Auto button, or five quiet minutes
 Game.prototype.engJobs122 = true;    // his engineers go there and work; the charge has a fuse to run from, and opens a wall

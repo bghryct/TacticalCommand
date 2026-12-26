@@ -380,5 +380,8 @@ window.MUZZLES = {
     sovisu122s: { p: [-0.029, 0, 0.76], t: [0, 0.419, 0.879] },
     sovisu1522: { p: [-0.029, 0, 0.76], t: [0, 0.419, 1.152] },
     // <<< round 108 roster
+    // (round 122) THE CREWS WHO BAILED OUT. They had no row, so their pistol fired from wherever the picture had last put it (`Projectiles._gunOrigin` falls back to the
+    // drawn marker): Villers-Bocage, seed 359, was one battle with the camera on them and another without, from the 874th second on. A pistol, held as an officer holds his.
+    ustanker: { s: 7 }, uktanker: { s: 7 }, gertanker: { s: 7 }, sovtanker: { s: 7 }, frtanker: { s: 7 }, ittanker: { s: 7 }, jptanker: { s: 7 },
   },
 };
