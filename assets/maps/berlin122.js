@@ -188,6 +188,10 @@
     if (window.document) C.main = straight(C);
   }
 
+  // (the night battle's own places: the houses that were fought for, by the plan, the small ones before the Legation; Himmler's House by its corner on the
+  // embankment, all they had of it by morning; and the street the garrison's reserve comes by)
+  var NIGHT = [['Moltke Bridge', -510, 371, 'A'], ['The corner houses', -380, 398, 'B', 1.2], ['The small houses', -338, 308, 'C', 0.7], ['Swiss Legation', -330, 250, 'D', 0.8],
+    ['Himmler\'s House, the corner', -458, 292, 'E'], ['Herwarthstrasse', -497, 212, 'F'], ['Alsenstrasse', -256, 226, 'G']];
   // ---- the battle -------------------------------------------------------------------------------------------------------------
   // Sources: en.wikipedia "Battle in Berlin", "Moltke Bridge"; Beevor, Berlin, ch. 26; warhistory.org "Final Assault on the
   // Reichstag"; berliner-kurier.de, day by day. See .claude/wip122/berlin/NOTES.md, with what they disagree on.
@@ -268,4 +272,73 @@
       d(80, -190, 2, men(1, 'germp40', 1, 'mg34', 2, 'panzerfaust')); d(64, 10, 2, ['stug']); d(-20, -70, 2, ['stug']);
     },
   });
+
+  // ---- the second battle on the same ground: the crossing, the night of 28 to 29 April -------------------------------------------------
+  // After V. M. Shatilov, who commanded the 150th Division, "Znamya nad reykhstagom", ch. 8: in the evening the guns fired at whatever covered the bridge, a
+  // platoon was stopped before the first barricade, the charges went and the deck sagged and held, a company got over; the rest of the regiment, the first guns
+  // and tanks and men of the 171st followed in the dark; the small houses beside the Swiss Legation first, then the Legation room by room, and no more than
+  // one corner of the Ministry until morning; the Germans came along the embankment and were thrown back. English Wikipedia ("Moltke Bridge") and warhistory.org
+  // have the barricades broken after midnight. No smoke is told of. The hour is Berlin's summer time: sunset was at twenty past eight, full dark at ten, the
+  // moon two days past full (computed). More of it, and where the sources disagree: .claude/wip122/berlin/NOTES.md.
+  (function () {
+    var base = window.CITY_MAPS122[window.CITY_MAPS122.length - 1];
+    window.CITY_MAPS122.push(Object.assign({}, base, {
+      name: 'Berlin 1945 — the Moltke Bridge', seed: 28445,
+      credits: base.credits.replace(/ · who held the bridge.*$/, '') + ' · the order of the crossing after V. M. Shatilov, “Знамя над рейхстагом”, ch. 8',
+      brief: {
+        op: 'BERLIN', date: '28 April 1945', hour: 22 * 60 + 30, clock: 45,
+        place: 'Berlin · the Moltke Bridge and the houses beyond it',
+        weather: 'overcast', player: 1, attacker: 1,
+        situation: 'There is no other way over. The river is fifty metres wide between granite walls, and nothing can be floated on it. They fired their charges at dusk; the middle of the bridge sagged and stayed where it was. The first platoon to try it lay down in front of the barricade. Then a company got across, and since dark it has been sitting in what is left of the small houses at the far corner. Everybody else is still on this bank.',
+        mission: 'Take the battalion over in the dark and join the company at the corner. Then clear the Swiss Legation before it is light: the men call it the white house, and whoever has its windows can shoot into the red one across the street. A corner of that would be enough for one night.',
+        intel: 'Waffen-SS in the Ministry of the Interior and the houses along the embankment, old men of the Volkssturm behind them; how many, nobody can say. There is a barricade at each end of the bridge. They will come along the embankment and try to throw the company into the river. Nobody sees further than across a street tonight, and neither do their machine guns.',
+        history: 'The rest of the regiment went over that night, and men of the division on its left by the same bridge. By morning most of the Legation was theirs, and of the red house one corner on the ground floor. At seven every gun that could be brought to bear opened on the Ministry. The Reichstag was less than four hundred metres from the Legation, and it took two more days.',
+      },
+      // The Germans have their battalion's mortars and no more: at seven in the evening fifty-nine guns of the division had fired at the batteries that covered the bridge (Shatilov)
+      support122: { 1: { fs_mortar120: 2, fs_arty105: 2 }, 2: { fs_mortar8cm: 2 } },
+      dark122: true,                                                                                 // the dark hides a man from their commander as it does from every man's own eye (`Game._knowMul119`)
+      hist122: {
+        type: 'urban', attacker: 1, clockMin: 60, date: '28 April 1945', key: 'Swiss Legation',
+        held122: { 0: ['Moltke Bridge'], 1: ['The corner houses'] },      // (0: nobody has the bridge itself)
+        zones: {
+          // The company at the corner, two sections by name (the first of each name): one in the rooms of the corner houses, the sappers behind them, by the game's
+          // own line of sight from the garrison's windows (.claude/wip122/berlin/night/losmap2.js). They lie low until the others are over the bridge (`wait`,
+          // seconds); the regiment in the north of the yard, beyond the reach of the machine guns over there; the tanks before it, so that nobody stands between
+          // them and the river: Shatilov has the first of them over in the dark, others not before the morning of the 30th; the gun on the quay beside them
+          1: [r(-790, 556, -480, 650),
+            Object.assign(r(-402, 351, -352, 401), { who: 'Shturmovoye Otd. 2', face: 0.4, wait: 150 }), Object.assign(r(-404, 428, -350, 478), { who: 'Sapyory', face: 0.4, wait: 150 }),
+            Object.assign(r(-756, 440, -702, 494), { who: 'Tanki', face: 1.3 }), Object.assign(r(-664, 414, -610, 468), { who: 'ZiS-3', face: 0.3 })],
+          // The Ministry up to its own north front, the houses on the river, the Legation; what comes along the embankment starts south-east of them. Four have
+          // posts by name: a section in the Legation, one in the house on the river, one in the Ministry's corner on the embankment, which looks on to the south
+          // end of the bridge, and a machine gun in one of the small houses beside the Legation, the first that were fought for
+          2: [r(-466, 160, -376, 302, true), r(-552, 150, -490, 260, true), r(-362, 226, -296, 306, true), r(-254, 90, -140, 250),
+            Object.assign(r(-362, 226, -296, 306, true), { part: 'outpost', who: '1. Gruppe', stay: true, face: 3.14, house: r(-338, 263, -320, 281) }),
+            Object.assign(r(-552, 170, -490, 260, true), { part: 'outpost', who: '2. Gruppe', stay: true, face: 3.14, house: r(-500, 206, -488, 236) }),
+            Object.assign(r(-466, 250, -414, 302, true), { part: 'outpost', who: '3. Gruppe', stay: true, face: -2.36 }),
+            Object.assign(r(-352, 264, -300, 314, true), { part: 'outpost', who: 's.M.G.-Trupp 1', stay: true, face: 3.14, house: r(-332, 296, -320, 314) })],
+        },
+        // The same model as the next day's: two to three attackers for each defender. No tank, no 8.8 and no sniper on the German side: at night they see nothing
+        forces: {
+          1: { id: 'sov_storm_45', n: 0, name: '756th Rifle Regiment, 150th Rifle Division', att: { sov_t34s: 1, sov_zis: 1, sov_sap: 1 } },
+          2: { id: 'ger_ss_44', n: 0, str: 0.7, off: { 0: 1, 2: 1, 3: 1, 4: 1 }, lost: { 'a.ger_vspl.0:3': 1 }, name: 'The garrison of the bridge and the Ministry', att: { ger_vspl: 1, ger_smgs: 1 } },
+        },
+      },
+      objectives: function (o) { NIGHT.forEach(function (q) { o.flag((q[1] - X0) / 6 / N, (Y1 - q[2]) / 6 / N, q[0], { tag: q[3], r: q[4] || 1 }); }); },
+      win: { kind: 'seize', team: 1, flags: ['Moltke Bridge', 'Swiss Legation'], before: 45 * 60,
+        win: 'The Legation is quiet from the cellar to the roof. Across the street they are still knocking bricks out of the windows to shoot through, and behind you there is a gun on the bridge, being pulled over by hand.',
+        lose: 'It is getting light. The company at the corner has stopped answering, and the bridge lies there with nobody on it who can move.' },
+      deploy: function (o) {
+        var deploy = o.deploy, gx = o.gx, d = function (x, y, t, l) { deploy(gx(F((x - X0) / 6)), gx(F((Y1 - y) / 6)), t, l); };
+        var men = function () { for (var o = [], i = 0; i < arguments.length; i += 2) for (var n = arguments[i]; n-- > 0;) o.push(arguments[i + 1]); return o; };      // the same men as `hist122.forces`, in lists the loader does not pad: see above
+        var storm = men(13, 'sovppsh', 4, 'sovsapper'), fire = men(2, 'sovppsh', 3, 'sovsapper', 2, 'sovdp28', 9, 'sovrifle', 1, 'maxim');
+        d(-377, 376, 1, storm); d(-377, 453, 1, fire);                                                                      // the company, in the corner houses and behind them
+        d(-540, 600, 1, storm); d(-580, 610, 1, fire); d(-520, 580, 1, storm); d(-570, 570, 1, fire);                       // the battalion in the yard
+        d(-620, 580, 1, men(16, 'sovrifle', 2, 'sovppsh', 3, 'sovsapper')); d(-600, 600, 1, men(2, 'sovofficer', 2, 'sovsanin'));
+        d(-637, 441, 1, ['zis3']); d(-729, 467, 1, ['t3485', 't3485', 't3485']);
+        // the Ministry, the river houses, the Legation; the Volkssturm south-east of them
+        d(-440, 250, 2, men(1, 'gerofficer', 1, 'gersani', 2, 'germp40', 3, 'mg42', 7, 'gerss')); d(-500, 200, 2, men(1, 'germp40', 2, 'mg42', 8, 'gerss'));
+        d(-330, 270, 2, men(2, 'germp40', 3, 'mg42', 10, 'gerss', 1, 'schreck')); d(-200, 170, 2, men(3, 'germp40', 2, 'mg34', 4, 'panzerfaust', 10, 'gervolks', 1, 'gersani'));
+      },
+    }));
+  })();
 })();

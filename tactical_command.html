@@ -36546,6 +36546,7 @@ class Unit {
     this.smokeAmmo = this.def.smoke || 0;              // smoke rounds/grenades
     this.shellType = null;                             // tank ammunition: null = crew's choice, 'ap' | 'he' | 'wp'
     this._burnT = 0;                                   // seconds left burning (flame / WP splash)
+    this._smould122 = 0; this._smA122 = 0; this._burns122 = 0;      // (round 122) his clothes caught by a grass fire; what fires have taken from him
     this._seenT = -99;                                 // fog-of-war last-seen time
     // RTT: Close Combat posture + movement mode
     this.posture = 'normal';    // normal | hold | defend | ambush | hide
@@ -38303,7 +38304,8 @@ class Unit {
 
     // Untended wounds fester: a Wounded man slowly bleeds and will eventually go
     // down (and die) without a medic — so casualties matter and men die of wounds.
-    if (!this.def.vehicle && this.healthState === HEALTH.WOUNDED) {
+    if (!this.def.vehicle && this.healthState === HEALTH.WOUNDED
+        && !(this.game.burn122 === true && this._burns122 > (this.maxHp - this.hp) * 0.5)) {      // (round 122) burns do not bleed: men who had got out of a fire went down half a minute later of 2.2 points a second
       this.hp -= COMBAT.woundBleed * dt;
       if (this.hp <= 0) {
         if (this.def.kind !== 'suicide' && Math.random() < COMBAT.downChance) this._goDown(this._downSource);
@@ -38360,6 +38362,11 @@ class Unit {
     // ON FIRE (flamethrower splash / white phosphorus): a burning man is a dying
     // man unless he reaches water. He burns, he panics, and everyone watching
     // learns something about flame weapons.
+    // (round 122, `burn122`) WOOL THAT CAUGHT FROM A GRASS FIRE is beaten out in a second or two: ten hit points a second. It was the flame gun's burning fuel: sixty-one, dead in a second and a half.
+    if (this._smould122 > 0) {
+      this._smould122 = inWater ? 0 : this._smould122 - dt; this._smA122 = (this._smA122 || 0) + dt;
+      if (this._smA122 >= 0.25) { this._smA122 = 0; const h0 = this.hp; this.takeDamage(1.5, this._burnSrc || null, { flame: true, silent: true, ambient: true }); this._burns122 = (this._burns122 || 0) + Math.max(0, h0 - this.hp); }
+    }
     if (this._burnT > 0) {
       if (inWater) this._burnT = 0;   // into the river — steam instead of screams
       else {
@@ -40481,6 +40488,7 @@ class Unit {
    *  unreachable casualty across a river from stranding him for the battle. */
   _thinkHeal(urgent) {
     const G = this.game;
+    if (this._inFire122()) return false;
     const reach = COMBAT.medicRng;
     // -- is the case he is on still a case? ---------------------------------
     let best = this._medicCase;
@@ -40943,6 +40951,8 @@ class Unit {
     const tl = hyp(tdx, tdz);
     if (tl > 2) { tdx /= tl; tdz /= tl; } else { tdx = 0; tdz = 0; }
     let best = null, bs = Infinity;
+    // (round 122, `outOfFire122`) ON, THE WAY HE WAS RUNNING: when the ground he made for caught fire he was sent somewhere else, often back through it, and some never left the flames
+    let on122 = null; { const F = g.outOfFire122 === true && this._fe118; if (F && F.x !== undefined && g.time - F.t < 4) { const ax = F.x - this.pos.x, az = F.z - this.pos.z, al = hyp(ax, az); if (al > 0.5) on122 = { x: ax / al, z: az / al }; } }
     for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
       const gx = gx0 + dx, gz = gz0 + dz;
       if (!inGrid(gx, gz)) continue;
@@ -40969,7 +40979,7 @@ class Unit {
       if (g.outOfFire122 === true && !edge) for (let k = -2; k <= 2 && !edge; k++) for (let j = -2; j <= 2; j++) {      // (round 122) twelve metres clear of it: the front was on him again in two seconds
         if (inGrid(gx + j, gz + k) && B[(gz + k) * GRID + gx + j] === 1) { edge = 0.7; break; }
       }
-      const s = d + thru * TILE * 0.5 * 3 + (b === 2 ? 2 : 0) + edge * 3 - Math.min(cov, 0.6) * 4 - (d > 0.01 ? (ox * tdx + oz * tdz) / d : 0) * 1.5;
+      const s = d + thru * TILE * 0.5 * 3 + (b === 2 ? 2 : 0) + edge * 3 - (on122 && d > 0.01 ? (ox * on122.x + oz * on122.z) / d * 3 : 0) - Math.min(cov, 0.6) * 4 - (d > 0.01 ? (ox * tdx + oz * tdz) / d : 0) * 1.5;
       if (s < bs) { bs = s; best = { x: wx, z: wz }; }
     }
     if (best) return best;
@@ -40981,6 +40991,8 @@ class Unit {
   /** (round 122, `outOfFire122`, main) A PINNED MAN LEAVES A FIRE. He had his way out since round 118 (`_fireEscape118`: up, at a run, at full speed) and never took a step of it: `Unit.update`
    *  does not move a man who is pinned, blown or cowering, and the flames themselves pin him again every third of a second. Traced in the bench: four seconds on one spot, path in hand, till
    *  he was dead; 65 of 72 men lying pinned in three fires died of it. Fire is the one thing that gets a pinned man up (it is what flame-throwers were for). Not a stunned one. */
+  /** …and the aid man too: he knelt down to a casualty on burning ground, the way out in his hand, till he was dead. First out of it himself (`_thinkHeal`). */
+  _inFire122() { const G = this.game; return G.outOfFire122 === true && G.groundFires.length > 0 && (this._fireLeg122() || G._burnAt118(worldToCell(this.pos.x), worldToCell(this.pos.z)) === 1); }
   _fireLeg122() { return !!(this._fe118 && this._fe118.leg && this.path.length) && this.ccState !== 'stunned' && !this.downed; }
   /** True while he is on his way out of a fire (nobody else may empty that path). Once out: an AI man is the AI's
    *  again; the player's man fights from there and, once the ground of his order is not burning (or after
@@ -44426,7 +44438,7 @@ class Unit {
     if (this.game.outOfFire122 === true && this._fe118 && this._fe118.leg) condMul *= FIRE122.sprint;      // (round 122) at a sprint: a grass fire's front does 1.5 to 2 m/s, he did 2.9
     if (this._rush122 && (this.game.drill122 === true || this.game._ord122 > 0) && window.Buildings122.rushing(this)) condMul = Math.max(condMul, 0.85) * window.Buildings122.sprint(this);   // (round 122) up with his section, short of the wall he is running for, and at a sprint
     if (this._fatigued()) condMul *= 0.35; else if (this.fatState === 'Winded') condMul *= 0.78;
-    if (this.posture === 'prone') condMul *= 0.35;                                         // crawling on your belly
+    if (this.posture === 'prone' && !(this.game.outOfFire122 === true && this._fe118 && this._fe118.leg)) condMul *= 0.35;                                         // crawling on your belly (not out of a fire: round 122)
     if (this.healthState === HEALTH.WOUNDED) condMul *= COMBAT.woundMoveMul;               // a wounded man hobbles
     if (this.legWound) condMul *= 0.5;                                                     // …and one shot through the leg barely moves
     // A FLAILING CRAB CRAWLS. The chains have to strike the same ground more
@@ -45125,7 +45137,7 @@ class Unit {
         const amb = opts.ambient && this.game._ambientFire !== false;
         dmg *= amb ? 1.7 * FIRE.ambientMan : 1.7;              // flamethrowers savage infantry
         this.applySuppression(amb ? 0.3 : 0.6);                // and TERRIFY the ones they miss
-        if (!opts.silent && Math.random() < (amb ? (this.game.burn122 === true ? FIRE.ambientCatch122 : FIRE.ambientCatch) : 0.5)) { this._burnT = Math.max(this._burnT || 0, rand(1.5, 3)); this._burnSrc = source; }
+        if (!opts.silent && Math.random() < (amb ? (this.game.burn122 === true ? FIRE.ambientCatch122 : FIRE.ambientCatch) : 0.5)) { if (amb && this.game.burn122 === true) this._smould122 = Math.max(this._smould122 || 0, rand(1, 2)); else this._burnT = Math.max(this._burnT || 0, rand(1.5, 3)); this._burnSrc = source; }
       }
       // High explosive & flame funnel through a garrisoned building — the way
       // you dig defenders out of a house (small arms just chip the walls).
@@ -57191,6 +57203,9 @@ class Game {
    *  multiplies each observer's reach by it before it asks for a sightline. */
   _knowMul119(e) {
     let m = e._stealthMul();
+    // (round 122, `game.nightKnow122`) THE DARK HIDES HIM FROM THE COMMANDER TOO. A man's own eye is cut to three tenths by night (`visScale`); this was not, so by night a standing man was known at 282 metres as at
+    // noon, and guns fired at places nobody could see. Only the dark's part, and only what is seen of HIM: a flash carries as far as by day. A map may ask for it itself (`dark122`)
+    if (this._daylight < 1 && (this.nightKnow122 === true || (this.mapDef && this.mapDef.dark122))) m *= 0.3 + this._daylight * 0.7;
     const t = e._shot119;
     if (t !== undefined) {
       const sg = knowSig119(e.def), age = this.time - t;
@@ -76580,7 +76595,9 @@ class Game {
           // (round 122, `burn122`) HE BURNS IN ONE FIRE AT A TIME. A burning wood is a fire a tree, and a man between four of them was burned four times over, with four chances
           // a tick of his clothes catching: 38 of the 80 a battalion lost at Neerpelt burned in one pine wood, most of them inside two seconds. Burning fuel (a jet) always counts.
           if (this.burn122 === true) { if (!(f.jetT > 0) && this.time - (u._fireHit122 == null ? -9 : u._fireHit122) < 0.33 && this.time >= u._fireHit122) continue; u._fireHit122 = this.time; }
+          const h122 = u.hp;
           u.takeDamage(f.dps * 0.35 * (this.burn122 === true && !(f.jetT > 0) && !f.src ? FIRE122.ambient : 1), f.src || null, { flame: true, ambient: !(f.jetT > 0) });
+          if (this.burn122 === true) u._burns122 = (u._burns122 || 0) + Math.max(0, h122 - u.hp);
           u.applySuppression(0.14);                          // fire shocks troops
           // A MAN IN A FIRE GETS OUT OF IT. Nothing moved him: a section lying
           // in grass that caught stayed in it until its orders happened to
@@ -76884,6 +76901,7 @@ class Game {
     if (this.flyDebris) for (const t of this.flyDebris) this.scene.remove(t);
     this.flyDebris = [];
     this._bloodReset();
+    if (this._xrayVis) this._xrayVis.clear();      // (round 122) the men drawn through a wall: they were still "alive" to it in the next battle, a hundred of each battle kept for good with all they hold (30 MB a time)
     // (round 120) the wreck pictures: chars, litter, the burning list
     if (this._kit120) { const K = this._kit120; K.scorch.count = 0; K.ns = K.lv = K.np = 0; K.fly.length = 0; K.litter.geometry.setDrawRange(0, 0);
       K.scorch.visible = K.litter.visible = false; }   // an empty mesh is still a draw
@@ -80092,6 +80110,7 @@ Game.prototype.mainEffort122 = false; // (round 122, MISSIONS) an attack goes fo
 Game.prototype.pace122 = false;      // (round 122, MISSIONS) a plain walk winds nobody: the run, the climb, the crawl and the water do (`_walkCost122`)
 Game.prototype.assaultOver122 = false;     // (round 122, MISSIONS) an assault that has come no nearer for 45 s (120 s under fire) ends, its men go back to their section (`_assaultStuck122`)
 Game.prototype.byWay122 = true;      // ON (main, 26 Dec 09:45 UTC: sections standing still with over 60 u to go 14.8 % > 0.0 %; its mark for the step was missed, +9 %, +1.5 % per 100 men on the field). (round 122, MISSIONS) a section with far to go gets legs its tether allows, and goes over the bridge and not at the river (`_wayAim122`)
+Game.prototype.nightKnow122 = false; // (round 122) what the commander sees of a man is cut by the dark, as every man's own eye is (`_knowMul119`)
 Game.prototype.interval122 = false;  // (round 122, main) sections on the march keep fifty metres between them (assets/missions122.js, `keepGap`)
 Game.prototype.openFire122 = false;  // (round 122, main) an arrow's next place is never one that burns (assets/deploy122.js, `openNear`)
 Game.prototype.boneCull122 = true;   // ON (main, 26 Dec 08:33 UTC: 0 of 640,000 pixels differ). (round 122, main) first person: the bones of the men outside the picture are not filled in again (`bonesOfTheSeen`)

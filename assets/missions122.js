@@ -548,7 +548,7 @@
       if (r.cells) for (k in o) o[k] = o[k] / G * W - H;
       else if (Math.max(r.x0, r.z0, r.x1, r.z1) <= 1 && Math.min(r.x0, r.z0, r.x1, r.z1) >= 0) for (k in o) o[k] = o[k] * W - H;
       var x0 = Math.min(o.x0, o.x1), x1 = Math.max(o.x0, o.x1), z0 = Math.min(o.z0, o.z1), z1 = Math.max(o.z0, o.z1);
-      return { x0: clamp(x0, -H + 4, H - 4), z0: clamp(z0, -H + 4, H - 4), x1: clamp(x1, -H + 4, H - 4), z1: clamp(z1, -H + 4, H - 4), part: r.part || 'main', prep: !!r.prep, stay: !!r.stay, who: r.who || null, face: r.face == null ? null : r.face, house: r.house ? givenRects([r.house])[0] : null };
+      return { x0: clamp(x0, -H + 4, H - 4), z0: clamp(z0, -H + 4, H - 4), x1: clamp(x1, -H + 4, H - 4), z1: clamp(z1, -H + 4, H - 4), part: r.part || 'main', prep: !!r.prep, stay: !!r.stay, who: r.who || null, face: r.face == null ? null : r.face, wait: r.wait || 0, house: r.house ? givenRects([r.house])[0] : null };
     });
   }
 
@@ -3963,6 +3963,18 @@
   //   openFire       how much of a column an ambush lets in before it opens                        `trigger`
   function dial(game, T, k, d) { var D = game._doctrineOf ? game._doctrineOf(T) : null; return D && D[k] != null ? D[k] : d; }
 
+  /** A SECTION THE MAP TELLS TO WAIT (`wait`, seconds, in the start ground that names it: the company that was over the Moltke Bridge before the others, 28 April 1945). It lies low where it
+   *  is and holds its fire, instead of storming the next house alone in the first second; the time, a shot at it or somebody within thirty metres ends that, and it is a section like any other. */
+  function waiting(C) {
+    var now = C.g.battleClock || 0;
+    C.recs.forEach(function (r) {
+      var j = r.sq._m122;
+      if (!j || !(j.wait > 0)) return;
+      if (now < j.wait && !(near(C.K, r.cx, r.cz, 8) > 0) && !r.live.some(function (u) { return C.g.time - (u._attackedT == null ? -99 : u._attackedT) < 4; })) { task(C, r, 'hold', r.cx, r.cz, { r: 16, label: 'waiting for the others', inPlace: true, go122: 'lurk' }); return; }
+      j.wait = 0; note(C.m, C.g, 'waited', { T: C.T, at: +now.toFixed(0) });
+      r.live.forEach(function (u) { if (u.posture === 'hide') u._setPosture('normal'); u.hold = false; u._stealthUntil = 0; u._m122Lurk = 0; u._stlT = undefined; });
+    });
+  }
   /** ONE SIDE'S TICK. True: every section has been spoken for and the commander's own playbook is not needed. */
   function doctrine(game, T, foe, cmd, o) {
     var m = game.mission122, role = m && m.roles[T];
@@ -3978,6 +3990,7 @@
       return true;
     }
     if (game.tubes122 === true && !noFire(game, T)) tubeWork(C);
+    waiting(C);
     if (m.type === 'armour') doArmour(C);
     switch (role) {
       case 'delay': return doDelay(C);
@@ -4454,6 +4467,7 @@
       for (var a in G) for (var i = 0; i < G[a].length; i++) if (String(G[a][i].name || '').indexOf(r.who) === 0) {
         var c = { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 }, o = { job: a === 'armour' ? 'armour' : 'base', noDig: true, gap: a === 'armour' ? 14 : 10 };
         if (r.face != null) o.face = r.face;
+        if (r.wait) o.j = { wait: r.wait };
         P.put(G[a].splice(i, 1)[0], sOf(m, c), tOf(m, c), o);
         return false;
       }
