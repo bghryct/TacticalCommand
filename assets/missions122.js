@@ -709,6 +709,7 @@
    *  Returns the mission or null. */
   function setup(game, o) {
     clear(game);
+    askWaves(game, o);
     var type = o && BY_ID[o.type];
     if (!type || !game || !game.terrain) return null;
     var att = type.sym ? 0 : (o.attacker === 0 && type.sym0) ? 0 : o.attacker === 2 ? 2 : 1;
@@ -773,6 +774,7 @@
   }
   /** No mission: the battle clock goes back to what it was. */
   function clear(game) {
+    askWaves(game, null);
     if (game) game._chosen122 = null;      // (`waves122`) what was picked by hand is written down again by the setup screen, after this
     if (game && game.mission122) reserveRow(game, game.mission122, null, 0);
     if (!game || !game.mission122) { if (game) game.mission122 = null; return; }
@@ -1096,6 +1098,7 @@
   };
   function renderRow(st, game) {
     injectStyles();
+    askWaves(game, choiceOf(st));
     var c = choiceOf(st), md = game && game.mapDef, pt = (game && game.playerTeam) || 1, h = '', t = BY_ID[c.type], d = ownOf(md), own = isHist(md, d.type, d.attacker) ? BY_ID[d.type] : null;
     h += '<div class="m122"><div class="m122-h"><span>Kind of battle</span></div><div class="m122-t">';
     h += '<i data-m122="type:open" class="std' + (t ? '' : ' on') + '" title="No orders: both sides fight for the objectives on the clock, as always.">Standard battle</i>';
@@ -1111,6 +1114,7 @@
           + '<i data-m122="att:' + (pt === 1 ? 2 : 1) + '" class="' + (c.attacker && c.attacker !== pt ? 'on' : '') + '">' + esc(t.who[1]) + '</i>';
         if (t.sym0) h += '<i data-m122="att:0" class="' + (!c.attacker ? 'on' : '') + '">' + esc(t.who[2]) + '</i>';
       }
+      if (waveRatio(t.id) && !(game && game.campaign)) h += '<i data-m122="waves" class="m122-w' + (c.waves === true ? ' on' : '') + '" title="More men follow the first attack, up to four waves three minutes apart, until it is about ' + waveRatio(t.id) + ' to one. Not for a force you picked man by man. New and still being tested.">' + (c.waves === true ? '\u2611' : '\u2610') + ' Attack in waves (in testing)</i>';
       h += '<b>' + esc(t.name) + (isHist(md, c.type, c.attacker) ? '<em>what happened here</em>' : '') + '</b><span>' + esc(t.desc) + '</span></div>';
       var k = ASKS[t.id], me = c.attacker && c.attacker !== pt ? 1 : 0, fs = st.sides && st.sides[pt === 1 ? 2 : 1];
       // (a computer's attack is brought up to its odds, `echelon`, unless its force was chosen here)
@@ -1135,6 +1139,9 @@
       var a = d.type === t.id ? d.attacker : t.sym ? 0 : c.attacker || d.attacker || 1;
       st.mission = { type: t.id, attacker: a };
     } else if (k[0] === 'att') st.mission = { type: c.type, attacker: +k[1] };
+    else if (k[0] === 'waves') st.mission = { type: c.type, attacker: c.attacker | 0 };
+    if (st.mission && BY_ID[st.mission.type] && waveRatio(st.mission.type) && (k[0] === 'waves') !== (c.waves === true)) st.mission.waves = true;      // (kept when the engagement or the side changes)
+    askWaves(game, st.mission);
     return true;
   }
   function injectStyles() {
@@ -1151,6 +1158,7 @@
       '.m122 i.his{border-bottom:2px solid #c8a060}',
       '.m122-s{display:flex;flex-wrap:wrap;align-items:baseline;gap:7px 8px;margin-top:8px;font-size:12.5px;line-height:1.4;color:#93a7b8}',
       '.m122-s b{color:#e8dcc4;font-size:13.5px}',
+      '.m122-s .m122-w{margin:0 10px 0 14px}',      // (a switch, not a third side)
       '.m122-s em{font:9.5px/1 ui-monospace,Menlo,monospace;font-style:normal;color:#c8a060;letter-spacing:.6px;margin-left:8px}',
       '.m122-s span{flex:1 1 320px;min-width:0}',
       '.m122 i.std{margin-right:7px}',
@@ -1229,8 +1237,9 @@
    *  the defender began with, in up to three or four waves out of the sections he began with: the first at FIRST, each EVERY seconds after the last, at the back of his own ground and out of sight, as long as there are no more than
    *  FIELD men of his on the field. No more than MOST times his own first strength, none after END of the clock, none for a force somebody picked by hand (`_chosen122`, battlesetup.js: "no more and no less"), none in a campaign, whose
    *  men are counted. It is not a reinforcement of the computer's: it is the attack the orders tell of, and what the setup screen used to put on the field in the first minute. THE PLAYER'S WAVES ARE HIS: announced a minute ahead with the
-   *  place, in the roll as his reserve (`reserveRow`), and if he holds them back they wait at the edge until he orders them (`holdBack`). */
-  var WAVE = { RATIO: { assault: 3, urban: 3, crossing: 3, breakthrough: 3, hasty: 2, relief: 2, breakout: 2, laststand: 1.75 }, FIELD: 140, FIRST: 180, EVERY: 180, MIN: 24, MAX: 60, MOST: 2, END: 0.6, SAY: 60 };
+   *  place, in the roll as his reserve (`reserveRow`), and if he holds them back they wait at the edge until he orders them (`holdBack`).
+   *  With three to one the attacker won nearly everything he was given time for; these numbers, set by sixty-four battles, leave it open (attacker 55 %, 31 % without). */
+  var WAVE = { RATIO: { assault: 2.1, urban: 2.1, crossing: 3, breakthrough: 2.1, hasty: 1.6, relief: 2.2, breakout: 1.6, laststand: 1.4 }, FIELD: 140, FIRST: 180, EVERY: 180, MIN: 24, MAX: 60, MOST: 2, END: 0.6, SAY: 60 };
   function waveRatio(type) { return WAVE.RATIO[type] || 0; }
   /** What follows an attack of strength `a` on one of `d` (a man 1, a vehicle 4): { all, n, size }, or null. */
   function wavesFor(type, a, d, big) {
@@ -1238,6 +1247,15 @@
     if (!k || !(a > 0) || !(d > 0) || want < 8) return null;
     var n = Math.max(1, Math.round(want / clamp(want / 3, WAVE.MIN * sc, WAVE.MAX * sc)));
     return { all: want, n: n, size: want / n };
+  }
+  /** (26 Dec) THE PLAYER MAY ASK FOR THE WAVES. They met every mark of their sixty-four battles but one, what they cost to compute, so they are not the rule; on the setup screen an attack can be fought with them, marked as what it is,
+   *  in testing (the user, 25 Dec: "don't hide them it's fine to keep testing but I'd like them to be accesible in the meantime"). The three rules of the package go on for that battle, and off with the next one. */
+  var WAVY = ['waves122', 'startLine122', 'mainEffort122'];
+  function askWaves(game, mi) {
+    var on = !!(game && mi && mi.waves === true && waveRatio(mi.type) && !game.campaign);
+    if (!game || on === !!game._asked122) return;
+    WAVY.forEach(function (k) { if (on) game[k] = true; else delete game[k]; });
+    game._asked122 = on;
   }
   function coming(game, st, now) { return !!(st.wave && st.wave.left >= 4 && now < (game.battleDuration || 1800) * WAVE.END); }
   function nth(n) { return n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'); }
@@ -1366,16 +1384,17 @@
     el.style.display = '';
   }
   // What a kind of battle asks of the side that moves, to call the odds by: the planning ratios, and what the recorded battles gave where nobody follows in waves
-  var FAIR = { assault: 3, urban: 3, crossing: 3, breakthrough: 3, hasty: 2, relief: 2, breakout: 2, counter: 1.7, laststand: 2.2, delay: 1.8, ambush: 1.1, recon: 1.3, raid: 1, meeting: 1, armour: 1 };
+  var FAIR = { counter: 1.7, delay: 1.8, ambush: 1.1, recon: 1.3, raid: 1, meeting: 1, armour: 1 };      // (a kind with waves: what they bring it up to, WAVE.RATIO, set so that either side can win)
   /** THE ODDS, SAID PLAINLY (main, 26 Dec: "You attack with 60 against 70: hard"). `s`: { 1: { men, veh, picked }, 2: ... }, `at` the side with the move or 0. */
   function oddsLine(type, at, T, s, big) {
     var foe = T === 1 ? 2 : 1, w = function (x) { return x.men + 4 * x.veh; }, D = at === 1 ? 2 : 1;
     if (!s || !s[1] || !s[2] || !w(s[1]) || !w(s[2])) return '';
-    var p = !at || s[at].picked ? null : wavesFor(type, w(s[at]), w(s[D]), big), q = at ? (w(s[at]) + (p ? p.all : 0)) / w(s[D]) / (FAIR[type] || 1) : w(s[T]) / w(s[foe]);
+    var p = !at || s[at].picked ? null : wavesFor(type, w(s[at]), w(s[D]), big), q = at ? (w(s[at]) + (p ? p.all : 0)) / w(s[D]) / (waveRatio(type) || FAIR[type] || 1) : w(s[T]) / w(s[foe]);
     if (at && T !== at) q = 1 / q;
     var word = q >= 1.35 ? 'in your favour' : q >= 0.75 ? 'even' : q >= 0.35 ? 'hard' : 'very hard', X = function (x) { return men9(x.men, x.veh); };
     var more = p ? ' and ' + (p.n === 1 ? 'one more wave' : WORDS[p.n].toLowerCase() + ' more waves') + ' of about ' + Math.round(p.size) : '';
-    return (!at ? 'You have ' + X(s[T]) + ' against ' + X(s[foe]) : T === at ? 'You attack with ' + X(s[T]) + more + ' against ' + X(s[foe]) : 'They attack with ' + X(s[foe]) + more + ' against your ' + X(s[T])) + ': ' + word + '.';
+    var none = p || !at || !waveRatio(type) ? '' : s[at].picked ? ' No waves follow a force picked by hand.' : ' No waves follow: ' + (T === at ? 'you are' : 'they are') + ' already strong enough.';
+    return (!at ? 'You have ' + X(s[T]) + ' against ' + X(s[foe]) : T === at ? 'You attack with ' + X(s[T]) + more + ' against ' + X(s[foe]) : 'They attack with ' + X(s[foe]) + more + ' against your ' + X(s[T])) + ': ' + word + '.' + none;
   }
   function onField(game) { var o = { 1: { men: 0, veh: 0 }, 2: { men: 0, veh: 0 } }, c = game._chosen122; game.units.forEach(function (u) { if (o[u.team] && fit(u)) o[u.team][u.def.vehicle ? 'veh' : 'men']++; }); [1, 2].forEach(function (T) { o[T].picked = !!(c && c[T]); }); return o; }
   function onScreen(st, game) {      // the same off the setup screen's lists
@@ -4722,7 +4741,7 @@
     // What the setup screen opens with: the standard battle, no mission; a map drawn to scale (25 Dec, CITY-A) opens with its OWN battle, the one its briefing tells
     // of and the one every judged battle on it was. What the player last fought there goes first either way (`firstMission`, battlesetup.js).
     defaultFor: function (md) { var h = md && md.city122 && md.hist122; return h && BY_ID[h.type] ? { type: h.type, attacker: h.attacker | 0 } : null; },
-    ownOf: ownOf, START: START, ASKS: ASKS, HARDER: HARDER, WAVE: WAVE, waveRatio: waveRatio, wavesFor: wavesFor, oddsLine: oddsLine, holdBack: holdBack, theirLine: theirLine, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
+    ownOf: ownOf, START: START, ASKS: ASKS, HARDER: HARDER, WAVE: WAVE, waveRatio: waveRatio, wavesFor: wavesFor, oddsLine: oddsLine, holdBack: holdBack, askWaves: askWaves, theirLine: theirLine, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
     prepare: prepare, briefing: briefing, winLine: winLine, renderRow: renderRow, onSetupClick: onSetupClick, autoDeploy: autoDeploy, echelon: echelon, buildIntel: buildIntel,
     // the commander's hooks and the verdicts (tactical_command.html calls these only while a mission is set)
     shell: shell, LIVE: LIVE, judge: judge, status: status, holds: holds, heldHouse: heldHouse, windowFor: windowFor, spots: spots, going: going, drives: drives, run: run, doctrine: doctrine, objectivesFor: objectivesFor, noDetach: noDetach, noFire: noFire,

@@ -37954,9 +37954,10 @@ class Unit {
   _setPathTo(wx, wz, wlvl) {
     if ((this.game.stayIn122 === true || this._post122 === true) && this._garT122 !== undefined && this._keepsIn122(wx, wz)) { this.path = []; this.pathIdx = 0; this._pathPartial = false; this._kept122 = true; this._releaseMove(); return; }
     if (this.game.garrison122 === true && this._garT122 !== undefined && this._keepsIn122(wx, wz)) { this.path = []; this.pathIdx = 0; this._pathPartial = false; this._kept122 = true; this._releaseMove(); return; }
-    // (round 122, `lame122`) TRACKS OFF: NO WAY IS ASKED FOR ONE WHO CANNOT GO IT. `_updateMove` takes the way from a hull that cannot move in the same step, and whoever had sent it sent it again: two Shermans of a second
-    // wave asked 14,413 times in forty minutes, two thirds of all the search time of that battle.
-    if (this.game.lame122 === true && this.def.vehicle && this.immobilized) { this.path = []; this.pathIdx = 0; this._pathPartial = false; return; }
+    // (round 122, `lame122`) TRACKS OFF: NO WAY IS SEARCHED FOR ONE WHO CANNOT GO IT. `_updateMove` takes the way from a hull that cannot move in the same step, and whoever had sent it sent it again: two Shermans of a second
+    // wave asked 14,413 times in forty minutes, two thirds of all the search time of that battle. He who asks still gets a way, of one step: a dozen callers take "none" for an answer and leave the hull as it is, neither at
+    // the halt nor in the fight, and over six battles such hulls fired half as often (26.6 > 15.1 rounds a minute, version 1).
+    if (this.game.lame122 === true && this.def.vehicle && this.immobilized) { this.path = [{ x: wx, z: wz }]; this.pathIdx = 0; this.stuckT = 0; this._pathPartial = false; this._noRoute = null; return; }
     // WHO MOVES A TANK: A CENSUS, AND A COMMITMENT THAT DID NOT HELP.
     //
     // THREE separate systems order every tank to move, several times a second.

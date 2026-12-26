@@ -869,6 +869,8 @@
     var was = turnedPlan && turnedPlan.map === name ? turnedPlan : reason === 'restart' && lastPlan && lastPlan.map === name ? lastPlan : loadAll()[name], mi = was && was.mission;
     if (was && was.std122) { st.mission = null; return; }     // (25 Dec) the standard battle was fought here by choice: it stays (a map to scale opens with its own battle)
     try { st.mission = mi && mi.type ? { type: mi.type, attacker: mi.attacker | 0 } : (M.defaultFor ? M.defaultFor(g.mapDef) : null); } catch (e) { st.mission = null; }
+    if (st.mission && mi && mi.waves === true) st.mission.waves = true;      // (26 Dec) in waves, as he asked last time
+    if (M.askWaves) M.askWaves(g, st.mission);
   }
 
   // ---------------------------------------------------------------------------
