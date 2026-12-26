@@ -346,7 +346,7 @@
         d(602, -590, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsniper']); d(600, -500, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovdp28', 'sovptrd', 'sovsapper']); d(880, -622, 1, ['sovmortar', 'sovrifle']);
         d(384, -500, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28']); d(686, -610, 1, ['sovofficer', 'sovsanin', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'maxim']);
         // (the game makes a detachment of rifles up to a section: two of them, and one behind, are the few men the history has round the square. Main, 26 Dec: with a third, at (900,-110), it was 43 against 77 and the storm groups
-        // lost six battles of six, 52 to 65 men in five to ten minutes; now 33, and they win eight of twelve: `main/stal/DARK.md`)
+        // won none of six battles, four drawn, 52 to 65 men gone in five to ten minutes; now 33, and they win nine of twelve: `main/stal/DARK.md`)
         d(868, -310, 2, ['germp40', 'gergren', 'gergren', 'mg34']); d(712, -230, 2, ['gerofficer', 'gersani', 'gergren', 'gergren', 'mg34']);
         d(620, -130, 2, ['gerpak38']); d(700, 20, 2, ['germp40', 'gergren', 'gergren', 'mg34']);                       // in reserve north of the square, for the counter-attack
       },

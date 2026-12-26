@@ -712,6 +712,7 @@
     askWaves(game, o);
     var type = o && BY_ID[o.type];
     if (!type || !game || !game.terrain) return null;
+    askSiege(game, type.id);
     var att = type.sym ? 0 : (o.attacker === 0 && type.sym0) ? 0 : o.attacker === 2 ? 2 : 1;
     var AT = att || 1, DT = AT === 1 ? 2 : 1, md = game.mapDef || {};
     var fr = frame(game, AT, DT), hist = isHist(md, type.id, att), h122 = md.hist122, fwd = 0;
@@ -775,6 +776,7 @@
   /** No mission: the battle clock goes back to what it was. */
   function clear(game) {
     askWaves(game, null);
+    askSiege(game, null);
     if (game) game._chosen122 = null;      // (`waves122`) what was picked by hand is written down again by the setup screen, after this
     if (game && game.mission122) reserveRow(game, game.mission122, null, 0);
     if (!game || !game.mission122) { if (game) game.mission122 = null; return; }
@@ -1256,6 +1258,17 @@
     if (!game || on === !!game._asked122) return;
     WAVY.forEach(function (k) { if (on) game[k] = true; else delete game[k]; });
     game._asked122 = on;
+  }
+  /** A LAST STAND IS FOUGHT FROM THE HOUSES, AND TAKEN HOUSE BY HOUSE (round 122, main, `game.siege122`). Five rules written for it had to pass or fall as rules of every battle; here they
+   *  belong to this one kind: the garrison keeps its houses and does not run to every noise (`garrison122`), goes to the cellar under shells (`cellar122`), and whoever attacks shells a held
+   *  house before he rushes it, comes by the backs, and stops a rush that costs too much (`shellFirst122`, `wayIn122`, `breakOff122`). At Arnhem without them 73 of 90 of the garrison's dead lay
+   *  in the street, and the bridge was lost in eight minutes of sixty. Set for this battle, taken back with the next. */
+  var SIEGE = ['garrison122', 'cellar122', 'shellFirst122', 'wayIn122', 'breakOff122'];
+  function askSiege(game, type) {
+    var on = !!(game && game.siege122 === true && type === 'laststand');
+    if (!game || on === !!game._siege122) return;
+    SIEGE.forEach(function (k) { if (on) game[k] = true; else delete game[k]; });
+    game._siege122 = on;
   }
   function coming(game, st, now) { return !!(st.wave && st.wave.left >= 4 && now < (game.battleDuration || 1800) * WAVE.END); }
   function nth(n) { return n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'); }
@@ -4741,7 +4754,7 @@
     // What the setup screen opens with: the standard battle, no mission; a map drawn to scale (25 Dec, CITY-A) opens with its OWN battle, the one its briefing tells
     // of and the one every judged battle on it was. What the player last fought there goes first either way (`firstMission`, battlesetup.js).
     defaultFor: function (md) { var h = md && md.city122 && md.hist122; return h && BY_ID[h.type] ? { type: h.type, attacker: h.attacker | 0 } : null; },
-    ownOf: ownOf, START: START, ASKS: ASKS, HARDER: HARDER, WAVE: WAVE, waveRatio: waveRatio, wavesFor: wavesFor, oddsLine: oddsLine, holdBack: holdBack, askWaves: askWaves, theirLine: theirLine, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
+    ownOf: ownOf, START: START, ASKS: ASKS, HARDER: HARDER, WAVE: WAVE, waveRatio: waveRatio, wavesFor: wavesFor, oddsLine: oddsLine, holdBack: holdBack, askWaves: askWaves, askSiege: askSiege, theirLine: theirLine, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
     prepare: prepare, briefing: briefing, winLine: winLine, renderRow: renderRow, onSetupClick: onSetupClick, autoDeploy: autoDeploy, echelon: echelon, buildIntel: buildIntel,
     // the commander's hooks and the verdicts (tactical_command.html calls these only while a mission is set)
     shell: shell, LIVE: LIVE, judge: judge, status: status, holds: holds, heldHouse: heldHouse, windowFor: windowFor, spots: spots, going: going, drives: drives, run: run, doctrine: doctrine, objectivesFor: objectivesFor, noDetach: noDetach, noFire: noFire,

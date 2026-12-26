@@ -17839,7 +17839,7 @@ const MAPS = [
 for (const m of window.CITY_MAPS122 || []) if (m && m.ready !== false) MAPS.push(m);
 // (25 Dec, the user: "don't hide them, it's fine to keep testing, but I'd like them to be accessible in the meantime") THE UNFINISHED ONES ARE PLAYABLE TOO: behind the finished
 // ones, so that no map changes its place, and marked "(in testing)" in the picker. By name of the city, so that a map nobody has yet tried does not get in by itself.
-const TESTING122 = ['cologne', 'arnhem', 'berlin', 'groesbeek', 'nijmegen', 'oosterbeek', 'son', 'best', 'veghel', 'neerpelt', 'grave', 'valkenswaard', 'beek'];
+const TESTING122 = ['cologne', 'arnhem', 'berlin', 'groesbeek', 'nijmegen', 'oosterbeek', 'son', 'best', 'veghel', 'neerpelt', 'grave', 'valkenswaard', 'beek', 'waal'];
 for (const k of TESTING122) for (const m of window.CITY_MAPS122 || []) if (m && m.ready === false && m.city122 === k) { m.testing122 = true; MAPS.push(m); }
 
 /** (25 Dec) THE LIST OF MAPS, one for the top bar, the pause card and the battle setup: the ones built to scale from wartime maps and photographs stand first, the
@@ -80232,6 +80232,7 @@ Game.prototype.ownBurst122 = false;   // (round 122, main) mortars, rockets and 
 Game.ownBurstArm122 = on => { for (const k in OWN_BURST122.side) { const d = UNIT_DEFS[k], p = OWN_BURST122.side[k]; if (!d || (d.side && !d.side122)) continue; if (on) { d.side = p[0]; d.sideLoad = p[1]; d.side122 = true; } else if (d.side122) { delete d.side; delete d.sideLoad; delete d.side122; } } };
 if (Game.prototype.ownBurst122) Game.ownBurstArm122(true);
 Game.prototype.clear122 = false;      // (round 122, main) a man holds his fire for a comrade his round may strike, not for one well beside it or on another floor; and rounds go over the men who are down (CLEAR122)
+Game.prototype.siege122 = true;       // (round 122, main) ON (26 Dec, publish 40; .claude/wip122/main/stal/SIEGE.md: twelve pairs, the garrison in its houses in 12 of 12, 59 minutes in the middle for 18, attackers win 5 of 12) a last stand, and only that kind of battle, is fought with the five rules below: from the houses, and house by house (`Missions122`, `askSiege`)
 Game.prototype.garrison122 = false;   // (round 122, INTEGRATE2) a garrison fights from its houses: the second version of `stayIn122`, with `alarm122` for the side that defends (`Unit._keptHouse122`, `Game._fireRoom122`, `_holds122`)
 Game.prototype.shellFirst122 = false;   // (round 122, INTEGRATE2) in the attack on a last stand no held house is rushed before the guns have shelled it; where none can reach it within two minutes, under machine-gun fire and smoke (assets/missions122.js, `ready`)
 Game.prototype.breakOff122 = false;   // (round 122, INTEGRATE2) in the attack on a last stand a rush that has lost a third stops, goes back under cover, and the house is shelled first (assets/missions122.js, `breakOff`)
