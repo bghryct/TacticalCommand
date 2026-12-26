@@ -20038,6 +20038,13 @@ class Terrain {
     this._touchMini(x, z);
   }
   /** Keep type consistent with height: deep cells flood, raised water drains. */
+  /** (round 122, `riverBed122`) A SHELL IN THE RIVER MAKES NO FORD. A cell of water that lies more than three over the old maps' one water
+   *  level is taken for ground somebody has raised, and made mud (`_normalizeCell`): right in the editor. The rivers of the maps to scale all
+   *  lie higher than that, each at its own level (`T.waterY`), so every shell that fell into the Spree, the Rhine or a canal made mud of the
+   *  bed, and mud can be walked on: men went down into the river by it, four metres under its surface, and could not climb out. Fourteen
+   *  shells of 105 mm made 21 of 85 cells of the Spree by the Swiss Legation passable; three sections stood there for the last 25 minutes of
+   *  a player's battle. What a burst digs out can only get deeper: water stays water. */
+  _bed122(i) { return this.type[i] !== TYPE.water || (typeof window !== 'undefined' && !!window.game && window.game.riverBed122 === false); }
   _normalizeCell(i) {
     if (this.type[i] !== TYPE.stone) {
       if (this.h[i] < WATER_LEVEL) this.type[i] = TYPE.water;
@@ -20124,7 +20131,7 @@ class Terrain {
     for (let j = 0; j < ix.length; j++) {
       const i = ix[j], resist = this.type[i] === TYPE.stone ? 0.2 : (this._deck120 && this._deck120[i]) ? 0 : 1;   // (round 120) a bridge deck does not crater
       this.h[i] = clamp(this.h[i] - k * ws[j] * resist, MINH, MAXH);
-      this._normalizeCell(i);
+      if (this._bed122(i)) this._normalizeCell(i);
       if (this.type[i] === TYPE.water) { this._hasWater = true; this.water.visible = true; }
     }
     this.heightsDirty = true; this.colorsDirty = true;
@@ -20148,7 +20155,7 @@ class Terrain {
       const i = this.idx(x, z);
       const resist = this.type[i] === TYPE.stone ? 0.2 : (this._deck120 && this._deck120[i]) ? 0 : 1;   // (round 120) a bridge deck does not crater
       this.h[i] = clamp(this.h[i] - depth * fall * resist, MINH, MAXH);
-      this._normalizeCell(i);
+      if (this._bed122(i)) this._normalizeCell(i);
       // Craters are where nearly all the scorch on a battlefield comes from,
       // and this wrote the array DIRECTLY — so `_scorchSum`, and therefore the
       // foliage health that reads it, was fed only by flame and spreading
@@ -80232,6 +80239,7 @@ Game.prototype.ownBurst122 = false;   // (round 122, main) mortars, rockets and 
 Game.ownBurstArm122 = on => { for (const k in OWN_BURST122.side) { const d = UNIT_DEFS[k], p = OWN_BURST122.side[k]; if (!d || (d.side && !d.side122)) continue; if (on) { d.side = p[0]; d.sideLoad = p[1]; d.side122 = true; } else if (d.side122) { delete d.side; delete d.sideLoad; delete d.side122; } } };
 if (Game.prototype.ownBurst122) Game.ownBurstArm122(true);
 Game.prototype.clear122 = false;      // (round 122, main) a man holds his fire for a comrade his round may strike, not for one well beside it or on another floor; and rounds go over the men who are down (CLEAR122)
+Game.prototype.riverBed122 = true;     // (round 122) a shell that falls into water makes no mud of the bed: no ford where none is (`Terrain._bed122`)
 Game.prototype.siege122 = true;       // (round 122, main) ON (26 Dec, publish 40; .claude/wip122/main/stal/SIEGE.md: twelve pairs, the garrison in its houses in 12 of 12, 59 minutes in the middle for 18, attackers win 5 of 12) a last stand, and only that kind of battle, is fought with the five rules below: from the houses, and house by house (`Missions122`, `askSiege`)
 Game.prototype.garrison122 = false;   // (round 122, INTEGRATE2) a garrison fights from its houses: the second version of `stayIn122`, with `alarm122` for the side that defends (`Unit._keptHouse122`, `Game._fireRoom122`, `_holds122`)
 Game.prototype.shellFirst122 = false;   // (round 122, INTEGRATE2) in the attack on a last stand no held house is rushed before the guns have shelled it; where none can reach it within two minutes, under machine-gun fire and smoke (assets/missions122.js, `ready`)
