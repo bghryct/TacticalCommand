@@ -494,13 +494,14 @@
       win: 'It has gone quiet along the river. Behind the station somebody is counting battalions on his fingers and has run out of fingers.',
       lose: 'They are over the railway and among the gardens, and everybody who could turn round is facing the other way.' },
     deploy: function (o) {
+    // (round 122, 26 December) Weighed anew: 166 against 72 on the field. With more in the defence the attack never had a chance, computer against computer.
       var d = put_(o);
       // a battalion of the 501st at the bridge, one of the 506th and one of the 327th Glider Infantry put in beside it (MacDonald): a company's strength and two guns stand for them, BALANCE
-      d(130, 560, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal'])); d(230, 580, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal'])); d(190, 480, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(270, 520, 1, ['us57mm', 'usfo']);
+      d(130, 560, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal'])); d(190, 480, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(270, 520, 1, ['us57mm', 'usfo']);
       d(560, 570, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal'])); d(590, 520, 1, ['usmortar', 'usmortar']); d(860, 540, 1, ['usofficer', 'ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal'])); d(-160, 420, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal']));
       // no source seen names them or counts them: a weak battalion in two groups, two to one, is BALANCE
       d(-240, 1060, 2, ['gerofficer', 'gersani', 'germp40'].concat(G9, ['mg42'])); d(-160, 1100, 2, ['germp40'].concat(G9, ['mg42'])); d(-320, 1120, 2, ['germp40'].concat(V9, ['mg34'])); d(-240, 1180, 2, ['germp40'].concat(V9, ['mg34'])); d(-140, 1190, 2, ['germortar', 'germortar', 'gergren', 'gergren']);
-      d(440, 1060, 2, ['gerofficer', 'gersani', 'germp40'].concat(G9, ['mg42'])); d(540, 1080, 2, ['germp40'].concat(G9, ['mg42'])); d(620, 1130, 2, ['germp40'].concat(V9, ['mg34', 'panzerfaust'])); d(480, 1170, 2, ['germp40'].concat(V9, ['mg34'])); d(570, 1190, 2, ['germortar', 'gervolks', 'gervolks']);
+      d(440, 1060, 2, ['gerofficer', 'gersani', 'germp40'].concat(G9, ['mg42'])); d(540, 1080, 2, ['germp40'].concat(G9, ['mg42'])); d(620, 1130, 2, ['germp40'].concat(V9, ['mg34', 'panzerfaust'])); d(480, 1170, 2, ['germp40'].concat(V9, ['mg34'])); d(530, 1150, 2, ['germp40'].concat(V9, ['mg34'])); d(570, 1190, 2, ['germortar', 'gervolks', 'gervolks']);
     },
   }));
 

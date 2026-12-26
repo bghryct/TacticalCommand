@@ -297,20 +297,20 @@
       win: 'The pier is still ours. After dark the boats will come again, with bread and grenades, and go back full.',
       lose: 'They are on the bluff with machine guns, and the landing lies under them like a plate. Nothing will cross here again.' },
     deploy: function (o) {
+    // (round 122, 26 December) Weighed anew: 161 against 76 on the field. With more in the defence the attack never had a chance, computer against computer.
       var deploy = o.deploy, gx = o.gx, d = function (x, y, t, l) { deploy(gx(F(gx_(x))), gx(F(gz_(y))), t, l); };
       // the Guards: the mill and the house on the square, the waterworks, the brewery, the House of the Specialists, the landing
       d(880, -430, 1, ['sovofficer', 'sovsanin', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim', 'sovptrd', 'sovsniper']);
       d(868, -372, 1, ['sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim', 'sovptrd']);
       d(690, -486, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsapper', 'sov45mm']);
       d(520, -480, 1, ['sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sovptrd']);
-      d(300, -580, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsapper', 'sovsanin']);
       d(90, -600, 1, ['sovofficer', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'maxim', 'sovptrd', 'sovsniper']);
       d(-120, -600, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sov45mm']);
       d(420, -700, 1, ['sovmortar', 'sovmortar', 'sovrifle', 'sovrifle']);
       // 71st Division at the station and the Red Square, 295th on the slope behind the railway
       d(-330, 280, 2, ['gerofficer', 'gersani', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gerengineer']); d(-250, 250, 2, ['stug', 'stug', 'panzer3']);
       d(-480, 70, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gerflame', 'gerengineer']); d(-660, -60, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'leig18']);
-      d(60, 200, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'germortar', 'germortar']); d(330, 190, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gerengineer', 'gersniper']);
+      d(60, 200, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'germortar', 'germortar']); d(330, 190, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gerengineer', 'gersniper']); d(400, 260, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34']);
       d(560, 200, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gerpak38']); d(600, 400, 2, ['gerofficer', 'gersani', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34']);
     },
   });

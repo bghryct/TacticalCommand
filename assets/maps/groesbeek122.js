@@ -387,13 +387,14 @@
       win: 'Five of them are burning in the stubble, and the rest have gone back to where they came from. Behind you they are still unloading.',
       lose: 'They are driving down the rows of gliders. A glider is plywood, and canvas, and a great deal of gasoline.' },
     deploy: function (o) {
+    // (round 122, 26 December) Weighed anew: 180 against 59 on the field. With more in the defence the attack never had a chance, computer against computer.
       var d = put_(o);
       // the 3rd Battalion's line after noon: the three streets half way to the frontier; the 57s that came in on the 17th; the 376th's observer
-      d(-160, 300, 1, ['usofficer', 'ussmg'].concat(P5, ['usbar', 'us30cal', 'bazooka'])); d(260, 420, 1, ['ussmg'].concat(P5, ['usbar', 'bazooka'])); d(300, 380, 1, ['us57mm']); d(240, -90, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(170, -130, 1, ['us57mm']);
-      d(360, -60, 1, ['ussmg'].concat(P5, ['usbar', 'us30cal'])); d(48, -610, 1, ['usofficer', 'ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(110, -560, 1, ['ussmg'].concat(P5, ['usbar', 'us30cal'])); d(-490, -140, 1, ['usofficer', 'usmedic', 'usfo', 'ussmg'].concat(P5, ['usbar', 'bazooka'])); d(-600, -200, 1, ['usmortar', 'usmortar']); d(-440, -122, 1, ['us57mm']);
+      d(-160, 300, 1, ['usofficer', 'ussmg'].concat(P5, ['usbar', 'us30cal', 'bazooka'])); d(300, 380, 1, ['us57mm']); d(240, -90, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka']));
+ d(48, -610, 1, ['usofficer', 'ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(-490, -140, 1, ['usofficer', 'usmedic', 'usfo', 'ussmg'].concat(P5, ['usbar', 'bazooka'])); d(-600, -200, 1, ['usmortar']);
       // three companies and eleven vehicles (Warren; Tallerday counted "eleven tanks or flak wagons"): the vehicles by the count, the men about two to one, BALANCE
       d(930, 520, 2, ['gerofficer', 'gersani', 'germp40'].concat(G9, ['mg42'])); d(955, 430, 2, ['germp40'].concat(V9, ['mg34'])); d(1010, 540, 2, ['germp40'].concat(V9, ['mg34', 'panzerfaust'])); d(1040, 440, 2, ['germp40'].concat(V9, ['gervolks'])); d(990, 600, 2, ['gerflakpz38t', 'gerhalftrack', 'sdkfz222']);
-      d(960, -50, 2, ['gerofficer', 'gersani', 'germp40'].concat(G9, ['mg42'])); d(970, -160, 2, ['germp40'].concat(G9, ['mg34'])); d(1010, 30, 2, ['germp40'].concat(V9, ['mg42'])); d(1040, -120, 2, ['germp40'].concat(V9, ['gervolks', 'panzerfaust'])); d(1075, -40, 2, ['germp40'].concat(V9, ['mg34'])); d(1000, -90, 2, ['gerflakpz38t', 'gerflakpz38t', 'gerhalftrack', 'sdkfz222']);
+      d(960, -50, 2, ['gerofficer', 'gersani', 'germp40'].concat(G9, ['mg42'])); d(945, -110, 2, ['germp40'].concat(G9, ['mg42', 'panzerfaust'])); d(970, -160, 2, ['germp40'].concat(G9, ['mg34'])); d(1010, 30, 2, ['germp40'].concat(V9, ['mg42'])); d(1040, -120, 2, ['germp40'].concat(V9, ['gervolks', 'panzerfaust'])); d(1075, -40, 2, ['germp40'].concat(V9, ['mg34'])); d(1000, -90, 2, ['gerflakpz38t', 'gerflakpz38t', 'gerhalftrack', 'sdkfz222']);
       d(950, -360, 2, ['gerofficer', 'germp40'].concat(G9, ['mg42'])); d(965, -440, 2, ['germp40'].concat(V9, ['mg34'])); d(1010, -380, 2, ['germp40'].concat(V9, ['gervolks', 'panzerfaust'])); d(1060, -330, 2, ['germp40'].concat(V9, ['mg34'])); d(1020, -470, 2, ['gerflakpz38t', 'gerhalftrack', 'gerhalftrack', 'sdkfz222']); d(1070, 80, 2, ['germortar', 'germortar', 'gervolks', 'gervolks']);
     },
   }));
@@ -420,9 +421,10 @@
       win: 'They have gone back up the street, carrying some of theirs. The telephone to Knapheide still works.',
       lose: 'Nobody answers from Grafwegen. From here to the ridge it is a thousand yards of open field, and it is getting dark.' },
     deploy: function (o) {
+    // (round 122, 26 December) Weighed anew: 100 against 43 on the field. With more in the defence the attack never had a chance, computer against computer.
       var d = put_(o);
       // a platoon forward and a platoon behind: the outpost line as Tallerday describes it; one company against it ("local attacks"). The figures are BALANCE: 96 men against 46, two to one
-      d(48, -610, 1, ['usofficer', 'ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal', 'bazooka'])); d(100, -650, 1, ['ussmg'].concat(P5, ['usbar'])); d(250, -690, 1, ['ussmg'].concat(P5, ['usbar'])); d(180, -120, 1, ['ussmg'].concat(P5, ['usbar', 'us30cal'])); d(-492, -742, 1, ['usofficer', 'usmedic', 'usfo', 'ussmg'].concat(P5, ['uspara', 'usbar'])); d(-540, -790, 1, ['us60mm', 'us60mm']);
+      d(48, -610, 1, ['usofficer', 'ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal', 'bazooka'])); d(100, -650, 1, ['ussmg'].concat(P5, ['usbar'])); d(-492, -742, 1, ['usofficer', 'usmedic', 'usfo', 'ussmg'].concat(P5, ['uspara', 'usbar'])); d(-540, -790, 1, ['us60mm', 'us60mm']);
       d(950, -360, 2, ['gerofficer', 'gersani', 'germp40'].concat(G9, ['mg42'])); d(965, -430, 2, ['germp40'].concat(G9, ['gergren', 'mg42'])); d(1010, -380, 2, ['germp40'].concat(G9, ['gergren', 'gerengineer', 'gerengineer'])); d(1030, -450, 2, ['germp40'].concat(G9, ['mg34', 'panzerfaust'])); d(1060, -340, 2, ['germortar', 'germortar', 'gersniper', 'gergren']);
       d(960, -60, 2, ['gerofficer', 'germp40'].concat(G9, ['mg42'])); d(980, -140, 2, ['germp40'].concat(G9, ['gergren', 'mg34'])); d(1030, -90, 2, ['germp40'].concat(G9, ['gergren', 'panzerfaust'])); d(1060, 10, 2, ['gerhalftrack']); d(1075, -130, 2, ['germp40'].concat(G9, ['gergren', 'mg34'])); d(1078, -300, 2, ['germp40'].concat(G9, ['gergren']));
     },

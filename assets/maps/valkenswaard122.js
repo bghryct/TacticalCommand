@@ -362,12 +362,13 @@
   }
   /** the next day: a battalion of infantry in the village, its anti-tank guns at the ends of the streets, against what stood on the Leende road (numbers BALANCE: 96 against 118 and three assault guns) */
   function morning(o) {
+    // (round 122, 26 December) Weighed anew: 141 against 51 on the field. With more in the defence the attack never had a chance, computer against computer.
     var d = put_(o);
-    d(20, 1640, 1, ['ukofficer', 'ukramc', 'uksten'].concat(T6, ['ukbren'])); d(120, 1700, 1, ['uksten'].concat(T6, ['ukbren', 'ukpiat'])); d(150, 1600, 1, ['uksten'].concat(T6, ['ukbren', 'ukpiat'])); d(60, 1770, 1, ['uksten'].concat(T6, ['ukbren', 'ukpiat']));
-    d(420, 1620, 1, ['uksten'].concat(T6, ['ukbren', 'ukpiat'])); d(460, 1650, 1, ['uksten'].concat(T6, ['ukbren'])); d(400, 1700, 1, ['ukofficer', 'uksten'].concat(T6, ['ukbren', 'ukpiat'])); d(460, 1740, 1, ['uksten'].concat(T6, ['ukbren'])); d(0, 1380, 1, ['uksten'].concat(T6, ['ukbren', 'ukpiat'])); d(-60, 1350, 1, ['uksten'].concat(T6, ['ukbren']));
+    d(20, 1640, 1, ['ukofficer', 'ukramc', 'uksten'].concat(T6, ['ukbren'])); d(120, 1700, 1, ['uksten'].concat(T6, ['ukbren', 'ukpiat']));
+    d(420, 1620, 1, ['uksten'].concat(T6, ['ukbren', 'ukpiat'])); d(400, 1700, 1, ['ukofficer', 'uksten'].concat(T6, ['ukbren', 'ukpiat']));
     d(170, 1790, 1, ['qf6pdr']); d(200, 1650, 1, ['qf6pdr']); d(60, 1500, 1, ['ukmortar3', 'ukmortar3']); d(100, 1600, 1, ['ukvickers']);
-    d(1000, 1640, 2, ['gerofficer', 'gersani', 'germp40'].concat(F6, ['mg42', 'panzerfaust'])); d(1000, 1600, 2, ['germp40'].concat(F6, ['mg42', 'panzerfaust'])); d(1040, 1680, 2, ['germp40'].concat(F6, ['mg42', 'panzerfaust'])); d(1040, 1560, 2, ['germp40'].concat(F6, ['mg42'])); d(960, 1540, 2, ['germp40'].concat(F6, ['mg42', 'panzerfaust']));
-    d(860, 1930, 2, ['gerofficer', 'gersani', 'germp40'].concat(S6, ['mg42', 'panzerfaust'])); d(800, 1960, 2, ['germp40'].concat(S6, ['mg42', 'panzerfaust'])); d(900, 1960, 2, ['germp40'].concat(S6, ['mg42', 'panzerfaust'])); d(780, 1930, 2, ['germp40'].concat(S6, ['mg42'])); d(940, 1930, 2, ['germp40'].concat(S6, ['mg42', 'panzerfaust']));
+    d(1000, 1640, 2, ['gerofficer', 'gersani', 'germp40'].concat(F6, ['mg42', 'panzerfaust'])); d(1000, 1600, 2, ['germp40'].concat(F6, ['mg42', 'panzerfaust'])); d(1040, 1680, 2, ['germp40'].concat(F6, ['mg42', 'panzerfaust'])); d(1040, 1560, 2, ['germp40'].concat(F6, ['mg42'])); d(1070, 1660, 2, ['germp40'].concat(F6, ['mg42', 'panzerfaust'])); d(960, 1540, 2, ['germp40'].concat(F6, ['mg42', 'panzerfaust']));
+    d(860, 1930, 2, ['gerofficer', 'gersani', 'germp40'].concat(S6, ['mg42', 'panzerfaust'])); d(800, 1960, 2, ['germp40'].concat(S6, ['mg42', 'panzerfaust'])); d(900, 1960, 2, ['germp40'].concat(S6, ['mg42', 'panzerfaust'])); d(780, 1930, 2, ['germp40'].concat(S6, ['mg42'])); d(840, 1900, 2, ['germp40'].concat(S6, ['mg42', 'panzerfaust'])); d(940, 1930, 2, ['germp40'].concat(S6, ['mg42', 'panzerfaust']));
     d(1060, 1640, 2, ['jagdpz4', 'jagdpz4', 'jagdpz4']); d(980, 1660, 2, ['schreck']); d(860, 1960, 2, ['schreck']); d(1070, 1600, 2, ['germortar', 'germortar']);
   }
   var base = {
@@ -404,7 +405,7 @@
 
   // ---- the second: the next day, from the other side of the village ----------------------------------------------------------------------------
   window.CITY_MAPS122.push(Object.assign({}, base, {
-    name: 'Valkenswaard 1944 — the Leende road', seed: 18911, serves122: null, support122: { 1: { fs_arty105: 2 }, 2: { fs_mortar8cm: 2 } },
+    name: 'Valkenswaard 1944 — the Leende road', seed: 18911, serves122: null, support122: { 1: { fs_arty105: 1 }, 2: { fs_mortar8cm: 2 } },
     brief: {
       op: 'MARKET GARDEN', date: '18 September 1944', hour: 11 * 60, clock: 35,
       place: 'Valkenswaard · the station, the roads from Leende and the market',

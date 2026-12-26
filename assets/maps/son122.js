@@ -415,13 +415,14 @@
       win: 'The lorry on the bridge has been pushed into the canal and the next one is already over. Out in the meadow a tank is burning by itself.',
       lose: 'A Panther stands at the end of the bridge with its gun pointing up the village street. North of here nobody will get petrol tonight.' },
     deploy: function (o) {
+    // (round 122, 26 December) Weighed anew: about 165 against 84 on the field. With more in the defence the attack never had a chance, computer against computer.
       var d = put_(o);
       // a platoon and a half of glider men with one 57 mm gun, a company of the 506th come back, the headquarters' guard: BALANCE
-      d(-20, -240, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(20, -214, 1, ['us57mm']); d(-80, -300, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal'])); d(20, -470, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(-10, -520, 1, ['ussmg'].concat(P5, ['usbar', 'us30cal']));
+      d(-20, -240, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(20, -214, 1, ['us57mm']); d(-80, -300, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal']));
       d(250, -390, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(-60, -100, 1, ['usofficer', 'ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal'])); d(-10, -80, 1, ['usmortar', 'usmortar']); d(100, 440, 1, ['usofficer', 'ussmg'].concat(P5, ['uspara', 'usbar'])); d(-90, 120, 1, ['ussmg'].concat(P5, ['usbar', 'bazooka']));
       // Panzer-Brigade 107: a company of Panthers and a battalion in half-tracks were on their way (MacDonald); four tanks and six carriers are the campaign's own figure
       d(560, -610, 2, ['panther']); d(520, -640, 2, ['panther']); d(610, -180, 2, ['panther']); d(660, -190, 2, ['panther']); d(600, -650, 2, ['gerhalftrack', 'gerhalftrack', 'gerofficer', 'germp40'].concat(G7, ['mg42'])); d(660, -640, 2, ['gerhalftrack', 'germp40'].concat(G7, ['mg42', 'panzerfaust']));
-      d(620, -540, 2, ['gerhalftrack', 'gersani', 'germp40'].concat(G7, ['mg42'])); d(640, -270, 2, ['gerhalftrack', 'gerhalftrack', 'germp40'].concat(G7, ['mg34']));
+      d(620, -540, 2, ['gerhalftrack', 'gersani', 'germp40'].concat(G7, ['mg42'])); d(650, -580, 2, ['germp40'].concat(G7, ['mg34', 'panzerfaust'])); d(640, -270, 2, ['gerhalftrack', 'gerhalftrack', 'germp40'].concat(G7, ['mg34']));
       // the 59. Division out of Best
       d(-750, -240, 2, ['gerofficer', 'germp40'].concat(V6, ['mg42'])); d(-750, -300, 2, ['germp40'].concat(V6, ['mg34', 'panzerfaust']));
     },

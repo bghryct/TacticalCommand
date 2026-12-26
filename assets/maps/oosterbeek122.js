@@ -405,13 +405,14 @@
         win: 'They have gone back along the dike and left two tanks on it. Tonight there may be more boats.',
         lose: 'The road to the ferry is cut. Nothing will cross from here, and over there they will have seen it happen.' },
       deploy: function (o) {
+    // (round 122, 26 December) Weighed anew: 154 against 64 on the field. With more in the defence the attack never had a chance, computer against computer.
         var d = put_(o);
         // the brigade's anti-tank guns had landed on the other bank: what stood in for them was two of the eight armoured cars of the Household Cavalry that had come through that
         // morning. The Germans: "about an infantry battalion with armoured vehicles" (the brigade's diary); which vehicles, and how many men at this end of the dike, is BALANCE
         d(230, -1190, 1, ['ukofficer', 'ukramc', 'uksten', 'ukpolish', 'ukpolish', 'ukpolish', 'ukpolish', 'ukpolish', 'ukbren', 'ukpiat', 'sniper']); d(330, -1170, 1, ['uksten', 'ukpolish', 'ukpolish', 'ukpolish', 'ukpolish', 'ukpolish', 'ukbren', 'ukvickers']); d(430, -1130, 1, ['uksten', 'ukpolish', 'ukpolish', 'ukpolish', 'ukpolish', 'ukbren', 'ukpiat']); d(300, -1180, 1, ['daimler', 'daimler']);
-        d(60, -1250, 1, ['ukmortar3', 'ukmortar3', 'uksten', 'ukpolish', 'ukpolish', 'ukpolish', 'ukbren']); d(-120, -1190, 1, ['uksten', 'ukpolish', 'ukpolish', 'ukpolish', 'ukpolish', 'ukbren', 'ukpiat']); d(330, -1060, 1, ['uksten', 'ukpolish', 'ukpolish', 'ukpolish', 'ukbren', 'ukpiat']); d(420, -1240, 1, ['uksten', 'ukpolish', 'ukpolish', 'ukpolish', 'ukpolish', 'ukbren']);
+        d(60, -1250, 1, ['ukmortar3', 'uksten', 'ukpolish', 'ukpolish', 'ukpolish', 'ukbren']); d(-120, -1190, 1, ['uksten', 'ukpolish', 'ukpolish', 'ukpolish', 'ukpolish', 'ukbren', 'ukpiat']);
         d(1060, -1070, 2, ['gerofficer', 'gersani', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42', 'gerengineer']); d(1080, -1180, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42', 'panzerfaust']); d(1110, -980, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']); d(1150, -1110, 2, ['panzer4', 'panzer3']);
-        d(1200, -1220, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42', 'gerhalftrack', 'gersniper']); d(1210, -1030, 2, ['germortar', 'germortar', 'gergren', 'gergren', 'pak75']); d(1130, -1260, 2, ['gerofficer', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']); d(1020, -1130, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']); d(1160, -960, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']);
+        d(1200, -1220, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42', 'gerhalftrack', 'gersniper']); d(1210, -1030, 2, ['germortar', 'germortar', 'gergren', 'gergren', 'pak75']); d(1130, -1260, 2, ['gerofficer', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']); d(1020, -1130, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']); d(1070, -1240, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']); d(1160, -960, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg42']);
       },
     }));
     // ---- the fourth: the first evening. Two battalions on two roads, whole houses, and nothing dug ------------------------------------
@@ -439,6 +440,7 @@
         win: 'The big hotel is yours, with the tables still laid for somebody else’s lunch, and the road east of it is empty as far as the railway.',
         lose: 'It is dark, and the battalion is lying along a road it should have been off two hours ago. In front there is one battalion of recruits, and it has done what it was there for.' },
       deploy: function (o) {
+    // (round 122, 26 December) Weighed anew: 107 against 58 on the field. With more in the defence the attack never had a chance, computer against computer.
         var d = put_(o);
         // the main road: B Company of the 3rd Battalion in front, headquarters and the rear company behind it
         d(-985, 478, 1, ['ukofficer', 'uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren', 'ukpiat']); d(-1010, 530, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren']); d(-1015, 420, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren']);
@@ -448,7 +450,7 @@
         d(-1060, -763, 1, ['qf6pdr']); d(-1100, -800, 1, ['uksten', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukpara', 'ukbren']); d(-1140, -760, 1, ['uksten', 'uksapper', 'uksapper', 'uksapper', 'uksapper', 'ukramc']);
         // Krafft: the crossroads at the Koude Herberg and the Sonnenberg behind it, the hotel, the village crossroads, a post on the river road. The 3rd Battalion's diary: infantry, two
         // armoured cars and heavy mortar fire; the 2nd's: the flank of a position, then hasty posts. How many men stood here of his 435 is BALANCE
-        d(-752, 470, 2, ['gerofficer', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42']); d(-705, 400, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42']); d(-760, 590, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42']); d(-640, 478, 2, ['puma', 'sdkfz222']);
+        d(-752, 470, 2, ['gerofficer', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42']); d(-705, 400, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42']); d(-640, 478, 2, ['puma', 'sdkfz222']);
         d(-560, 640, 2, ['germortar', 'germortar', 'gerss']); d(-90, 690, 2, ['gerofficer', 'gersani', 'germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42']); d(290, 790, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42']); d(60, -395, 2, ['germp40', 'gerss', 'gerss', 'gerss', 'gerss', 'mg42']);
       },
     }));
