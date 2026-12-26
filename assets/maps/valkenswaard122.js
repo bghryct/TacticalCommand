@@ -195,7 +195,12 @@
   function plain(S, p, off) {
     if (p.plan !== 'nave') return; var M = window.Structures, i, k, e, L;
     for (i = 0; i < p.runs.length; i += 3) for (k = 0; k < p.runs[i + 2]; k++) for (L = 1; L < p.f; L++) for (e = 0; e < 4; e++) { var x = p.runs[i + 1] + off + k, z = p.runs[i] + off, m = S.wallMat(x, z, L, e); if (m && S.wallKind(x, z, L, e) === M.K_WINDOW) S.setWall(x, z, L, e, m, M.K_SOLID); }
-    var b = S.bid[(p.runs[0] + off) * GRID + p.runs[1] + off]; if (CM.BARE && b) (CM.BARE[KEY] || (CM.BARE[KEY] = {}))[b] = 1;      // no shutters on a church
+    // A building's walls and roof take their colours from its number (`houseLook`, `ROOF_LOOK` in assets/structures.js), and its own number made the church a whitewashed one. It is of brick (register, NOTES 7): it gets the next number that means brick
+    // under slate (after VEGHEL's `number`). And no shutters on a church
+    var at0 = (p.runs[0] + off) * GRID + p.runs[1] + off, b = S.bid[at0], c = b; if (!b) return;
+    for (i = 0; i < 255; i++) { c = 1 + (b - 1 + i) % 255; if ((c * 2246822519 >>> 0) % 100 < 70 && ((c * 2654435761 >>> 7) % 6 === 1 || (c * 2654435761 >>> 7) % 6 === 4)) break; }
+    for (i = 0; i < p.runs.length; i += 3) for (k = 0; k < p.runs[i + 2]; k++) { var j = (p.runs[i] + off) * GRID + p.runs[i + 1] + off + k; if (S.bid[j] === b) S.bid[j] = c; }
+    if (CM.BARE) (CM.BARE[KEY] || (CM.BARE[KEY] = {}))[c] = 1;
   }
   function church(S, p, off, at, quad, tower) {
     var M = window.Structures, x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1, i, k; for (i = 0; i < p.runs.length; i += 3) { z0 = Math.min(z0, p.runs[i]); z1 = Math.max(z1, p.runs[i] + 1); x0 = Math.min(x0, p.runs[i + 1]); x1 = Math.max(x1, p.runs[i + 1] + p.runs[i + 2]); }

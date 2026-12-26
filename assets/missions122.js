@@ -1544,6 +1544,12 @@
       var want = st.str0[d] * (stay ? 0.3 : m.rules.away), off = 0;
       if (own < want && !(unopposed(game, m, d) && power(game, a) > 0)) return { team: st.broken ? 0 : a, how: 'costly', text: st.broken ? 'The column is stopped, but the ambush stayed too long to get away.' : 'The ambush is broken up on the road it was laid along.' };
       if (st.broken) game.units.forEach(function (u) { if (u.team === d && fit(u) && routeIdx(m, u.pos.x, u.pos.z).d > 55) off += wt(u); });
+      // (round 122, `colHead122`, second version) …AND IT ENDS WHEN IT IS OVER. The men to get away were counted against the ambush as it was laid: with half of them down EVERY man left had to be clear of the road, one gun
+      // that could not be moved kept a battle with four of a hundred of the column alive going for a quarter of an hour (Ponyri Station, seed 2). So: seven in ten of those still on their feet; and two minutes after it is stopped, with nobody of it left who fights.
+      if (game.colHead122 === true && st.broken) {
+        want = Math.min(want, own * 0.7);
+        if (off < want && (game.battleClock || 0) - st.broken > 120 && left - st.out[a] <= Math.max(6, st.str0[a] * 0.1)) return { team: d, how: 'ambush', text: 'The column is destroyed on the road.' };
+      }
       if ((st.broken && off >= want) || timeUp(game)) return { team: d, how: 'ambush', text: st.broken ? 'The column is stopped on the road, and the men who stopped it are away.' : 'Time. The column never got through.' };
       return null;
     },

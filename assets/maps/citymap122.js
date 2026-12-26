@@ -483,7 +483,7 @@
       try { c.landmark('block5', q[0] + off + q[2] / 2, q[1] + off + q[3] / 2, { w: alongX ? q[2] : q[3], d: alongX ? q[3] : q[2], rot: [2, 3, 0, 1][q[4]], floors: u < 0.3 ? 4 : 5, ruin: 0.55 + 0.35 * hsh(q[0], q[1], 42), seed: (q[0] * 31 + q[1] * 17) & 1023 }); } catch (e) { if (!n) console.warn('city map: tenement front: ' + e.message); }
     });
     if (S) { var a0 = performance.now(), start = []; for (var i = 0; i < C.N * C.N; i++) if (C.kind[i] === STREET && C.main[i]) { start.push((((i / C.N) | 0) + off) * c.G + i % C.N + off); if (start.length > 400) break; } CM.access(S, c.T, start); if (CM.times) CM.times.access = performance.now() - a0; }
-    CM.dress(c, C, off); if (opts.trams) CM.trams(c, C, off, opts.trams); CM.live.craters = CM.bombs(c, C, off, opts.bombs || 0); if (opts.dress) opts.dress(c, C, off);
+    CM.dress(c, C, off); if (opts.trams) CM.trams(c, C, off, opts.trams); CM.live.torn = opts.bombs > 0; CM.live.craters = CM.bombs(c, C, off, opts.bombs || 0); if (opts.dress) opts.dress(c, C, off);
   };
   /** THE RAISED LINE: brick retaining walls where the track bed stands a storey or more over the ground beside it, with a
    *  stair's gap here and there, and a deck of girders over each street that passes beneath (a floor two storeys up). */
@@ -1245,7 +1245,7 @@
     var V = CM.live, L = S.lod122; if (!V || !L || L.rw || !S.terrain.heightAt) return; var C = V.C, off = V.off, T = S.terrain; B = B || new FB(); B.n = B.ni = 0;
     (C.D.tracks || []).forEach(function (p, n) { for (var i = 2; i < p.length; i += 2) {
       var ax = cellCenter(p[i - 2] + off) - TILE * 0.5, az = cellCenter(p[i - 1] + off) - TILE * 0.5, bx = cellCenter(p[i] + off) - TILE * 0.5, bz = cellCenter(p[i + 1] + off) - TILE * 0.5; if (Math.min(ax, az, bx, bz) < -HALF + 2 || Math.max(ax, az, bx, bz) > HALF - 2) continue;
-      if (hsh(i, n, 120) < 0.06) continue; CM._track(function (x, z) { return GA(T, x, z); }, ax, az, bx, bz);
+      if (V.torn && hsh(i, n, 120) < 0.06) continue; CM._track(function (x, z) { return GA(T, x, z); }, ax, az, bx, bz);      // (pieces of track are missing only where bombs fell: OOSTERBEEK, 26 Dec)
     } });
     var g = B.geometry(); if (!g) return; var m = L.rw = new THREE.Mesh(g, S.mat); m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); S.group.add(m);
   };

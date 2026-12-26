@@ -2621,6 +2621,11 @@
     if (g.units.some(function (u) { return u.alive && u.team > 0 && areHostile(T, u.team) && inRects(K.rects, u.pos.x, u.pos.z); })) return r;
     return K.rects.map(function (q) { return Object.assign({}, q); });
   };
+  /** A CITY BATTLE OPENS AS AUTO DEPLOY LAYS IT (round 122; main, 26 Dec). The start grounds of the four cities, the posts in their houses and the guns
+   *  on the quay are given to the sections by name, and only `D.auto` reads them: the map's own list stands by the middle of each detachment, and a player
+   *  who touched nothing had another battle than the one that was judged. Every other map opens as it did. */
+  var LAID = { cologne: 1, arnhem: 1, berlin: 1, stalingrad: 1 };
+  D.opensLaid = function (g) { return !!(g.mission122 && g.mapDef && LAID[g.mapDef.city122]); };
   D.begin = function (g, o) {
     o = o || {};
     var T = g.playerTeam, M = M122(), t;
@@ -2630,6 +2635,7 @@
     rects.forEach(function (r) { box.x0 = Math.min(box.x0, r.x0); box.x1 = Math.max(box.x1, r.x1); box.z0 = Math.min(box.z0, r.z0); box.z1 = Math.max(box.z1, r.z1); });
     g.deployment = { team: T, zone: box, rects: rects, title: 'Deployment', sub: '', d122: true, onBegin: o.onBegin || null };
     g.battleActive = false; g.select([], false);
+    if (D.opensLaid(g) && !(o.reason === 'restart' && D.keptFor(g))) { try { D.auto(g, T); } catch (e) { console.warn('[Deploy122] laying the player’s force:', e); } }
     D.bringIn(g, T, rects); D.toWindows(g, T);
     openView(g, 'phase', { rects: rects, say: 'Drag a squad or a whole group to its place; on a house it goes to the windows. Then draw its order with a big arrow.' });
     frameOn(g, D.centre(g.squads.filter(function (s) { return D.sideOf(s) === T; })) || { x: (box.x0 + box.x1) / 2, z: (box.z0 + box.z1) / 2 }, T);
@@ -2685,7 +2691,7 @@
     }, true);
     var tt = GP.toggleTac; if (tt) GP.toggleTac = function () { var r = tt.apply(this, arguments); D.countersChosen(this.tacView); return r; };   // the button and Shift+T are its only callers: his own choice
     GP._updateOrderVis = function () {
-      var r = ov.apply(this, arguments), on = this.deploy122 === true && this.mode === 'play' && !this.campaign && !this.deployment;
+      var r = ov.apply(this, arguments), on = this.deploy122 === true && this.mode === 'play' && !this.deployment;      // (a campaign battle too: Shift+P opened it there, the button was missing)
       if (on !== shown) { shown = on; btn.style.display = on ? '' : 'none'; }
       if (V || this.plan122 || Art.dirty || (Art.mesh && Art.mesh.visible)) D.frame(this);
       return r;

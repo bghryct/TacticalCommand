@@ -10924,6 +10924,9 @@ const COVER_SEEK_S = 9.0;
 // (`game.beatenZone118`): see `Unit._fireEscape118` and `Unit._bzStep118`. Distances in world units, `reach` in cells.
 const FE118 = { reach: 8, cool: 1.0, legMax: 8, pad: 0.75, lee: 3, resumeMax: 90 };
 const BZ118 = { note: 2.2, fresh: 14, minN: 2, reach: 9, legMax: 10, margin: 1.5, hole: 0.12, try: 1.5 };
+/** (round 122, `outOfFire122`) sprint: times the pace of a man in a hurry (0.72 u/s; 4.5 m/s is what a loaded man does for a few seconds); near: u from the flames at which he goes;
+ *  ambient (`burn122`): times what burning grass, brush and wood take from a man on foot (6 hp a second of 90, not 12): burns were one or two in a hundred of the infantry's casualties, here a fifth to a half where a wood burned. */
+const FIRE122 = { sprint: 1.55, near: 1, ambient: 0.5 };
 const BZ_NEAR118 = [];
 // (round 119) MEN STOP WALKING INTO FIRES (`game.firePath119`, see `Game._fireDest119` and `Pathfinder.fire`). `enter`
 // and `cell` are cells of detour on a route on foot: the step INTO burning ground from ground that is not, and each
@@ -11017,6 +11020,10 @@ const SQUAD_TETHER = {
 /** (round 122, `byWay122`) How far ahead of a section the point is that its men are given when it has far to go (u): inside
  *  the tether of a `move` (22 u round a point 13 u in front of the section); and how long a way is kept, s. */
 const WAY122_REACH = 26, WAY122_KEEP = 45;
+/** (round 122, `pace122`) A march and not yet an approach: this far from where the section is going (u), nobody known to be this near (u, seen in the last 30 s); a man is left lying this long after he was shot at (s). */
+const MARCH122_FAR = 60, MARCH122_FOE = 60, MARCH122_CALM = 15;
+/** (round 122, `assaultOver122`) An assault that has not come nearer for this long is over (s), and for this long when it is under fire. */
+const ASSAULT122_STUCK = 45, ASSAULT122_FIRE = 120;
 
 
 // ---------------------------------------------------------------------------
@@ -38436,7 +38443,7 @@ class Unit {
       // `_resting` is a weapons team taking a breather before it is blown —
       // see REST_AT. It sits in `grounded` with the others so that every layer
       // that can order a move is answered the same way.
-      const grounded = (this._pinned() || this._fatigued() || this._resting || this._cc().move <= 0.01) && !(this._rush122 && (this.game.drill122 === true || this.game._ord122 > 0) && window.Buildings122.rushing(this));   // (round 122) the rush
+      const grounded = (this._pinned() || this._fatigued() || this._resting || this._cc().move <= 0.01) && !(this._rush122 && (this.game.drill122 === true || this.game._ord122 > 0) && window.Buildings122.rushing(this)) && !(this.game.outOfFire122 === true && this._fireLeg122());   // (round 122) the rush; the way out of a fire
       if (!grounded && this.digT <= 0 && !this.garrison) this._updateMove(dt);   // pinned / blown / cowering / digging / garrisoned = grounded
     }
     if (!this.garrison) { this._separate(dt); this._clearLane(dt); }
@@ -40959,6 +40966,9 @@ class Unit {
         const sx = worldToCell(this.pos.x + ox * k / nS), sz = worldToCell(this.pos.z + oz * k / nS);
         if (inGrid(sx, sz) && B[sz * GRID + sx] === 1) thru++;
       }
+      if (g.outOfFire122 === true && !edge) for (let k = -2; k <= 2 && !edge; k++) for (let j = -2; j <= 2; j++) {      // (round 122) twelve metres clear of it: the front was on him again in two seconds
+        if (inGrid(gx + j, gz + k) && B[(gz + k) * GRID + gx + j] === 1) { edge = 0.7; break; }
+      }
       const s = d + thru * TILE * 0.5 * 3 + (b === 2 ? 2 : 0) + edge * 3 - Math.min(cov, 0.6) * 4 - (d > 0.01 ? (ox * tdx + oz * tdz) / d : 0) * 1.5;
       if (s < bs) { bs = s; best = { x: wx, z: wz }; }
     }
@@ -40968,6 +40978,10 @@ class Unit {
     const out = f.r + 2.5;
     return { x: clamp(f.x + dx / L * out, -HALF + 2, HALF - 2), z: clamp(f.z + dz / L * out, -HALF + 2, HALF - 2) };
   }
+  /** (round 122, `outOfFire122`, main) A PINNED MAN LEAVES A FIRE. He had his way out since round 118 (`_fireEscape118`: up, at a run, at full speed) and never took a step of it: `Unit.update`
+   *  does not move a man who is pinned, blown or cowering, and the flames themselves pin him again every third of a second. Traced in the bench: four seconds on one spot, path in hand, till
+   *  he was dead; 65 of 72 men lying pinned in three fires died of it. Fire is the one thing that gets a pinned man up (it is what flame-throwers were for). Not a stunned one. */
+  _fireLeg122() { return !!(this._fe118 && this._fe118.leg && this.path.length) && this.ccState !== 'stunned' && !this.downed; }
   /** True while he is on his way out of a fire (nobody else may empty that path). Once out: an AI man is the AI's
    *  again; the player's man fights from there and, once the ground of his order is not burning (or after
    *  `FE118.resumeMax` s), goes back to it — his path's end, or the spot he was told to hold, in his own posture. */
@@ -44409,6 +44423,7 @@ class Unit {
     // (round 118) …but a man whose ground is burning runs: a cowering man's `move` is 0 and a pinned man's 0.35, so
     // with the flames on him he did not leave however he was pathed (`game.fireEscape118`, `_fireEscape118`)
     if (this._fe118 && this._fe118.leg && (this.game.fireEscape118 === true || this.game.fireOrder118 !== false)) condMul = Math.max(condMul, 1);
+    if (this.game.outOfFire122 === true && this._fe118 && this._fe118.leg) condMul *= FIRE122.sprint;      // (round 122) at a sprint: a grass fire's front does 1.5 to 2 m/s, he did 2.9
     if (this._rush122 && (this.game.drill122 === true || this.game._ord122 > 0) && window.Buildings122.rushing(this)) condMul = Math.max(condMul, 0.85) * window.Buildings122.sprint(this);   // (round 122) up with his section, short of the wall he is running for, and at a sprint
     if (this._fatigued()) condMul *= 0.35; else if (this.fatState === 'Winded') condMul *= 0.78;
     if (this.posture === 'prone') condMul *= 0.35;                                         // crawling on your belly
@@ -56763,6 +56778,10 @@ class Game {
       const live = u => u.alive && !u.downed && u._assault;
       a.units = a.units.filter(live); a.A = a.A.filter(live); a.B = a.B.filter(live);
       if (!a.units.length) { a._dead = true; continue; }
+      if (this.assaultOver122 === true && this._assaultStuck122(a)) {      // (round 122) it does not get on: back to the section
+        for (const u of a.units) { u._assault = null; u.explicit = false; u._lastOrderT = -99; u._setPosture('defend'); }
+        a._dead = true; continue;
+      }
       // (round 119) playerAssault119: at the house (a man at its wall: `_atHouse119`), the
       // bound gives way to the clear: nobody bounds onto a point inside four walls
       if (a.house119 && this.playerAssault119 === true && this._atHouse119(a)) {
@@ -58374,6 +58393,8 @@ class Game {
     if (rec.issue === false && !opts.force) return;
     const men = opts.men || rec.live;
     if (!men.length) return;
+    const far122 = this.pace122 === true && !opts.force && !opts.back && this._farMarch122(rec, x, z);      // (round 122) the approach is marched, on their feet
+    if (far122 && rec.sq.task === 'Working round (unseen)') rec.sq.task = 'Marching up';
     const by122 = this.byWay122 === true && !opts.back ? this._wayAim122(rec, x, z) : null;      // (round 122) far to go: by the way that exists, a reach at a time
     if (by122) { x = by122.x; z = by122.z; opts = Object.assign({}, opts, { len: Math.min(opts.len || AICFG.boundLen, WAY122_REACH) }); }
     const t = rec.sq._task;
@@ -58396,6 +58417,7 @@ class Game {
       // (round 111) a routed man is nobody's to form up: he is running for the
       // rear (`_aiReact`), and a bound leg walked him back at the enemy
       if (u.ccState === 'routed' && this.rout111 !== false) return;
+      if (far122) this._marchUp122(u);
       if (u.path.length && !opts.force) return;             // he is already on his leg
       if (opts.back && ((u._bound && u._bound.back === opts.back) || (u.path.length && u._backLeg122 === u.path && u._backT122 === opts.back))) return;   // …or on the leg back that this withdrawal gave him, or next in line for it
       // A blown man is not ordered anywhere, and a winded one is not ordered to
@@ -58405,6 +58427,7 @@ class Game {
       if (u.fatState === 'Fatigued') return;
       let mode = opts.mode;
       if (mode === 'fast' && u.fatState === 'Winded') mode = 'normal';
+      if (far122 && mode === 'sneak') mode = null;
       const s = slots[i % slots.length] || { x, z };
       // ARMOUR MARCHES; IT DOES NOT SCUTTLE — TRIED TWICE, NOT KEPT.
       //
@@ -58479,6 +58502,37 @@ class Game {
     if (i >= n && hyp(bx - x, bz - z) > 15) w.t = Math.min(w.t, now - WAY122_KEEP + 5);      // the end of a way that was cut short
     w.aim = { x: bx, z: bz }; w.at = now;
     return w.aim;
+  }
+  /** (round 122, `pace122`) THE APPROACH IS MARCHED, ON THEIR FEET. "Working round (unseen)" sent a section sneaking to its assembly area from wherever it stood, and a man who
+   *  lies down where there is nothing to get behind (`_hugCoverOne`) crawls every leg he is given afterwards; at Nijmegen half of the time the attack was moving it was on its
+   *  belly, two units a minute, with six hundred metres to go and nobody near (seed 732: a hundred units in 1,400 s). So with more than 240 m to go, and no enemy known within 240 m of the
+   *  section, it walks; the crawl and the sneak are for the last stretch and for ground under fire (round 111: men stood up on mortared ground died of it). */
+  _farMarch122(rec, x, z) {
+    if (hyp(x - rec.cx, z - rec.cz) <= MARCH122_FAR || !rec.live.length) return false;
+    const sq = rec.sq, q = sq._march122, now = this.time;
+    if (q && now >= q.t && now - q.t < 1) return q.on;
+    const on = !this._knownFoeNear(rec.live[0].team, rec.cx, rec.cz, MARCH122_FOE, 30);
+    if (q) { q.t = now; q.on = on; } else sq._march122 = { t: now, on };
+    return on;
+  }
+  /** …this man: up, and at a walk. Not one who is under fire or was a moment ago, nor who was told to lie down, nor the player's own. */
+  _marchUp122(u) {
+    if (u.def.vehicle || u._toldProne122 || u.suppState !== 'Normal' || u.suppression >= AICFG.calmSupp) return;
+    if (u._attackedT !== undefined && this.time - u._attackedT >= 0 && this.time - u._attackedT < MARCH122_CALM) return;
+    if ((this.fpv && this.fpv.unit === u) || (u.team === this.playerTeam && !u._autoFree())) return;
+    if (u.posture === 'prone') { u.posture = 'normal'; u._proneReflex = false; u._downNoCover = false; }
+    if (u.moveMode === 'sneak' && u.path.length) u.moveMode = 'normal';
+  }
+  /** (round 122, `assaultOver122`, OFF) AN ASSAULT THAT DOES NOT GET ON IS OVER. It ended only with every man of it on the objective: men whose next bound leads into a wall or the
+   *  river, or whose mates are elsewhere, stayed in it for the rest of the battle, thirty questions for a way in a second, out of reach of every other order, and the section behind them
+   *  waited (Nijmegen, seed 732: two men of T1-2-1, from 720 s to the end). No nearer for three quarters of a minute, two minutes under fire: they are handed back to their
+   *  section. What the player ordered himself goes on until he says otherwise. */
+  _assaultStuck122(a) {
+    let d = 0, hot = false;
+    for (const u of a.units) { d += dist2(u.pos, a.obj); if (u._playerAssault) return false; if (u.suppression >= AICFG.calmSupp || (this.time - (u._attackedT === undefined ? -99 : u._attackedT)) < 10) hot = true; }
+    d /= a.units.length;
+    if (a.near122 === undefined || d < a.near122 - 1.5 || a.n122 !== a.units.length) { a.near122 = d; a.n122 = a.units.length; a.nearT122 = this.time; return false; }
+    return this.time - a.nearT122 > (hot ? ASSAULT122_FIRE : ASSAULT122_STUCK);
   }
   /** Is the straight line shut to a man on foot: water, or anything he cannot stand on, for 18 m and more, or a step he cannot climb? */
   _lineShut122(x0, z0, x1, z1) {
@@ -72967,7 +73021,7 @@ class Game {
       if (!el) {
         el = L[i] = document.createElement('div');
         el.className = 'mortRng';
-        el.style.cssText = 'position:fixed;z-index:150;pointer-events:none;display:none;white-space:nowrap;'
+        el.style.cssText = 'position:fixed;z-index:15;pointer-events:none;display:none;white-space:nowrap;'   // (round 122) over the field and the map, under every bar and panel: at 150 it covered the deployment bar
           + 'font:bold 12px ui-monospace,Menlo,Consolas,monospace;color:#ffd23a;text-shadow:0 0 3px #000,0 0 2px #000';
         document.body.appendChild(el);
       }
@@ -76515,7 +76569,10 @@ class Game {
         }
         for (const u of near) {
           if (!u.alive || u.embarkedIn) continue;
-          if (dist2(u.pos, f) > f.r) continue;
+          if (dist2(u.pos, f) > f.r) {      // (round 122, `outOfFire122`) nobody waits for the flames to touch him: a front coming within four metres gets him up
+            if (this.outOfFire122 === true && dist2(u.pos, f) < f.r + FIRE122.near && !u.def.vehicle && !u.downed && !u.garrison && !u.dugin && !(u._fe118 && u._fe118.leg)) u._fireEscape118(f);
+            continue;
+          }
           if (this.flame122 === true && !u.def.vehicle && window.Buildings122.flameCut(this, u, f.x, f.y + 0.2, f.z) <= 0) continue;   // (round 122) a floor or a wall between
           // A VEHICLE KEEPS AN EXPOSURE ACCOUNT, a man just burns. See
           // `Unit._soakFire` for why those cannot be the same tick.
@@ -76523,7 +76580,7 @@ class Game {
           // (round 122, `burn122`) HE BURNS IN ONE FIRE AT A TIME. A burning wood is a fire a tree, and a man between four of them was burned four times over, with four chances
           // a tick of his clothes catching: 38 of the 80 a battalion lost at Neerpelt burned in one pine wood, most of them inside two seconds. Burning fuel (a jet) always counts.
           if (this.burn122 === true) { if (!(f.jetT > 0) && this.time - (u._fireHit122 == null ? -9 : u._fireHit122) < 0.33 && this.time >= u._fireHit122) continue; u._fireHit122 = this.time; }
-          u.takeDamage(f.dps * 0.35, f.src || null, { flame: true, ambient: !(f.jetT > 0) });
+          u.takeDamage(f.dps * 0.35 * (this.burn122 === true && !(f.jetT > 0) && !f.src ? FIRE122.ambient : 1), f.src || null, { flame: true, ambient: !(f.jetT > 0) });
           u.applySuppression(0.14);                          // fire shocks troops
           // A MAN IN A FIRE GETS OUT OF IT. Nothing moved him: a section lying
           // in grass that caught stayed in it until its orders happened to
@@ -76535,7 +76592,7 @@ class Game {
           // and running, the leg kept until he is out, and the player's order kept and resumed (`_fireEscape118`).
           // `game.fireOrder118` (default ON): the same for the men a HUMAN drives, whatever the AI switch says —
           // the old flee below took them off their order for good (`hold = false`, `explicit = false`)
-          if (this.fireEscape118 === true || this.burn122 === true || (this.fireOrder118 !== false && u.team === this.playerTeam && !u._underAI())) {      // (round 122, `burn122`) up and out at a run, whoever leads him
+          if (this.fireEscape118 === true || this.burn122 === true || this.outOfFire122 === true || (this.fireOrder118 !== false && u.team === this.playerTeam && !u._underAI())) {      // (round 122, `burn122`) up and out at a run, whoever leads him
             if (u.alive && !u.downed && !u.garrison && !u.embarkedIn) u._fireEscape118(f);
           }
           else if (this._fireFlee !== false && u.alive && !u.downed && !u.garrison && this.time - (u._fireFleeT || -99) > 2.5) {
@@ -79998,7 +80055,7 @@ Game.prototype.garrison122 = false;   // (round 122, INTEGRATE2) a garrison figh
 Game.prototype.shellFirst122 = false;   // (round 122, INTEGRATE2) in the attack on a last stand no held house is rushed before the guns have shelled it; where none can reach it within two minutes, under machine-gun fire and smoke (assets/missions122.js, `ready`)
 Game.prototype.breakOff122 = false;   // (round 122, INTEGRATE2) in the attack on a last stand a rush that has lost a third stops, goes back under cover, and the house is shelled first (assets/missions122.js, `breakOff`)
 Game.prototype.wayIn122 = false;   // (round 122, INTEGRATE2) in the attack on a last stand a section goes by the backs: the way his windows see least of, smoke on what is left, the start line where the last of it begins
-Game.prototype.crewRear122 = false;   // (round 122, INTEGRATE2) a crew that has left its tank stays in the rear on the computer's side as well: no assault, no chase, no march to the noise (`_aiDoctrineFor`, `Unit._aiReact`)
+Game.prototype.crewRear122 = true;    // ON (26 Dec, main's word, after a staged battle: 11 of 11 crewmen alive and to the rear of their tanks, 0 of 11 without it) (round 122, INTEGRATE2) a crew that has left its tank stays in the rear on the computer's side as well: no assault, no chase, no march to the noise (`_aiDoctrineFor`, `Unit._aiReact`)
 Game.prototype.stayIn122 = false;     // (round 122, main) a garrison does not leave its house by itself while the enemy is about (`Unit._keepsIn122`), and the player's on Auto gets its windows (`_udGarrison119`)
 Game.prototype.ownWin122 = false;     // (round 122, main) the computer's men change windows within their own house, to one that sees the enemy, or not at all (`Deploy122.side`)
 Game.prototype.posts122 = null;       // (round 122, DEPLOY) the men the player put at a post before the battle (`Deploy122.post`); null = none
@@ -80033,12 +80090,14 @@ Game.prototype.recon122 = false;     // (round 122, MISSIONS) half of a reconnai
 Game.prototype.startLine122 = false; // (round 122, MISSIONS) an attack begins at most 130 u (520 m) from the defender's front, not where the map's old lists stood (`startLine`)
 Game.prototype.mainEffort122 = false; // (round 122, MISSIONS) an attack goes for the main objective and what lies on the way to it, not for the nearest flag (`nextGround`)
 Game.prototype.pace122 = false;      // (round 122, MISSIONS) a plain walk winds nobody: the run, the climb, the crawl and the water do (`_walkCost122`)
-Game.prototype.byWay122 = false;     // (round 122, MISSIONS) a section with far to go gets legs its tether allows, and goes over the bridge and not at the river (`_wayAim122`)
+Game.prototype.assaultOver122 = false;     // (round 122, MISSIONS) an assault that has come no nearer for 45 s (120 s under fire) ends, its men go back to their section (`_assaultStuck122`)
+Game.prototype.byWay122 = true;      // ON (main, 26 Dec 09:45 UTC: sections standing still with over 60 u to go 14.8 % > 0.0 %; its mark for the step was missed, +9 %, +1.5 % per 100 men on the field). (round 122, MISSIONS) a section with far to go gets legs its tether allows, and goes over the bridge and not at the river (`_wayAim122`)
 Game.prototype.interval122 = false;  // (round 122, main) sections on the march keep fifty metres between them (assets/missions122.js, `keepGap`)
 Game.prototype.openFire122 = false;  // (round 122, main) an arrow's next place is never one that burns (assets/deploy122.js, `openNear`)
-Game.prototype.boneCull122 = false;  // (round 122, main) first person: the bones of the men outside the picture are not filled in again (`bonesOfTheSeen`)
-Game.prototype.fpvSlice122 = false;  // (round 122, main) first person: who can be seen down the sight is asked of a third of the enemies a frame (`_fpvDirectSight`)
+Game.prototype.boneCull122 = true;   // ON (main, 26 Dec 08:33 UTC: 0 of 640,000 pixels differ). (round 122, main) first person: the bones of the men outside the picture are not filled in again (`bonesOfTheSeen`)
+Game.prototype.fpvSlice122 = true;   // ON (main, 26 Dec 08:33 UTC: Grave 24.3 > 22.1 ms a frame, Village 12.1 > 10.4, by turns). (round 122, main) first person: who can be seen down the sight is asked of a third of the enemies a frame (`_fpvDirectSight`)
 Game.prototype.colHead122 = false;  // (round 122, main, OOSTERBEEK's find) an ambushed column marches in the order it stands in on the road, the furthest ahead first (`doColumn`)
+Game.prototype.outOfFire122 = false;  // (round 122, main) a pinned man walks the way out of a fire that he has been given (`_fireLeg122`), whoever leads him
 Game.prototype.burn122 = false;     // (round 122, main) a man burns in one ground fire at a time, gets out of it at a run whoever leads him, and wool does not catch at once (`_updateFires`)
 Game.prototype.clearKeep122 = true;  // (round 122, main) the player's "Clear building" is kept: by men in a stack at an inner door and by men who broke and rallied (`stepSim`, `_pOrdOut`); it never touches a battle nobody plays
 Game.prototype.waves122 = false;     // (round 122, MISSIONS) an attack is brought up to three (two) to one in waves, the player's too (`waves`)
