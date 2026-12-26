@@ -118,11 +118,26 @@
     });
     B.hang(S, '_via');
   }
+  /** THE ROADWAY OF THE TWO BRIDGES IN SETTS, as the quays have it: the landmark's own deck is one flat grey. The carriageway between the pavements once more, in the ground's own material, every
+   *  point with the data of some paved cell of the town; left out where the western side has fallen in. Drawing only. That it was paved with setts is a GUESS: no source here says what lay on it. */
+  function paving(S) {
+    var T = S.terrain, m = T && T.mesh, A = m && m.geometry && m.geometry.attributes, rw = S.lod122 && S.lod122.rw, G = GRID, Y = TYPE.cobble, from = [], L = window.Landmarks122; if (!A || !A.splatA || !rw || rw._pave || !L || !L.list) return;
+    for (var g = G + 1; g < G * G - G - 1 && from.length < 400; g += 7) { for (var q = 0, ok = true; q < 9 && ok; q++) ok = T.type[g + (q % 3 - 1) + (((q / 3) | 0) - 1) * G] === Y; if (ok) from.push(g); } if (from.length < 20) return;
+    var P = [], F = [], I = [], X = [5.85, 8.9, 11.95, 15, 18.05, 21.1, 24.15], n = 0;
+    L.list.forEach(function (r, no) {
+      if (r.id !== 'moltke_bridge' || r.S !== S || !r.opts.paved) return; var th = -r.turn * Math.PI / 180, c = Math.cos(th), s = Math.sin(th), y = Math.max((T.waterY === undefined ? 0 : T.waterY) + 0.375, +r.opts.deckH * HSCALE) + 0.004, n0 = n, k, i;
+      for (k = 0; k <= 28; k++) for (i = 0; i < 7; i++) { var a = X[i] - 15, b = -1 + k * 80 / 28 - 39; P.push(r.mid[0] + (a * c - b * s) * 0.25, y, r.mid[1] + (a * s + b * c) * 0.25); F.push(from[(hsh(i + no * 9, k, 41) * from.length) | 0]); n++; }
+      for (k = 0; k < 28; k++) for (i = 0; i < 6; i++) { if (i < 2 && r.ruin > 0.2 && k > 4 && k < 10) continue; var v = n0 + k * 7 + i; I.push(v, v + 7, v + 1, v + 1, v + 7, v + 8); }
+    });
+    if (!n) return; var geo = new THREE.BufferGeometry(); Object.keys(A).forEach(function (name) { var w = A[name].itemSize, src = A[name].array, o = new src.constructor(n * w); for (var v = 0; v < n; v++) for (var q = 0; q < w; q++) o[v * w + q] = name === 'position' ? P[v * 3 + q] : name === 'normal' ? (q === 1 ? 1 : 0) : src[F[v] * w + q]; geo.setAttribute(name, new THREE.BufferAttribute(o, w, A[name].normalized)); });
+    geo.setIndex(I); geo.computeBoundingSphere(); var M = rw._pave = new THREE.Mesh(geo, m.material); Object.defineProperty(M, 'material', { get: function () { return m.material; }, set: function () { } }); M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); rw.add(M);
+    var gone = function () { rw.geometry.removeEventListener('dispose', gone); geo.dispose(); }; if (rw.geometry.addEventListener) rw.geometry.addEventListener('dispose', gone);
+  }
   if (CM.BARE) CM.BARE.berlin = true;                                              // no shutters: a tenement of the Moabit had none
   var tracks = CM.railway; CM.railway = function (S) {
     tracks.call(CM, S); var V = CM.live; if (!V || V.key !== 'berlin') return;
     // (flush: the country past the edge copies the ground's colours, and the last of them, `drawn`, must be in them)
-    var mk = function () { if (CM.live.edge && S.terrain && S.terrain.flush) S.terrain.flush(); quays(S, V.C, V.off); viaduct(S, V.C, V.off); }; if (window.cosmeticScope) window.cosmeticScope(mk); else mk();
+    var mk = function () { if (CM.live.edge && S.terrain && S.terrain.flush) S.terrain.flush(); quays(S, V.C, V.off); viaduct(S, V.C, V.off); paving(S); }; if (window.cosmeticScope) window.cosmeticScope(mk); else mk();
   };
 
   // ---- barricades, wrecks, the crossings of the cutting ---------------------------------------------------------------------
@@ -176,11 +191,22 @@
     T._drawOv120 = I.length ? { idx: Int32Array.from(I), was: Uint8Array.from(W), to: Uint8Array.from(O) } : null; T.colorsDirty = true;
   }
 
+  /** WHAT GROWS, sown by hand. Left to itself the page sows heather on `heath` and bracken on `pinefloor`, and the eastern front's plants make feather grass of the one: a grass of the steppe,
+   *  and it shone white before the Reichstag. At the end of April 1945 that square is churned earth, and between the stumps of the Tiergarten there is low trodden grass. Nothing else: a cell
+   *  that has a plant and no density is bare, and neither the sowing nor the flora touches it again. */
+  function sow(c, C, off) {
+    var f = window.game && window.game.foliage, F = window.Foliage, T = c.T, G = c.G, Y = TYPE, p = F && F.byId && F.byId('clover'); if (!f || !f.kind || !f.dens || !p) return;
+    for (var z = 0; z < N; z++) for (var x = 0; x < N; x++) {
+      var g = (z + off) * G + x + off, t = T.type[g], w = t === Y.roughgrass ? 0.62 : t === Y.pinefloor ? 0.40 : t === Y.heath ? 0.34 : 0, v = clump(x, z, 4.5, 15); if (!w && t !== Y.mud && t !== Y.rubble && t !== Y.drygrass) continue;
+      f.kind[g] = p.index + 1; f.dens[g] = w && v > 0.40 ? Math.round(255 * w * Math.min(1, (v - 0.40) * 2.4) * (0.7 + 0.3 * hsh(x, z, 16))) : 0;
+    }
+  }
+
   function lay(c) {
     var C = CM.open('berlin'); if (!C) { console.warn('Berlin: no data (assets/maps/berlin122.data.js, built by tools/citymap122/berlin)'); return; }
-    C.main = C.main0 || (C.main0 = C.main);
+    C.main = C.main0 || (C.main0 = C.main); C.D.landmarks.forEach(function (q) { if (q.id === 'moltke_bridge') q.opts.paved = true; });
     var was = { ground: CM.ground, line: CM.line, _roof: CM._roof }; CM.ground = function (c2, C2, off) { was.ground(c2, C2, off); repaint(c2, C2, off); };
-    var dress0 = dress, dressed = function (c2, C2, off) { dress0(c2, C2, off); drawn(c2, C2, off); };      // last: the crossings of the cutting and the craters are laid by then
+    var dress0 = dress, dressed = function (c2, C2, off) { dress0(c2, C2, off); sow(c2, C2, off); drawn(c2, C2, off); };      // last: the crossings of the cutting and the craters are laid by then
     CM.line = function () { return 0; };                                           // every house is the survey's: no other fronts along the streets
     CM._roof = function (S, cells, on, f, style, gone, r) { return style === 'flat' ? was._roof(S, cells, on, f, style, gone, r) : roof(S, cells, on, f, gone); };
     try { CM.lay(c, 'berlin', { bombs: 60, edge: true, dress: dressed, trams: [[-640, 437, -13], [-420, 288, -44], [238, 330, 92], [120, 424, 15], [170, -72, 9]].map(function (t) { return [(t[0] - X0) / 6, (Y1 - t[1]) / 6, t[2]]; }) }); } finally { for (var k in was) CM[k] = was[k]; }
@@ -228,11 +254,13 @@
         // Reichstag"). Of the 139 windows that look on to a quarter of the bridge and more the assault guns see 91 to 94 from there, from the station yard
         // they saw none; the field gun, 60 m behind them, 84. Both stand beside the one lane by which the 8.8 cm on the square sees the quay
         // (.claude/wip122/berlin/drivers/quay_map.js; the placing by the mission itself: .claude/wip122/berlin/quay/place_off.js).
-        1: [r(-414, 378, -346, 440), r(-820, 420, -602, 632), Object.assign(r(-542, 410, -488, 464), { who: 'ISU-152', face: 0.42 }), Object.assign(r(-584, 470, -530, 524), { who: 'ZiS-3', face: 0.3 })],
+        1: [r(-414, 388, -346, 440), r(-820, 420, -602, 632), Object.assign(r(-542, 410, -488, 464), { who: 'ISU-152', face: 0.42 }), Object.assign(r(-584, 470, -530, 524), { who: 'ZiS-3', face: 0.3 })],
+        // (main, 26 Dec: south of y 200 in the Ministry, and north of y 388 on the corner: with y 230 and 378 a man was hit in the first twenty seconds on six seeds
+        // of six, by a machine gun at the Ministry's north-eastern windows and from the Reichstag, 624 m off; now on one of six. `.claude/wip122/main/start/MARKS.md`)
         // The Ministry's southern and western rooms: no window there sees the start ground, while from the north-eastern corner an MG 42 hit the
         // first man after a second and a half (what is left of the house lies between the two sides); the Opera and the Zelten; the square up to the
         // Reichstag's own front (a gun in the strip north of that sees the corner quarter); the government quarter and the Gate; the Tiergarten
-        2: [r(-482, 142, -412, 230, true), r(-600, -90, -484, 110, true), r(-480, -90, 62, 64, true), r(62, -400, 330, 60, true), r(-480, -330, 90, -90)],
+        2: [r(-482, 142, -412, 200, true), r(-600, -90, -484, 110, true), r(-480, -90, 62, 64, true), r(62, -400, 330, 60, true), r(-480, -330, 90, -90)],
       },
       // WHO FOUGHT HERE: 130 men and 7 tanks and assault guns against 45 and two StuG (main, 25 Dec: two to three attackers for each defender of a
       // held town; it was 102 against 78, and the attack took one to three of seven). The sources give about a thousand men in and round the
@@ -266,7 +294,7 @@
       d(-700, 520, 1, men(17, 'sovrifle', 1, 'sovppsh', 3, 'sovsapper')); d(-404, 398, 1, men(2, 'sovofficer', 1, 'sovppsh', 2, 'sovsanin', 1, 'sovsniper')); d(-656, 500, 1, ['zis3']);
       d(-634, 444, 1, ['isu152', 'isu152']); d(-664, 462, 1, ['is2', 'is2']); d(-640, 524, 1, ['t3485', 't3485', 't3485']);
       // Himmler's House; the Reichstag; the Opera; the gun on the square; the Gate; the StuG by the Reichstag's corner
-      d(-440, 210, 2, men(1, 'gerofficer', 1, 'gersani', 1, 'germp40', 2, 'mg42', 9, 'gerss'));
+      d(-440, 186, 2, men(1, 'gerofficer', 1, 'gersani', 1, 'germp40', 2, 'mg42', 9, 'gerss'));
       d(-8, 0, 2, men(2, 'germp40', 1, 'gersani', 2, 'mg42', 5, 'gerss', 2, 'gervolks', 1, 'schreck', 1, 'gersniper'));
       d(-540, 6, 2, men(1, 'germp40', 1, 'mg34', 2, 'panzerfaust', 8, 'gervolks')); d(-142, 40, 2, ['flak88']);
       d(80, -190, 2, men(1, 'germp40', 1, 'mg34', 2, 'panzerfaust')); d(64, 10, 2, ['stug']); d(-20, -70, 2, ['stug']);

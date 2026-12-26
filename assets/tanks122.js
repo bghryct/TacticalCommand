@@ -352,11 +352,21 @@
     if (t.kind === 'fire' || t.kind === 'move' || t.kind === 'bound') return {};
     return t.kind === 'hold' && t.m122 && (t.label === 'behind the infantry' || t.label === 'waiting for the infantry') ? {} : null;
   }
+  /** Is this a section of the second echelon, and has nobody let it go yet? (`_commandSide` (0) holds it in its place until then.) */
+  function waits(g, L, S) {
+    var c = g._cmds && g._cmds[L.T], n = 0; if (g._echelonHold === false || (c && c._echGo)) return false;
+    for (var i = 0; i < S.live.length; i++) if (S.live[i]._echelon) n++;
+    return n * 2 >= S.live.length;
+  }
   /** The section of riflemen it goes with: of the group it was told to follow, else of the side; the nearest, shared out among the
    *  tanks, one that is fighting before one that is not. Kept while it lasts. */
   function infantry(g, L, rec, q, o) {
     var own = o.o ? o.o.group.squads : null, C = L.foot.filter(function (S) { return S.sq !== rec.sq && (!own || own.indexOf(S.sq.uid) >= 0); }), best = null, bk = 1e9;
     if (!C.length && own) C = L.foot.filter(function (S) { return S.sq !== rec.sq; });
+    // (`follow122`) NOT A SECTION THAT WAITS TO BE SENT IN. The second echelon stands in its assembly area for minutes, near where the tanks begin,
+    // and the nearest section was one of those: at Stalingrad three assault guns stood behind a platoon in reserve for eight minutes, "covering the
+    // street", while the leading companies crossed to the houses without them. Armour goes with those who lead (FM 17-36; Sturmgeschuetze by rule).
+    if (g.follow122 === true && !own) { var led = C.filter(function (S) { return !waits(g, L, S); }); if (led.length) C = led; }
     C.forEach(function (S) {
       var d = o.at ? hy(S.cx - o.at.x, S.cz - o.at.z) : hy(S.cx - rec.cx, S.cz - rec.cz), n = 0, hot = false;
       if (d > 140) return;

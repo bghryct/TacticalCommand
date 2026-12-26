@@ -2218,10 +2218,98 @@
     var items = S.map(function (s) { var c = s._at122 && houseAt(V.g, s._at122.x, s._at122.z) ? s._at122 : D.centre([s]), o = optsOf(s, c.x, c.z, Math.atan2(p.x - c.x, p.z - c.z), s._at122 ? s._at122.lvl : -1); return { sq: s, x: c.x, z: c.z, o: o }; });
     putDown(items, 'the turn');
   }
+  /** (round 122, `autoOpen122`) NOBODY ON ANYBODY, NOBODY SHUT IN. The engagements lay a side section by section and disperse its men without looking where the next section's stand: nine pairs of men on one cell at Son,
+   *  twelve at Berlin, two riflemen in a yard without a gate at Cologne. Each such man goes to the nearest free place, a room of his own house first; who sits at a window stays. */
+  function tidy(g, T) {
+    var O = D.openGround(g), S = g.structures, R = D.zones(g, T), n = 0, bad = [], foot = g.units.filter(function (u) { return u.alive && u.team === T && !u.embarkedIn && !isHull(u) && u._strSpot == null && !u.garrison && !(u.lvl > 0); }), used = occupiedCells(g, foot);
+    foot.forEach(function (u) {
+      var x = worldToCell(u.pos.x), z = worldToCell(u.pos.z), i = z * GRID + x, room = !!(S && S.any && S.has(x, z) && S.insideAt(x, z, 0) > 0.2);
+      if (used.has(i) || (R && !inRects(R, u.pos.x, u.pos.z)) || (!room && !standable(O, i, R))) bad.push([u, room]); else used.add(i);
+    });
+    bad.forEach(function (q) {
+      var u = q[0], c = null, dug = u.dugin, p = u.posture, h = u.hold, B = q[1] && window.Buildings122 ? window.Buildings122.buildingAt(u.pos.x, u.pos.z, 0) : null, bd = Infinity;
+      if (B && !B.prop && (!R || inRects(R, B.cx, B.cz))) B.cells.forEach(function (e) { var d = hy(cellCenter(e.x) - u.pos.x, cellCenter(e.z) - u.pos.z); if (d < bd && !used.has(e.z * GRID + e.x) && S.insideAt(e.x, e.z, 0) > 0.35 && g.pathfinder.passable(e.x, e.z)) { bd = d; c = e; } });      // a room of the same house first
+      if (!c) c = nearCell(g, O, u, u.pos.x, u.pos.z, used, R, 14); if (!c) return;
+      used.add(c.z * GRID + c.x); putMan(g, u, cellCenter(c.x), cellCenter(c.z), 0, u.face); if (dug) D.digMan(g, u); u.posture = p; u.hold = h; n++;
+    });
+    return n;
+  }
+  D.tidy = tidy;
+  /** An engagement's own placing (`Missions122.autoDeploy`), and tidied; where the setup had more men at windows and in cover than it (Son's dike: 110 against 107) the setup's stays. */
+  function layEngaged(g, T, M) {
+    if (D.opensLaid && D.opensLaid(g)) { M.autoDeploy(g, T); tidy(g, T); return true; }      // the four cities open as Auto deploy lays them, whatever the count says (CITY-A)
+    var was = g.squads.filter(function (s) { return D.sideOf(s) === T && menOf(s).length; }).map(function (s) { return squadRec(s); }), n = inCover(g, T);
+    M.autoDeploy(g, T); tidy(g, T);
+    if (inCover(g, T) < n) { was.forEach(function (q) { squadBack(g, q); }); tidy(g, T); }
+    return true;
+  }
+  /** (round 122, `autoOpen122`) A STANDARD BATTLE'S FORCE, LAID IN ONE ASKING, so that it does not matter where they stood: the opening and the button give the same field. WHO STANDS WELL STAYS: a
+   *  group whose men are at windows, in their holes or behind something already is where the map's author wanted it (a defence mostly is). The others: the rifle groups abreast at the front of the zone and the rest behind,
+   *  as before; who defends holds and has dug in, as the setup gives it to a defence; and then each man into the best cover within a few steps of his place. */
+  function layOut(g, T, G, R) {
+    var A = function (r) { return (r.x1 - r.x0) * (r.z1 - r.z0); }, z = R.reduce(function (a, b) { return A(b) > A(a) ? b : a; }), cx = (z.x0 + z.x1) / 2, cz = (z.z0 + z.z1) / 2, f = D.faceFoe(g, T, cx, cz), fx = Math.sin(f), fz = Math.cos(f), rx = Math.cos(f), rz = -Math.sin(f);
+    var hd = Math.abs(fx) * (z.x1 - z.x0) / 2 + Math.abs(fz) * (z.z1 - z.z0) / 2, hw = Math.abs(rx) * (z.x1 - z.x0) / 2 + Math.abs(rz) * (z.z1 - z.z0) / 2, def = !!z.prep || !!(g._defendingSide && g._defendingSide(T)), items = [];
+    var well = function (u) { return u._strSpot != null || !!u.garrison || !!u.dugin || coverOf(u, u.pos.x, u.pos.z, fx, fz) >= 0.3; };
+    // who attacks starts from the front edge of his zone, but not nearer to an enemy than `CLEAR`; his weapons and tanks a hundred metres behind. Each lane has its own edge: on a zone that looks at the enemy over its corner every platoon had been laid in that corner. And nobody goes back who stood nearer already
+    var df = Infinity; g.units.forEach(function (u) { if (u.alive && u.team > 0 && areHostile(T, u.team) && Math.abs((u.pos.x - cx) * rx + (u.pos.z - cz) * rz) < hw + GAP.CLEAR) df = Math.min(df, (u.pos.x - cx) * fx + (u.pos.z - cz) * fz); });
+    var lane = function (l) { var lo = -Infinity, hi = Infinity; [[cx + rx * l, fx, z.x0, z.x1], [cz + rz * l, fz, z.z0, z.z1]].forEach(function (q) { if (Math.abs(q[1]) < 1e-6) { if (q[0] < q[2] || q[0] > q[3]) hi = -Infinity; return; } var a = (q[2] - q[0]) / q[1], b = (q[3] - q[0]) / q[1]; lo = Math.max(lo, Math.min(a, b)); hi = Math.min(hi, Math.max(a, b)); }); return [lo, hi]; };
+    var place = function (l, k, own) { var e = lane(l), n = 0; while (e[1] - e[0] < 2 * GAP.AHEAD + 8 && n++ < 12) { l *= 0.85; e = lane(l); } var len = e[1] - e[0], F = def ? e[0] + len * 0.8 : Math.max(e[0] + len * 0.55, Math.min(e[1] - GAP.AHEAD, df - GAP.CLEAR), Math.min(e[1] - GAP.AHEAD / 2, own)); return [l, !k ? F : def ? e[0] + len * 0.525 : Math.max(e[0] + Math.min(len * 0.3, 8), F - GAP.REAR)]; };
+    var go = G.filter(function (o) { var foot = [].concat.apply([], o.squads.map(menOf)).filter(function (u) { return !isHull(u) && !u.embarkedIn; }); return !(foot.length ? foot.filter(well).length * 2 >= foot.length : def); });
+    var front = go.filter(function (o) { return o.arm === 'infantry' || o.arm === 'recon' || o.arm === 'engineers'; }), back = go.filter(function (o) { return front.indexOf(o) < 0; });
+    [front, back].forEach(function (L, k) { L.forEach(function (o, i) { var c = D.centre(o.squads), w = place(((i + 0.5) / L.length * 2 - 1) * hw * 0.8, k, c && !k ? (c.x - cx) * fx + (c.z - cz) * fz : -Infinity), lat = w[0], dp = w[1]; formUp(o.squads, 0, 0, f).forEach(function (q) { items.push({ sq: q.sq, x: cl(cx + rx * lat + fx * dp + q.dx, z.x0 + 2, z.x1 - 2), z: cl(cz + rz * lat + fz * dp + q.dz, z.z0 + 2, z.z1 - 2), r: z, o: { posture: def ? 'defend' : null, dig: def } }); }); }); });
+    var was = g.squads.filter(function (s) { return D.sideOf(s) === T && menOf(s).length; }).map(function (s) { var q = squadRec(s); q.n = menOf(s).filter(covered).length; return q; }), n0 = was.reduce(function (n, q) { return n + q.n; }, 0);
+    D.placeMany(g, items);
+    items.forEach(function (it) { if (it.why) laid(g, it); });
+    seekGround(g, T, items, fx, fz, z);
+    outOfSight(g, T, items, fx, fz);
+    if (items.some(function (it) { return it.hid; })) seekGround(g, T, items, fx, fz, z, true);
+    intoCover(g, T, fx, fz);
+    // the map's author knew the ground better: squad by squad, who lost most by it goes back to where he had it, until no more than two men are the worse; the others stay at the front
+    for (var k = was.length; k-- && inCover(g, T) < n0 - 2;) {
+      var q = null, most = 0; was.forEach(function (w) { if (w.back) return; var d = w.n - menOf(w.s).filter(covered).length; if (d > most) { most = d; q = w; } });
+      if (!q) break; q.back = true; squadBack(g, q); tidy(g, T);
+    }
+    tidy(g, T); if (!def && D.gapSaid && D.gapSaid.cover && D.gapSaid.cover[T] >= 0) digLine(g, T, D.gapSaid.cover[T], fx, fz);
+    if (def) G.forEach(function (o) { o.squads.forEach(function (q) { menOf(q).forEach(function (u) { if (u._strSpot == null && !u.garrison && !u.dugin && !u.embarkedIn && !isHull(u)) D.digMan(g, u); }); }); });
+    return true;
+  }
+  /** How many of a side's men on foot are at a window, dug in or behind something. */
+  function inCover(g, T) { var n = 0; g.units.forEach(function (u) { if (u.alive && u.team === T && !u.embarkedIn && !isHull(u) && covered(u)) n++; }); return n; }
+  function covered(u) { if (u._strSpot != null || u.garrison || u.dugin) return true; if (!u._coverValue || isHull(u)) return false; u._covT = undefined; var v = u._coverValue() >= 0.3; u._covT = undefined; return v; }
+  /** What a man would have before him there against fire from that way. */
+  function coverOf(u, x, z, fx, fz) {
+    var x0 = u.pos.x, z0 = u.pos.z, was = u._coverFrom;
+    if (!u._coverValueCalc) return 0;
+    try { u.pos.x = x; u.pos.z = z; u._coverFrom = { x: x + fx * 60, z: z + fz * 60 }; return u._coverValueCalc(); } finally { u.pos.x = x0; u.pos.z = z0; u._coverFrom = was; u._covT = undefined; }
+  }
+  /** EACH MAN WHERE HE HAS SOMETHING BEFORE HIM: a wall, a hedge, a bank, a wood within a few steps of his place, judged from the enemy's side. Nobody leaves his squad for it, and nobody a place that is as good. */
+  function intoCover(g, T, fx, fz) {
+    var O = D.openGround(g), R = D.zones(g, T), used = occupiedCells(g, new Set());
+    g.units.forEach(function (u) {
+      if (!u.alive || u.team !== T || u.embarkedIn || isHull(u) || u._strSpot != null || u.garrison || u.dugin || !u._coverValueCalc) return;
+      var gx = worldToCell(u.pos.x), gz = worldToCell(u.pos.z), best = null, bs = coverOf(u, u.pos.x, u.pos.z, fx, fz) + 0.1 - (bogged(g, u.pos.x, u.pos.z) ? 0.25 : 0);
+      for (var dz = -3; dz <= 3; dz++) for (var dx = -3; dx <= 3; dx++) {
+        var d = hy(dx, dz); if (!d || d > 3.2 || !cellFor(g, O, u, gx + dx, gz + dz, used, R)) continue;
+        var s = coverOf(u, cellCenter(gx + dx), cellCenter(gz + dz), fx, fz) - 0.03 * d - (bogged(g, cellCenter(gx + dx), cellCenter(gz + dz)) ? 0.25 : 0); if (s > bs) { bs = s; best = { x: gx + dx, z: gz + dz }; }
+      }
+      if (!best) return;
+      used.delete(gz * GRID + gx); used.add(best.z * GRID + best.x); putMan(g, u, cellCenter(best.x), cellCenter(best.z), 0, u.face);
+    });
+  }
+  /** (`autoOpen122`) EVERYBODY IN HIS PLACE WHEN THE PHASE OPENS (main, 25 Dec): who pressed Begin at once had his men as the setup had fallen in, 22 of 87 at windows at Stalingrad against 63 after "Auto deploy". So the
+   *  side is placed once, as by the button; what he moves stays where he puts it, "Put back" means these places, and Begin places nobody. The button starts from where they stood before, so it gives this field again. */
+  function openPlaced() {
+    var g = V.g, S = g.squads.filter(function (s) { return D.sideOf(s) === V.T && menOf(s).length; });
+    V.raw = new Map(); S.forEach(function (s) { V.raw.set(s, squadRec(s)); });
+    var ok = D.auto(g, V.T); S.forEach(function (s) { s._byHand122 = false; });
+    V.home.clear(); g.squads.forEach(function (s) { if (D.sideOf(s) === V.T) V.home.set(s, squadRec(s)); });
+    return ok;
+  }
   D.auto = function (g, T) {
     var M = M122();
-    if (g.mission122 && M && M.autoDeploy) { M.autoDeploy(g, T); return true; }
+    if (g.mission122 && M && M.autoDeploy) { if (g.autoOpen122 === true) return layEngaged(g, T, M); M.autoDeploy(g, T); return true; }
     var G = V && V.T === T ? groupsNow() : [], R = D.zones(g, T); if (!R || !G.length) return false;
+    if (g.autoOpen122 === true) return layOut(g, T, G, R);
     var z = R[0], cx = (z.x0 + z.x1) / 2, cz = (z.z0 + z.z1) / 2, f = D.faceFoe(g, T, cx, cz), fx = Math.sin(f), fz = Math.cos(f), rx = Math.cos(f), rz = -Math.sin(f);
     var hd = Math.abs(fx) * (z.x1 - z.x0) / 2 + Math.abs(fz) * (z.z1 - z.z0) / 2, hw = Math.abs(rx) * (z.x1 - z.x0) / 2 + Math.abs(rz) * (z.z1 - z.z0) / 2, front = G.filter(function (o) { return o.arm === 'infantry' || o.arm === 'recon' || o.arm === 'engineers'; }), back = G.filter(function (o) { return front.indexOf(o) < 0; });
     [front, back].forEach(function (L, k) { L.forEach(function (o, i) { var lat = ((i + 0.5) / L.length * 2 - 1) * hw * 0.8, dp = hd * (k ? 0.05 : 0.6); var items = formUp(o.squads, 0, 0, f).map(function (q) { var x = cx + rx * lat + fx * dp + q.dx, zz = cz + rz * lat + fz * dp + q.dz; return { sq: q.sq, x: cl(x, z.x0 + 2, z.x1 - 2), z: cl(zz, z.z0 + 2, z.z1 - 2), o: { posture: z.prep ? 'defend' : null, dig: !!z.prep } }; }); D.placeMany(g, items); }); });
@@ -2230,6 +2318,7 @@
   function doAuto() {
     var S = V.g.squads.filter(function (s) { return D.sideOf(s) === V.T && menOf(s).length; });
     mark('Auto deploy', S);
+    if (V.raw && V.g.autoOpen122 === true) S.forEach(function (s) { var r = V.raw.get(s); if (r) squadBack(V.g, r); });      // from where they stood before the opening: the same field again
     if (D.auto(V.g, V.T)) { S.forEach(function (s) { s._byHand122 = false; }); say('Placed by the manual for this mission. Move what you would do differently.'); V.g.sfx.order(); } else { V.hist.pop(); say('Nobody to place.', true); }
     paint();
   }
@@ -2617,6 +2706,7 @@
    *  again for the same engagement, unless the enemy stands in it now. */
   D.groundOf = function (g, T, reason) {
     var r = D.zones(g, T) || D.autoZones(g, T), K = reason === 'restart' ? D.keptFor(g) : null;
+    if (D.gapSaid && D.gapSaid.zone && D.gapSaid.zone[T] && !D.zones(g, T)) r = D.gapSaid.zone[T];      // (`gap122`) came forward: the box the rule reckoned with
     if (!K || !K.rects || !K.rects.length || (K.m || '') !== battleOf(g)) return r;
     if (g.units.some(function (u) { return u.alive && u.team > 0 && areHostile(T, u.team) && inRects(K.rects, u.pos.x, u.pos.z); })) return r;
     return K.rects.map(function (q) { return Object.assign({}, q); });
@@ -2626,21 +2716,295 @@
    *  who touched nothing had another battle than the one that was judged. Every other map opens as it did. */
   var LAID = { cologne: 1, arnhem: 1, berlin: 1, stalingrad: 1 };
   D.opensLaid = function (g) { return !!(g.mission122 && g.mapDef && LAID[g.mapDef.city122]); };
+  // ===========================================================================
+  // HOW FAR APART THE SIDES START (`gap122`)
+  // ===========================================================================
+  /** (round 122, `gap122`) A BATTLE BEGINS WHERE MEN CAN SEE EACH OTHER. The maps laid their forces where there was room: 37 of 114 start more than 900 m apart, Vierzon 2,155, and at a man's real pace that is a
+   *  quarter of an hour's walk before a shot; on Hedgerow Hell six battles of twenty minutes had none. So when the phase opens on a Standard battle and the two zones are further apart than men see there, the side that
+   *  attacks comes forward along the line between the two, its zone with it, and the defender stays; where nobody defends both come, each half. Never over an objective where the enemy has somebody within 250 m, and only to ground they could have
+   *  walked to: a river stops them unless there is a crossing near. With three or four sides each comes toward the middle of the others, until somebody is that near.
+   *  Nobody is moved on a map to scale, on a landing (the sea at its back), or where no way on foot leads across (an assault crossing). */
+  var GAP = D.GAP = { MIN: 62, MAX: 200, NEAR: 1.1, STEP: 3, RING: 12, RINGS: 18, RAYS: [-0.52, -0.26, 0, 0.26, 0.52], WALK: 1.6, SLACK: 20, FLAG: 6, PAD: 34, SEA: 0.4, HELD: 62, PASS: 2, KEEP: 2, FAR: 100, SIDE: 30, GUN: 120, BACK: 45, AHEAD: 10, DEF: 16, CLEAR: 75, REAR: 26, NEARBY: [[5, 8], [9.5, 10], [14, 12]], ASIDE: [21, 28, 35], SLOW: 0.36, WIDE: 60, FIELD: 8 };
+  D.gapSaid = null;
+  function frontBox(men, pad) {
+    var b = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity }, L = HALF - 3, p = pad == null ? GAP.PAD : pad;
+    men.forEach(function (u) { b.x0 = Math.min(b.x0, u.pos.x); b.x1 = Math.max(b.x1, u.pos.x); b.z0 = Math.min(b.z0, u.pos.z); b.z1 = Math.max(b.z1, u.pos.z); });
+    return { x0: Math.max(-L, b.x0 - p), x1: Math.min(L, b.x1 + p), z0: Math.max(-L, b.z0 - p), z1: Math.min(L, b.z1 + p) };
+  }
+  function shifted(b, x, z) { return { x0: b.x0 + x, x1: b.x1 + x, z0: b.z0 + z, z1: b.z1 + z }; }
+  function apart(a, b) { return hy(Math.max(0, a.x0 - b.x1, b.x0 - a.x1), Math.max(0, a.z0 - b.z1, b.z0 - a.z1)); }
+  D.gapBetween = apart;
+  /** How far men see from a line across the way to the enemy: the distance at which half of those who are looked for are still in plain sight. */
+  D.seenFrom = function (g, x, z, fx, fz, hw) {
+    var n = [], a = [], S = g.structures, P = g.pathfinder, i, k, last = 1;
+    for (k = 0; k <= GAP.RINGS; k++) { n.push(0); a.push(0); }
+    for (i = 0; i < 9; i++) {
+      var l = (i / 4 - 1) * hw * 0.8, px = x - fz * l, pz = z + fx * l, cx = worldToCell(px), cz = worldToCell(pz);
+      if (!inGrid(cx, cz) || !P.passable(cx, cz) || (S && S.any && S.has(cx, cz))) continue;
+      var y = g.terrain.heightAt(px, pz) + EYE_H;
+      GAP.RAYS.forEach(function (w) {
+        var dx = fx * Math.cos(w) - fz * Math.sin(w), dz = fz * Math.cos(w) + fx * Math.sin(w);
+        for (var r = 1; r <= GAP.RINGS; r++) { var X = px + dx * r * GAP.RING, Z = pz + dz * r * GAP.RING; if (!inGrid(worldToCell(X), worldToCell(Z))) break; a[r]++; if (g.sightClear(px, y, pz, X, g.terrain.heightAt(X, Z) + MARK_H, Z, null, false)) n[r]++; }
+      });
+    }
+    for (k = 1; k <= GAP.RINGS && a[k]; k++) { var s = n[k] / a[k]; if (s < 0.5) return GAP.RING * (k - 1 + (last - 0.5) / Math.max(1e-6, last - s)); last = s; }
+    return k > 1 ? GAP.RING * (k - 1) : 0;
+  };
+  /** Steps from the nearest of these to every cell, as men (or hulls) can go; -1 where none of them gets to. */
+  function stepsFrom(g, men, foot) {
+    var N = GRID, d = new Int32Array(N * N).fill(-1), q = new Int32Array(N * N), h = 0, t = 0, P = g.pathfinder, was = P.foot, DX = [1, -1, 0, 0], DZ = [0, 0, 1, -1];
+    P.foot = foot;
+    try {
+      men.forEach(function (u) { var i = worldToCell(u.pos.z) * N + worldToCell(u.pos.x); if (d[i] < 0) { d[i] = 0; q[t++] = i; } });
+      while (h < t) { var c = q[h++], x = c % N, z = (c / N) | 0; for (var e = 0; e < 4; e++) { var nx = x + DX[e], nz = z + DZ[e]; if (nx < 0 || nz < 0 || nx >= N || nz >= N) continue; var j = nz * N + nx; if (d[j] >= 0 || !P.canStep(x, z, nx, nz, 0)) continue; d[j] = d[c] + 1; q[t++] = j; } }
+    } finally { P.foot = was; }
+    return d;
+  }
+  /** The fewest steps to a cell near that point. */
+  function stepsAt(d, x, z) { var cx = worldToCell(x), cz = worldToCell(z), b = -1; for (var e = -3; e <= 3; e++) for (var f = -3; f <= 3; f++) if (inGrid(cx + f, cz + e)) { var v = d[(cz + e) * GRID + cx + f]; if (v >= 0 && (b < 0 || v < b)) b = v; } return b; }
+  /** What the rule would do here, nobody moved: { was, see, want, now, moved: [0, side 1, side 2, …], why, passed }. */
+  D.gapPlan = function (g) {
+    var said = { why: '' }, md = g.mapDef || {}, W = [], side = [], pairs = [];
+    g.units.forEach(function (u) { if (u.alive && u.team > 0) (W[u.team] || (W[u.team] = [])).push(u); });
+    W.forEach(function (men, T) { side.push({ T: T, men: men, box: frontBox(men), go: !(g._defendingSide && g._defendingSide(T)), t: 0, ok: [], stop: '', pairs: [] }); });
+    side.forEach(function (a, i) { a.mid = [(a.box.x0 + a.box.x1) / 2, (a.box.z0 + a.box.z1) / 2]; side.forEach(function (b, j) { if (j > i && areHostile(a.T, b.T)) { var p = { a: a, b: b, was: apart(a.box, b.box), want: 0 }; pairs.push(p); a.pairs.push(p); b.pairs.push(p); } }); });
+    if (!pairs.length) { said.why = 'one side'; return said; }
+    said.was = pairs.reduce(function (m, p) { return Math.min(m, p.was); }, Infinity);
+    if (md.city122) { said.why = 'to scale'; return said; }
+    if (side.every(function (s) { return !s.go; })) side.forEach(function (s) { s.go = true; });
+    // a defence with nobody within 400 m of anything it has to hold is not on its ground (Gembloux: 426 m from the nearest, 662 from the other): it comes to the nearest of them, and no further
+    side.forEach(function (s) {
+      if (s.go) return;
+      var d = Infinity, h = null; (g.victoryPoints || []).forEach(function (v) { if (v.owner === s.T) s.men.forEach(function (u) { var e = hy(u.pos.x - v.x, u.pos.z - v.z); if (e < d) { d = e; h = v; } }); });
+      if (h && d > GAP.FAR) { s.go = true; s.home = h; }
+    });
+    var deep = function (b, fx, fz) { return (Math.abs(fx) * (b.x1 - b.x0) + Math.abs(fz) * (b.z1 - b.z0)) / 2; };        // half as deep, along that line…
+    var broad = function (b, fx, fz) { return deep(b, -fz, fx); };                                                        // …and half as broad across it
+    // how near each two of them are to stand: as far as is seen before the one who waits, or half way between two who both come
+    pairs.forEach(function (p) {
+      if (p.was <= GAP.MIN * GAP.NEAR || !(p.a.go || p.b.go)) return;
+      var a = p.a, b = p.b, L = hy(b.mid[0] - a.mid[0], b.mid[1] - a.mid[1]) || 1, fx = (b.mid[0] - a.mid[0]) / L, fz = (b.mid[1] - a.mid[1]) / L, da = deep(a.box, fx, fz), db = deep(b.box, fx, fz), wa = broad(a.box, fx, fz), wb = broad(b.box, fx, fz);
+      var ax = a.mid[0] + fx * da, az = a.mid[1] + fz * da, bx = b.mid[0] - fx * db, bz = b.mid[1] - fz * db, mx = (ax + bx) / 2, mz = (az + bz) / 2, w = Math.max(wa, wb);
+      p.see = a.go && b.go ? (D.seenFrom(g, mx, mz, fx, fz, w) + D.seenFrom(g, mx, mz, -fx, -fz, w)) / 2 : b.go ? D.seenFrom(g, ax, az, fx, fz, wa) : D.seenFrom(g, bx, bz, -fx, -fz, wb);
+      p.want = cl(p.see, GAP.MIN, GAP.MAX);
+    });
+    side.forEach(function (s) { if (s.go && s.pairs.some(function (p) { return p.was <= Math.max(p.want, GAP.MIN) * GAP.NEAR; })) { s.go = false; s.near = true; } });
+    // who waits has his zone to 64 m before his front man, not 136: the outposts of the attacker start 250 m from there, and that is where Close Combat starts them
+    side.forEach(function (s) {
+      if ((s.go && !s.home) || s.near) return;
+      var b = s.box, c = GAP.PAD - GAP.DEF, x = 0, z = 0; s.pairs.forEach(function (p) { var o = p.a === s ? p.b : p.a; if (o.go) { x += o.mid[0] - s.mid[0]; z += o.mid[1] - s.mid[1]; } }); var L = hy(x, z); if (!L) return; x /= L; z /= L;
+      var m = frontBox(s.men, 4); s.box = { x0: Math.min(m.x0, b.x0 + c * Math.max(0, -x)), x1: Math.max(m.x1, b.x1 - c * Math.max(0, x)), z0: Math.min(m.z0, b.z0 + c * Math.max(0, -z)), z1: Math.max(m.z1, b.z1 - c * Math.max(0, z)) }; s.cut = true;
+    });
+    var N = pairs.reduce(function (m, p) { return !m || p.was < m.was ? p : m; }, null); said.want = N.want || undefined; said.see = N.see;
+    if (!side.some(function (s) { return s.go; })) { said.why = 'near enough'; return said; }
+    side.forEach(function (s) {
+      if (!s.go) return;
+      var x = 0, z = 0; s.pairs.forEach(function (p) { var o = p.a === s ? p.b : p.a; x += o.mid[0]; z += o.mid[1]; }); x = x / s.pairs.length - s.mid[0]; z = z / s.pairs.length - s.mid[1];
+      var L = hy(x, z) || 1; s.e = [x / L, z / L]; if (s.home) { x = s.home.x - s.mid[0]; z = s.home.z - s.mid[1]; L = hy(x, z) || 1; }
+      var fx = x / L, fz = z / L, H = deep(s.box, fx, fz), w = broad(s.box, fx, fz), wet = 0, all = 0; s.f = [fx, fz];
+      // the sea at its back: a landing starts where it came ashore
+      for (var q = 0; q < 7; q++) for (var r = 0; r < 5; r++) { var bx = s.mid[0] - fx * (H + 2 + r * 6) - fz * w * (q / 3 - 1), bz = s.mid[1] - fz * (H + 2 + r * 6) + fx * w * (q / 3 - 1), cx = worldToCell(bx), cz = worldToCell(bz); if (!inGrid(cx, cz)) continue; all++; if (g.terrain.typeAt(cx, cz) === TYPE.water) wet++; }
+      s.sea = all > 0 && wet / all >= GAP.SEA;
+    });
+    if (side.some(function (s) { return s.sea; })) { said.why = 'a landing'; return said; }
+    // where each may stand: not over an objective of the enemy's, and on ground they could have walked to
+    side.forEach(function (s) {
+      if (!s.go) return;
+      var foes = s.pairs.map(function (p) { return p.a === s ? p.b : p.a; }), foot = s.men.filter(function (u) { return !isHull(u); }), hulls = s.men.filter(function (u) { return isHull(u) && !u.embarkedIn; }), df = foot.length ? stepsFrom(g, foot, true) : null, dh = hulls.length ? stepsFrom(g, hulls, false) : null;
+      s.SQ = g.squads.filter(function (q) { return D.sideOf(q) === s.T && menOf(q).length; }).map(function (q) { var c = D.centre([q]); return { sq: q, x: c.x, z: c.z, hull: menOf(q).some(isHull) }; });
+      var inSq = new Set(); s.SQ.forEach(function (o) { o.sq.members.forEach(function (u) { inSq.add(u); }); }); s.solo = s.men.filter(function (u) { return !inSq.has(u) && !u.embarkedIn; });      // (the third and fourth side fight without sections)
+      var look = s.SQ.concat(s.solo.map(function (u) { return { x: u.pos.x, z: u.pos.z, hull: isHull(u) }; }));
+      if (!foes.some(function (o) { return stepsAt(df || dh, o.mid[0], o.mid[1]) >= 0 || o.men.some(function (u) { return stepsAt(df || dh, u.pos.x, u.pos.z) >= 0; }); })) { s.go = false; s.stop = 'no way across: an assault crossing'; return; }
+      // an objective on his way stops him where the enemy has somebody within `HELD` of it (0 = everywhere); of the enemy's empty ones he passes `PASS` at the most (main, 26 Dec), and leaves him `KEEP` of his own
+      s.along = function (v) { return (v.x - s.mid[0]) * s.f[0] + (v.z - s.mid[1]) * s.f[1]; };
+      var H = deep(s.box, s.f[0], s.f[1]), wide = broad(s.box, s.f[0], s.f[1]) + GAP.SIDE, flags = (g.victoryPoints || []).filter(function (v) { return foes.some(function (o) { return v.owner === o.T; }) && !inRects([s.box], v.x, v.z) && s.along(v) > 0 && Math.abs((v.z - s.mid[1]) * s.f[0] - (v.x - s.mid[0]) * s.f[1]) <= wide; });
+      s.walk = function (t) { var X = s.f[0] * t, Z = s.f[1] * t, far = (Math.abs(X) + Math.abs(Z)) / TILE * GAP.WALK + GAP.SLACK / TILE; return !look.some(function (o) { var n = stepsAt(o.hull && dh ? dh : df || dh, o.x + X, o.z + Z); return n < 0 || n > far; }); };
+      s.near = function (v) { return foes.some(function (o) { return o.men.some(function (u) { return hy(u.pos.x - v.x, u.pos.z - v.z) <= GAP.HELD; }); }); }; s.empty = [];
+      var end = s.home ? s.along(s.home) : s.pairs.reduce(function (m, p) { return Math.max(m, p.was); }, 0), pass = Math.min(GAP.PASS, Math.max(0, (g.victoryPoints || []).filter(function (v) { return foes.some(function (o) { return v.owner === o.T; }); }).length - GAP.KEEP));
+      for (var t = GAP.STEP; t <= end; t += GAP.STEP) {
+        var on = flags.filter(function (v) { return s.along(v) - t <= H + GAP.FLAG; });
+        if (on.length > pass || on.some(function (v) { return !GAP.HELD || s.near(v); })) { s.stop = 'an objective of the enemy'; break; }
+        s.empty = on;
+        if (s.walk(t)) s.ok.push(t); else s.stop = 'no way there';
+      }
+    });
+    // step by step, all who come alike, each until somebody is as near as was asked
+    var at = function (s, t) { return s.f ? shifted(s.box, s.f[0] * t, s.f[1] * t) : s.box; }, free = function (s, t) { return s.pairs.every(function (p) { var o = p.a === s ? p.b : p.a; return apart(at(s, t), at(o, o.t)) >= (p.want || GAP.MIN); }); };
+    for (var more = true; more;) {
+      more = false;
+      side.forEach(function (s) {
+        if (!s.go || s.met) return;
+        if (!s.home && side.some(function (h) { return h.home && h.go && !h.met; })) { more = true; return; }      // who defends is in his place first
+        var n = s.ok.filter(function (t) { return t > s.t; })[0], next = s.t + GAP.STEP; if (n === undefined) { s.held = s.home ? '' : s.stop; s.met = true; return; }
+        for (var t = next; t <= n; t += GAP.STEP) if (!free(s, t)) { s.met = true; if (n > next && free(s, next)) s.held = 'no way there'; return; }      // …and nobody jumps over him
+        s.t = n; more = true;
+      });
+    }
+    // …AND THE MEN TO THE FRONT OF THEIR ZONE: who attacks starts from its edge, not from 130 m behind it. The zone stays where it is; nobody nearer to an enemy than `CLEAR`
+    side.forEach(function (s) {
+      s.up = 0; if (!s.t || s.home) return;
+      var foes = [].concat.apply([], s.pairs.map(function (p) { var o = p.a === s ? p.b : p.a, t = o.f ? o.t + (o.up || 0) : 0; return o.men.map(function (u) { return [u.pos.x + (t ? o.f[0] * t : 0), u.pos.z + (t ? o.f[1] * t : 0)]; }); }));
+      for (var e = GAP.PAD - GAP.AHEAD; e >= GAP.STEP; e -= GAP.STEP) {
+        var X = s.f[0] * (s.t + e), Z = s.f[1] * (s.t + e);
+        if (s.walk(s.t + e) && !s.men.some(function (u) { return foes.some(function (q) { return hy(q[0] - u.pos.x - X, q[1] - u.pos.z - Z) < GAP.CLEAR; }); })) { s.up = e; return; }
+      }
+    });
+    said.moved = [0]; said.up = [0]; side.forEach(function (s) { said.moved[s.T] = s.t; said.up[s.T] = s.up; });
+    var K = pairs.reduce(function (m, p) { p.now = apart(at(p.a, p.a.t), at(p.b, p.b.t)); return !m || p.now < m.now ? p : m; }, null); said.now = K.now; said.want = K.want || said.want; said.see = K.see;
+    var held = side.filter(function (s) { return s.held || (!s.go && s.stop); })[0]; if (held && (!side.some(function (s) { return s.t; }) || said.now > said.want * 1.15)) said.why = held.held || held.stop;
+    // WHAT LIES BEHIND HIS LINE IS HIS: the enemy's empty objectives he starts on or beyond, and those nobody owns that are nearer to him; or half his men walk back for them
+    said.passed = [];
+    var to = function (s, v) { return s.men.reduce(function (m, u) { return Math.min(m, hy(u.pos.x + (s.f ? s.f[0] * (s.t + s.up) : 0) - v.x, u.pos.z + (s.f ? s.f[1] * (s.t + s.up) : 0) - v.z)); }, Infinity); };
+    side.forEach(function (s) {
+      if (!s.t) return;
+      var line = s.men.reduce(function (m, u) { return Math.max(m, s.along(u.pos)); }, -Infinity) + s.t + s.up + GAP.STEP;
+      (g.victoryPoints || []).forEach(function (v) { if (s.along(v) <= line && (v.owner > 0 ? s.empty.indexOf(v) >= 0 : !s.near(v) && s.pairs.every(function (p) { return to(s, v) < to(p.a === s ? p.b : p.a, v); }))) said.passed.push({ v: v, T: s.T, was: v.owner || 0 }); });
+    });
+    if (side.some(function (s) { return s.t; })) said.go = side; else if (!said.why) said.why = 'near enough';
+    return said;
+  };
+  D.forward = function (g) {
+    D.gapSaid = null;
+    if (g.gap122 !== true || g.mission122 || g.campaign) return null;
+    var said = D.gapSaid = D.gapPlan(g), side = said.go; if (!side) return said;
+    delete said.go; said.left = 0; said.zone = []; said.cover = []; side.forEach(function (s) { said.cover[s.T] = inCover(g, s.T); });
+    // his from the first second: owner, flag and bar, as `_prepareDefence` gives a defence its own (main, 26 Dec)
+    said.passed.forEach(function (o) { var v = o.v; v.owner = o.T; v.capTeam = 0; v.cap = 0; v._contested = false; v._startOwner = 0; v._rear122 = o.T; if (g._vpApplyColors) { g._vpApplyColors(v); g._vpUpdateVisual(v); } });
+    said.passed = said.passed.map(function (o) { return (o.v.name || o.v.label || '?') + (o.was ? '*' : ''); });      // * was the enemy's
+    side.forEach(function (s) {
+      if (!s.t) return;
+      var X = s.f[0] * (s.t + s.up), Z = s.f[1] * (s.t + s.up), items = s.SQ.map(function (q) { return { sq: q.sq, x: q.x + X, z: q.z + Z, o: s.home ? { free: true, out: true, posture: 'defend', dig: true } : { free: true, out: true } }; });
+      D.placeMany(g, items);
+      items.forEach(function (it) { if (it.why && !laid(g, it)) said.left++; });
+      s.men.forEach(function (u) { if (u.embarkedIn && u.embarkedIn.pos) u.pos.copy(u.embarkedIn.pos); });
+      s.solo.forEach(function (u) {
+        var c = nearCell(g, D.openGround(g), u, u.pos.x + X, u.pos.z + Z, occupiedCells(g, new Set([u])), null, 9); if (c) putMan(g, u, cellCenter(c.x), cellCenter(c.z), 0, u.face); else said.left++;
+      });
+      s.items = items; seekGround(g, s.T, items, s.e[0], s.e[1], shifted(s.box, s.f[0] * s.t, s.f[1] * s.t));
+      said.zone[s.T] = shifted(s.box, s.f[0] * s.t, s.f[1] * s.t);
+    });
+    for (var turn = 0; turn < 2; turn++) { said.seen = 0; side.forEach(function (s) { if (s.t) said.seen += outOfSight(g, s.T, s.items, s.e[0], s.e[1]); }); if (!said.seen) break; }      // (twice: where both come, the second has moved since)
+    side.forEach(function (s) { if (!s.t) return; if (s.items.some(function (it) { return it.hid; })) seekGround(g, s.T, s.items, s.e[0], s.e[1], shifted(s.box, s.f[0] * s.t, s.f[1] * s.t), true); if (!s.home && !(g.autoOpen122 === true && s.T === g.playerTeam)) digLine(g, s.T, said.cover[s.T], s.e[0], s.e[1]); });
+    // the zone is the box the rule reckoned with, and no man of his is outside it
+    side.forEach(function (s) { if (s.cut) said.zone[s.T] = shifted(s.box, s.t ? s.f[0] * s.t : 0, s.t ? s.f[1] * s.t : 0); if (s.home && s.t) { said.home = s.home.name || s.home.label || '?'; s.men.forEach(function (u) { if (u.alive && !u.embarkedIn && !isHull(u) && u._strSpot == null && !u.garrison && !u.dugin && !u.def.towed) D.digMan(g, u); if (!isHull(u)) { u.posture = 'defend'; u.hold = true; u.anchor.copy(u.pos); } }); } });
+    side.forEach(function (s) {
+      var z = said.zone[s.T], L = HALF - 3; if (!z) return;
+      s.men.forEach(function (u) { if (!u.alive) return; z.x0 = Math.min(z.x0, u.pos.x - 4); z.x1 = Math.max(z.x1, u.pos.x + 4); z.z0 = Math.min(z.z0, u.pos.z - 4); z.z1 = Math.max(z.z1, u.pos.z + 4); });
+      said.zone[s.T] = [{ x0: cl(z.x0, -L, L), x1: cl(z.x1, -L, L), z0: cl(z.z0, -L, L), z1: cl(z.z1, -L, L), prep: g._defendingSide ? !!g._defendingSide(s.T) : false }];
+    });
+    return said;
+  };
+  /** NOBODY IN SIGHT OF A TANK GUN AT THE FIRST SECOND (main, 26 Dec). How many of these men, stood on these spots, an enemy tank has in plain sight within its reach; for a tank also whether it sees any enemy itself. */
+  function inGunSight(g, T, spots) {
+    var foe = g.units.filter(function (u) { return u.alive && !u.embarkedIn && u.team > 0 && areHostile(T, u.team); }), guns = foe.filter(isTank), n = 0;
+    if (!g._hasLOSCalc || (!guns.length && !spots.some(function (p) { return isTank(p.u); }))) return 0;
+    spots.forEach(function (p) {
+      var u = p.u, x = u.pos.x, y = u.pos.y, z = u.pos.z, L = u.lvl; if (u.embarkedIn) return;
+      u.pos.x = p.x; u.pos.z = p.z; u.pos.y = g.groundYAt(p.x, p.z, 0); u.lvl = 0;
+      try {
+        var sees = function (a, b) { return hy(a.pos.x - b.pos.x, a.pos.z - b.pos.z) <= Math.max(a.def.rng || a.def.range || 0, GAP.GUN) && g._hasLOSCalc(a, b); };
+        if (guns.some(function (t) { return sees(t, u); }) || (isTank(u) && foe.some(function (e) { return sees(u, e); }))) n++;
+      } finally { u.pos.x = x; u.pos.y = y; u.pos.z = z; u.lvl = L; }
+    });
+    return n;
+  }
+  D.inGunSight = inGunSight;
+  function isTank(u) { return u.def.kind === 'tank'; }
+  /** Squads just laid that stand in such a sight: each to the nearest place round it, never nearer to the enemy, where fewer or none of them do; and further back if there is none. Returns how many men are left in sight. */
+  function outOfSight(g, T, items, fx, fz) {
+    var left = 0;
+    items.forEach(function (it) {
+      var at = it.sq._at122; if (!menOf(it.sq).length || menOf(it.sq).some(function (u) { return u._strSpot != null || u.garrison || u.dugin; })) return;
+      var now = menOf(it.sq).map(function (u) { return { u: u, x: u.pos.x, z: u.pos.z }; }), bn = inGunSight(g, T, now), best = null, x0 = at ? at.x : it.x, z0 = at ? at.z : it.z; if (!bn) return;
+      var ask = function (x, z) {
+        if (it.r) { x = cl(x, it.r.x0 + 2, it.r.x1 - 2); z = cl(z, it.r.z0 + 2, it.r.z1 - 2); }
+        if ((x - x0) * fx + (z - z0) * fz > 1.5) return;
+        var o = {}; for (var k in it.o) o[k] = it.o[k];
+        var q = D.plot(g, [{ sq: it.sq, x: x, z: z, o: o }])[0]; if (q.why || q.spots.some(function (p) { return p.seat; })) return;
+        var n = inGunSight(g, T, q.spots); if (n < bn) { bn = n; best = { x: x, z: z }; }
+      };
+      for (var k = 1; k <= 60 && bn; k++) { var a = k * 2.4, R = 3.4 * Math.sqrt(k); ask(x0 + Math.cos(a) * R, z0 + Math.sin(a) * R); }
+      for (var b = 27; b <= GAP.BACK && bn; b += 9) [0, -14, 14, -28, 28].forEach(function (l) { if (bn) ask(x0 - fx * b - fz * l, z0 - fz * b + fx * l); });
+      if (best) { var s = { sq: it.sq, x: best.x, z: best.z, o: it.o, r: it.r }; D.placeMany(g, [s]); }
+      it.hid = bn + 1; left += bn;
+    });
+    return left;
+  }
+  /** Reeds, swamp and fords, where a man makes a third of his pace. At Purple Heart Lane the rule had laid the whole attack in the flood beside the causeway: a hundred and twenty metres in eleven minutes. */
+  function bogged(g, x, z) { var d = typeof TYPE_DEF !== 'undefined' && TYPE_DEF[g.terrain.typeAt(worldToCell(x), worldToCell(z))]; return !!d && d.speed > 0 && (d.speed <= GAP.SLOW || d === TYPE_DEF[TYPE.ford]); }
+  /** Where a man has something before him, every third cell of a box, and for each such place how much of it lies round him: one asking for all squads of a side. */
+  function coverField(g, u, r, fx, fz) {
+    var n = 3, x0 = Math.max(2, worldToCell(r.x0) + 1), x1 = Math.min(GRID - 3, worldToCell(r.x1) - 1), z0 = Math.max(2, worldToCell(r.z0) + 1), z1 = Math.min(GRID - 3, worldToCell(r.z1) - 1), O = D.openGround(g), L = [], W, H, F, x, z, i, k;
+    while (((x1 - x0) / n | 0) * ((z1 - z0) / n | 0) > 2600) n++;
+    W = ((x1 - x0) / n | 0) + 1; H = ((z1 - z0) / n | 0) + 1; if (W < 1 || H < 1) return L; F = new Float32Array(W * H);
+    for (z = 0; z < H; z++) for (x = 0; x < W; x++) { var cx = x0 + x * n, cz = z0 + z * n, X = cellCenter(cx), Z = cellCenter(cz); F[z * W + x] = !standable(O, cz * GRID + cx, null) ? 0 : bogged(g, X, Z) ? -1 : coverOf(u, X, Z, fx, fz) >= 0.3 ? 1 : 0; }
+    for (z = 0; z < H; z++) for (x = 0; x < W; x++) { var s = 0; for (i = -1; i <= 1; i++) for (k = -1; k <= 1; k++) if (x + k >= 0 && x + k < W && z + i >= 0 && z + i < H) s += F[(z + i) * W + x + k]; if (s > 0) L.push([cellCenter(x0 + x * n), cellCenter(z0 + z * n), s / 9]); }
+    return L;
+  }
+  /** EACH SQUAD TO THE BEST GROUND NEAR ITS PLACE: a hedge, a wood's edge, a bank within sixty metres behind or beside, a hundred and forty along the line, or the best eight of the ground within 240 m, never further forward: where the
+   *  most of its men have something before them and the fewest stand in a swamp. (Rows laid by the rule stood in the open beside the cover the map's author had used: at the Merville Battery 4 of 48 in cover against his 11.) A place is worth it
+   *  for two men and more; squads keep their distance. `quiet` = only those just taken out of a tank gun's sight, and only to places as well hidden. */
+  function seekGround(g, T, items, fx, fz, box, quiet) {
+    var S = items.filter(function (it) { return menOf(it.sq).length && !menOf(it.sq).some(function (u) { return u._strSpot != null || u.garrison || isHull(u); }); }), at = new Map(), F = null, one = null;
+    S.forEach(function (it) { at.set(it, D.centre([it.sq])); });
+    S.forEach(function (it) {
+      if (quiet && !it.hid) return;
+      var c = at.get(it), men = menOf(it.sq).filter(function (u) { return !!u._coverValueCalc; }); if (!men.length || !c) return;
+      var worth = function (P) { return P.reduce(function (n, p) { return n + (coverOf(p.u, p.x, p.z, fx, fz) >= 0.3 ? 1 : 0) - (bogged(g, p.x, p.z) ? 1 : 0); }, 0); };
+      var bs = worth(men.map(function (u) { return { u: u, x: u.pos.x, z: u.pos.z }; })) + 1.5, best = null; if (bs - 1.5 >= men.length * 0.8) return;
+      var L = []; GAP.NEARBY.forEach(function (ring) { for (var k = 0; k < ring[1]; k++) { var a = (k + (ring[1] % 4) / 8) / ring[1] * 6.2832; L.push([Math.cos(a) * ring[0], Math.sin(a) * ring[0], ring[0]]); } });
+      GAP.ASIDE.forEach(function (l) { [0, 6, 13].forEach(function (b) { [l, -l].forEach(function (m) { L.push([-fz * m - fx * b, fx * m - fz * b, l + b * 0.5]); }); }); });
+      if (box) {
+        if (!F) { one = men[0]; F = coverField(g, one, box, fx, fz); }
+        var far = []; F.forEach(function (p) { var dx = p[0] - c.x, dz = p[1] - c.z, d = hy(dx, dz), f = dx * fx + dz * fz; if (d > 14 && d <= GAP.WIDE && f <= 1.5) { var e = Math.min(d, 22 + d * 0.5) + Math.max(0, -f) * 0.5, v = p[2] * men.length - e * 0.06; if (v > bs) far.push([dx, dz, e, v]); } });
+        far.sort(function (a, b) { return b[3] - a[3]; }); L = L.concat(far.slice(0, GAP.FIELD));
+      }
+      L.forEach(function (q) {
+        var x = c.x + q[0], z = c.z + q[1];
+        if (q[0] * fx + q[1] * fz > 1.5 || (it.r && (x < it.r.x0 + 2 || x > it.r.x1 - 2 || z < it.r.z0 + 2 || z > it.r.z1 - 2))) return;
+        if (S.some(function (o) { var w = at.get(o); return o !== it && w && hy(w.x - x, w.z - z) < 9 && hy(w.x - x, w.z - z) < hy(w.x - c.x, w.z - c.z); })) return;
+        var o = {}; for (var i in it.o) o[i] = it.o[i];
+        var P = D.plot(g, [{ sq: it.sq, x: x, z: z, o: o }])[0]; if (P.why || P.spots.some(function (p) { return p.seat; })) return;
+        var s = worth(P.spots) - q[2] * 0.06; if (s > bs && (!quiet || inGunSight(g, T, P.spots) <= it.hid - 1)) { bs = s; best = { x: x, z: z }; }
+      });
+      if (!best) return;
+      var o = {}; for (var i in it.o) o[i] = it.o[i];
+      if (D.placeMany(g, [{ sq: it.sq, x: best.x, z: best.z, o: o }])) at.set(it, best);
+    });
+  }
+  /** A START LINE IN THE OPEN IS A LINE OF SCRAPES: where the ground the rule came to gives fewer men something to lie behind than the map's author had given them, those who lie in the open have dug, the foremost squads first, until as many are
+   *  covered. The first order takes a man out of his hole, as it does with every man. */
+  function digLine(g, T, want, fx, fz) {
+    var n = inCover(g, T), dug = 0; if (!(n < want - 2)) return 0;
+    var L = g.squads.filter(function (q) { return D.sideOf(q) === T && menOf(q).length; }).map(function (q) { var c = D.centre([q]); return { q: q, d: c.x * fx + c.z * fz }; }).sort(function (a, b) { return b.d - a.d; });
+    L.some(function (o) {
+      menOf(o.q).forEach(function (u) { if (n >= want || isHull(u) || u.def.towed || u.embarkedIn || covered(u) || u.lvl > 0 || bogged(g, u.pos.x, u.pos.z)) return; var p = u.posture, h = u.hold; if (D.digMan(g, u)) { u.posture = p; u.hold = h; n++; dug++; } });
+      return n >= want;
+    });
+    return dug;
+  }
+  /** A squad that had no room at its place: the nearest round it that has. */
+  function laid(g, it) {
+    for (var k = 1; k < 90; k++) { var a = k * 2.4, R = 2.6 * Math.sqrt(k), r = it.r, x = it.x + Math.cos(a) * R, z = it.z + Math.sin(a) * R; if (r) { x = cl(x, r.x0 + 2, r.x1 - 2); z = cl(z, r.z0 + 2, r.z1 - 2); } if (D.placeMany(g, [{ sq: it.sq, x: x, z: z, o: it.o }])) return true; }
+    return false;
+  }
   D.begin = function (g, o) {
     o = o || {};
     var T = g.playerTeam, M = M122(), t;
     if (!g.units.some(function (u) { return u.alive && u.team === T; })) { if (o.onBegin) o.onBegin(); return false; }
-    if (g.mission122 && M && M.autoDeploy) for (t = 1; t <= 2; t++) if (t !== T && areHostile(T, t) && g.units.some(function (u) { return u.alive && u.team === t; })) { try { M.autoDeploy(g, t); } catch (e) { console.warn('[Deploy122] the enemy’s deployment failed:', e); } }
+    if (g.mission122 && M && M.autoDeploy) for (t = 1; t <= 2; t++) if (t !== T && areHostile(T, t) && g.units.some(function (u) { return u.alive && u.team === t; })) { try { M.autoDeploy(g, t); if (g.autoOpen122 === true) tidy(g, t); } catch (e) { console.warn('[Deploy122] the enemy’s deployment failed:', e); } }
+    if (g.gap122 === true) { try { D.forward(g); } catch (e) { console.warn('[Deploy122] bringing the sides forward:', e); } } else D.gapSaid = null;
     var rects = D.groundOf(g, T, o.reason), box = { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity };
     rects.forEach(function (r) { box.x0 = Math.min(box.x0, r.x0); box.x1 = Math.max(box.x1, r.x1); box.z0 = Math.min(box.z0, r.z0); box.z1 = Math.max(box.z1, r.z1); });
     g.deployment = { team: T, zone: box, rects: rects, title: 'Deployment', sub: '', d122: true, onBegin: o.onBegin || null };
     g.battleActive = false; g.select([], false);
-    if (D.opensLaid(g) && !(o.reason === 'restart' && D.keptFor(g))) { try { D.auto(g, T); } catch (e) { console.warn('[Deploy122] laying the player’s force:', e); } }
+    if (g.autoOpen122 !== true && D.opensLaid(g) && !(o.reason === 'restart' && D.keptFor(g))) { try { D.auto(g, T); } catch (e) { console.warn('[Deploy122] laying the player’s force:', e); } }
     D.bringIn(g, T, rects); D.toWindows(g, T);
     openView(g, 'phase', { rects: rects, say: 'Drag a squad or a whole group to its place; on a house it goes to the windows. Then draw its order with a big arrow.' });
     frameOn(g, D.centre(g.squads.filter(function (s) { return D.sideOf(s) === T; })) || { x: (box.x0 + box.x1) / 2, z: (box.z0 + box.z1) / 2 }, T);
     D.fog(g);
     if (o.reason === 'restart' && D.keptFor(g)) doLast();
+    else if (g.autoOpen122 === true) { openPlaced(); frameOn(g, D.centre(g.squads.filter(function (s) { return D.sideOf(s) === T; })) || { x: (box.x0 + box.x1) / 2, z: (box.z0 + box.z1) / 2 }, T); D.fog(g); paint(); }
     return true;
   };
   /** The same table during a battle: it pauses, and goes on when it is closed. */

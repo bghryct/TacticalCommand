@@ -96,6 +96,17 @@
       else if (k === STREET && !main[i]) { if (u < 0.006) put(x, z, 'rubble'); else if (u < 0.008) put(x, z, 'cart'); }
       else if (k === STREET && CM._edge(K, N, x, z)) { if (u < 0.006) put(x, z, 'rubble'); else if (u < 0.009) put(x, z, 'wreckedcar'); }
     }
+    sow(c, C, off);
+  }
+
+  /** WHAT GROWS, sown by hand: a town of dust after a dry summer. The page's own plants for this front are feather grass, and in the sun of the square by the mill it shone white. Weeds of the
+   *  steppe stand thinly on the waste ground, wormwood and camel thorn; everything else is bare, and says so (a plant with no density is left alone by the sowing and by the flora). */
+  function sow(c, C, off) {
+    var f = window.game && window.game.foliage, F = window.Foliage, T = c.T, G = c.G, Y = TYPE, a = F && F.byId && F.byId('wormwood'), b = F && F.byId && F.byId('camelthorn'); if (!f || !f.kind || !f.dens || !a || !b) return;
+    for (var z = 0; z < N; z++) for (var x = 0; x < N; x++) {
+      var g = (z + off) * G + x + off, t = T.type[g], v = clump(x, z, 5, 25), u = hsh(x, z, 26); if (t !== Y.heath && t !== Y.sand && t !== Y.mud && t !== Y.rubble) continue;
+      f.kind[g] = (u < 0.35 ? b : a).index + 1; f.dens[g] = t === Y.heath && v > 0.46 ? Math.round(255 * 0.34 * Math.min(1, (v - 0.46) * 2.6) * (0.6 + 0.4 * u)) : 0;
+    }
   }
 
   /** THE CHIMNEYS: what a street of timber houses leaves. The brick stove and its stack over each burnt plot, whitewashed below,
@@ -190,9 +201,32 @@
     CM.lod.buildTile = function (S, t, c) { var r = build.call(CM.lod, S, t, c); if (window.cosmeticScope) window.cosmeticScope(function () { mirror(S, t, c); }); else mirror(S, t, c); return r; };
   }
 
+  /** THE BRANCH TO THE MILL AND THE LINE ALONG THE SHORE, drawn here. The runtime lays a track in the pieces its line is given in, and these are given in long ones (up to 54 m on the square, 120 m by
+   *  the river): one piece in sixteen is left out, so the branch broke off in the middle of the 9th of January Square, and its dark ballast on that pale ground was taken for a strip of asphalt.
+   *  Now nine metres at a time on the ground as it is, a bed little darker than the dust, the sleepers of the branch, rails rusty since August, and gaps where a shell has been. Drawing only. */
+  var far_ = function (p) { var s = 0; for (var i = 2; i < p.length; i += 2) s += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return s / (p.length / 2 - 1) > 6; };
+  function sidings(S) {
+    var L = S.lod122, V = CM.live, off = V.off, T = S.terrain, D = V.C.D.tracks; if (!L || !L.rw || L.rw._sidings || !window.THREE || !D) return;
+    var P = [], Q = [], R = [], I = [], n = 0, W = function (g) { return cellCenter(g + off) - TILE * 0.5; }, BED = [0.172, 0.138, 0.088], WOOD = [0.085, 0.060, 0.040], RAILS = [0.105, 0.064, 0.039];
+    var strip = function (ax, az, bx, bz, ux, uz, m, w, up, c, k) { [[ax, az, m + w], [bx, bz, m + w], [bx, bz, m - w], [ax, az, m - w]].forEach(function (q) { var x = q[0] + ux * q[2], z = q[1] + uz * q[2]; P.push(x, T.heightAt(x, z) + up, z); Q.push(0, 0.5, 0); R.push(c[0] * k, c[1] * k, c[2] * k); }); I.push(n, n + 1, n + 2, n, n + 2, n + 3); n += 4; };
+    D.filter(far_).forEach(function (p, no) {
+      var branch = p[1] < 200, id = 0; for (var i = 2; i < p.length; i += 2) {
+        var x0 = W(p[i - 2]), z0 = W(p[i - 1]), dx = W(p[i]) - x0, dz = W(p[i + 1]) - z0, d = Math.hypot(dx, dz), m = Math.max(1, Math.round(d / 2.25)); if (d < 1e-3) continue; var ux = -dz / d, uz = dx / d;
+        for (var j = 0; j < m; j++, id++) {
+          var ax = x0 + dx * j / m, az = z0 + dz * j / m, bx = x0 + dx * (j + 1) / m, bz = z0 + dz * (j + 1) / m, k = 0.90 + 0.20 * hsh(id, no, 151); if (Math.max(Math.abs(ax), Math.abs(bx), Math.abs(az), Math.abs(bz)) > HALF - 2) continue;
+          strip(ax, az, bx, bz, ux, uz, 0, 0.36, 0.014, BED, k); if (hsh(id, no, 152) < 0.05) continue;
+          if (branch) for (var s = 0; s < 13; s++) { if (hsh(id * 13 + s, no, 153) < 0.14) continue; var u = (s + 0.5) / 13, cx = ax + (bx - ax) * u, cz = az + (bz - az) * u, ex = dx / d * 0.032, ez = dz / d * 0.032; strip(cx - ex, cz - ez, cx + ex, cz + ez, ux, uz, 0, 0.335, 0.021, WOOD, 0.8 + 0.4 * hsh(id * 13 + s, no, 154)); }
+          strip(ax, az, bx, bz, ux, uz, -0.19, 0.011, 0.034, RAILS, k); strip(ax, az, bx, bz, ux, uz, 0.19, 0.011, 0.034, RAILS, k);
+        }
+      }
+    });
+    if (!n) return; var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Q, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(R, 3)); g.setIndex(I); g.computeBoundingSphere();
+    var rw = L.rw, M = rw._sidings = new THREE.Mesh(g, S.mat); M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); rw.add(M); var gone = function () { rw.geometry.removeEventListener('dispose', gone); g.dispose(); }; rw.geometry.addEventListener('dispose', gone);
+  }
+
   // drawn with the tracks, once the ground is as it finally is, and taken down with them
   if (CM.BARE) CM.BARE.stalingrad = true;                                          // no shutters: the blocks of flats of the thirties had none
-  var tracks = CM.railway; CM.railway = function (S) { tracks.call(CM, S); if (CM.live && CM.live.key === 'stalingrad' && S.lod122 && S.lod122.rw && !S.lod122.rw._chimneys) { var all = function () { chimneys(S); beyond(S); }; if (window.cosmeticScope) window.cosmeticScope(all); else all(); } };
+  var tracks = CM.railway; CM.railway = function (S) { var D = CM.live && CM.live.key === 'stalingrad' && CM.live.C.D, all_ = D && D.tracks; if (all_) D.tracks = all_.filter(function (p) { return !far_(p); }); try { tracks.call(CM, S); } finally { if (all_) D.tracks = all_; } if (CM.live && CM.live.key === 'stalingrad' && S.lod122 && S.lod122.rw && !S.lod122.rw._chimneys) { var all = function () { chimneys(S); sidings(S); beyond(S); }; if (window.cosmeticScope) window.cosmeticScope(all); else all(); } };
 
   /** kerbs are drawn along C.main: only where the street runs with the grid, or they step like a saw */
   function straight(C) {
@@ -298,7 +332,8 @@
       hist122: {
         type: 'counter', attacker: 1, clockMin: 45, date: '27 September 1942', key: 'Pavlov’s House',
         // the garrison has the house itself; the groups form up behind the mill and the waterworks, a hundred and twenty metres off, and it is dark
-        zones: { 1: [r(560, -640, 1110, -484), r(330, -540, 560, -440)], 2: [r(800, -372, 990, 60, true), r(380, -300, 800, 60, true), r(700, 60, 1000, 130)] },
+        // (main, 26 Dec: the lane between x 730 and 850 lies under the machine gun in the house at (864,-359): a man was hit in the first twenty seconds on six seeds of six, now on none)
+        zones: { 1: [r(640, -640, 730, -510), r(560, -640, 640, -484), r(330, -540, 560, -440), r(850, -640, 960, -575)], 2: [r(800, -372, 990, 60, true), r(380, -300, 800, 60, true), r(700, 60, 1000, 130)] },
         forces: { 1: { id: 'sov_storm_42', name: 'Storm groups of the 42nd Guards Rifle Regiment', att: { sov_82: 1, sov_sap: 2, sov_smgs: 1 } }, 2: { id: 'ger_rifle_40', name: '295. Infanterie-Division', str: 0.4, att: { ger_smgs: 1 } } },
       },
       win: { kind: 'seize', team: 1, flags: ['Pavlov’s House', '9th of January Square'], before: 30 * 60,
@@ -306,9 +341,9 @@
         lose: 'It is light, and they are still in the house. Nothing can cross that square now.' },
       deploy: function (o) {
         var deploy = o.deploy, gx = o.gx, d = function (x, y, t, l) { deploy(gx(F(gx_(x))), gx(F(gz_(y))), t, l); };
-        d(884, -500, 1, ['sovofficer', 'sovsanin', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovdp28', 'maxim', 'sovptrd']); d(822, -496, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28']); d(700, -490, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28', 'maxim']);
-        d(984, -498, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsniper']); d(600, -500, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovdp28', 'sovptrd', 'sovsapper']); d(860, -560, 1, ['sovmortar', 'sovrifle']);
-        d(1040, -504, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28']); d(760, -560, 1, ['sovofficer', 'sovsanin', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'maxim']);
+        d(905, -600, 1, ['sovofficer', 'sovsanin', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovdp28', 'maxim', 'sovptrd']); d(702, -540, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28']); d(664, -548, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28', 'maxim']);
+        d(602, -590, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsniper']); d(600, -500, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovdp28', 'sovptrd', 'sovsapper']); d(880, -622, 1, ['sovmortar', 'sovrifle']);
+        d(384, -500, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28']); d(686, -610, 1, ['sovofficer', 'sovsanin', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'maxim']);
         // (the game makes a detachment of rifles up to a section: three of them are the few men the history has round the square)
         d(868, -310, 2, ['germp40', 'gergren', 'gergren', 'mg34']); d(712, -230, 2, ['gerofficer', 'gersani', 'gergren', 'gergren', 'mg34']); d(900, -110, 2, ['germp40', 'gergren', 'gergren', 'mg34']);
         d(620, -130, 2, ['gerpak38']); d(700, 20, 2, ['germp40', 'gergren', 'gergren', 'mg34']);                       // in reserve north of the square, for the counter-attack

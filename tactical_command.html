@@ -60660,7 +60660,8 @@ class Game {
     // Flags nearest the enemy are held first; the rest are left to the clock.
     const myPts = vps.filter(v => v.owner === T).length;
     const foePts = vps.filter(v => v.owner === foe).length;
-    const held = vps.filter(v => v.owner === T);
+    // (round 122, `gap122`) what lay behind his line at the start needs nobody to sit on it until an enemy is about: on Takrouna five of sixteen sections stayed behind for five such places
+    const held = vps.filter(v => v.owner === T && !(v._rear122 === T && !this._knownFoeNear(T, v.x, v.z, 62, 60)));
     const foeC = this._teamCentroid(foe);
     if (foeC) held.sort((a, b) => hyp(a.x - foeC.x, a.z - foeC.z) - hyp(b.x - foeC.x, b.z - foeC.z));
     // How much of the army may sit on flags. Counted against the MANOEUVRE
@@ -63984,7 +63985,7 @@ class Game {
     // Garrisons: a couple of men sit on each flag we hold — in a building if one
     // overlooks the ring, dug in otherwise. Desperation strips the garrisons too.
     for (const vp of vps) {
-      if (vp.owner !== T || cmd.desperate) {
+      if (vp.owner !== T || cmd.desperate || (vp._rear122 === T && !this._knownFoeNear(T, vp.x, vp.z, 62, 60))) {      // (round 122, `gap122`) …nor anybody left over
         for (const u of ai) if (u._vpGuard === vp) { u._vpGuard = null; u.hold = false; }
         continue;
       }
@@ -80161,6 +80162,8 @@ Game.prototype.sniperKit118 = true;
 Game.prototype.teams121 = true;
 Game.prototype.deploy122 = true;   // ON (main, 24 Dec 21:33 UTC: PASS on six maps on the final files, twice; squads placed in houses hold and fight, 24 -> 58 of 96 alive after 5 min; open ground as before).     // (round 122, DEPLOY) every battle the player starts opens on the deployment phase (assets/deploy122.js); false = the battle starts at once, as before. Arrows run whenever `plan122` holds any
 Game.prototype.openPost122 = false;    // (round 122, DEPLOY) Defend given in the phase to a squad in the OPEN is a patch of ground of ~15 m round each man's place (`Deploy122`, inOpen); false = an order like any given in a battle
+Game.prototype.gap122 = false;       // (round 122, DEPLOY) the setup brings the sides to within sight of each other where the map starts them a kilometre and more apart: who attacks comes forward (`Deploy122.forward`); false = where the map put them
+Game.prototype.autoOpen122 = true;   // (round 122, DEPLOY) the deployment phase opens with the player's side placed as by "Auto deploy" (`Deploy122`, openPlaced); false = as the setup fell in
 Game.prototype.playAs122 = true;     // (round 122, DEPLOY) "Play as" in the battle setup: a single battle from the side the map was not written for; false = the map's own side only
 Game.prototype.press122 = true;    // (round 122, DEPLOY) an attack by arrow presses on: only aimed fire or an enemy close by makes a platoon on foot stop and fight (mortar bombs make it double forward), six sections in ten at the end of the arrow are enough to go in, it gets its breath before the rush, and digs in on what it has taken; false = every shot or bomb stops the whole platoon
 Game.prototype.taken122 = false;     // (round 122, HOUSE) a place is taken when its flag is OURS, one without a flag when we have been in it: quiet but not ours, the nearest fit section goes in, covered by the others (`goesIn` in deploy122.js)
@@ -80320,6 +80323,7 @@ const TURN122 = { NEAR: 1.2, MAX: 2.5, K: 0.12, OFF: 0.35, ON: 0.05, STOP: 0.6, 
 /** (round 122, `pivot122`) What does not run on two full tracks cannot turn on the spot: the wheels and half-tracks (`def.wheeled` marks only some of them). */
 const WHEELS122 = new Set(['puma', 'sdkfz222', 'm8', 'frm8', 'usm20', 'frm20', 'usm3a1sc', 'frm3a1sc', 'daimler', 'ukdingo', 'ukhumber', 'ukstaghound', 'frpanhard', 'frlaffly',
   'usjeep', 'ukjeep', 'frjeep', 'ustruck', 'gertruck', 'frtruck', 'katyusha', 'ushalftrack', 'gerhalftrack', 'ukhalftrack', 'frhalftrack', 'm16aa', 'usm15', 'usm3gmc', 'stummel']);
+Game.prototype.follow122 = true;     // (round 122) `main/follow/MARKS.md`, twelve pairs of city battles: defenders lost 484 > 593, attackers 975 > 984; at Stalingrad 41 > 101 defenders for 265 attackers either way. Tanks in a town go with the leading platoons, not with one that waits in reserve
 Game.prototype.pivot122 = true;    // (round 122, tanks) OFF until main has seen the bench: a vehicle on the player's own order does not go round and round the point it was sent to (`Unit._swing122`)
 Game.prototype.bridgeWet120 = false;   // (round 120, BRIDGES-4) OFF until main has seen the A/B: the computer's vehicles do not wade on a map with a bridge — the search keeps out of the river and a step into it is refused (`_setPathTo`, `Pathfinder.find`, `Unit._wetStep120`; .claude/wip120/bridges/NOTES.md ## BRIDGES-4)
 Game.prototype.bridgeBank120 = true;   // ON (main, 24 Nov 13:54 UTC, from .claude/wip120/bridges/sheet17_bank_look_arnhem.jpg: a turfed embankment where OFF has a cobbled hillside; BRIDGES-5 made it a LOOK, so whole 1800 s battles on Arnhem, Remagen and Son keep identical fingerprints). (round 120, BRIDGES-3) OFF until main has seen the sheets: grass on the slopes `_embank` cut beside a bridge's ramp, setts only on the lane (assets/bridges120.js `_bankGrass`). Since BRIDGES-5 a DRAWN surface only (`Terrain._drawOv120`): the cells' sim type is unchanged
