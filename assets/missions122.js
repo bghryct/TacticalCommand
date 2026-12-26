@@ -3894,6 +3894,10 @@
     var free = foot.filter(function (r) { return !J(r).hs && r.sq.state !== 'pinned' && !(b122 && (r.taken || spent(C, r))) && (!w122 || (!r.taken && assaulter(r))); }), going = foot.filter(function (r) { return J(r).hs; }).length, room = Math.max(1, Math.min(s122 && g.wayIn122 !== true ? BACK.STORM : 4, Math.ceil(foot.length / 2))) - going;
     var on = C.on = !b122 || waves(C, foot); if (!on) { room = 0; free = foot.filter(function (r) { return !J(r).hs && r.sq.state !== 'pinned' && !r.taken && !spent(C, r); }); }      // (round 122, `breakOff122`) between two waves
     if (w2 && on) { room += Math.min(IN.MORE, Math.floor(foot.length / 4)); room -= giveByWay(C, foot, all, H, vp, room, b122, s122); free = foot.filter(function (r) { return !J(r).hs && r.sq.state !== 'pinned' && !(b122 && (r.taken || spent(C, r))); }); room = 0; }      // (round 122) by the ways, never by the straight line
+    // (`sweep122`, main, 26 Dec) NOBODY FIGHTS: EVERY SECTION BUT ONE HAS A HOUSE. Half of them at a time is the drill for houses that are held, a second
+    // section firing each one in. At Cologne ninety-six men looked through empty houses two by two for ten minutes with fifteen of his left in the whole town
+    var sweep = g.sweep122 === true && !last;
+    if (sweep && !foot.some(function (r) { var q = J(r).hs; return g._directContact(r) || (q && (q.foe || q.had)); })) room = Math.max(room, Math.min(6, foot.length - (foot.length > 3 ? 1 : 0)) - going);
     while (room > 0 && free.length) {
       var best = null;
       free.forEach(function (r) {
@@ -3953,7 +3957,7 @@
         if (!wt || (jw.waitT != null && now - jw.waitT > BACK.WAIT + 90)) jw.waitT = null; else if (jw.waitT == null) jw.waitT = now;
         if (jw.waitT != null && now - jw.waitT < BACK.WAIT + 30 && keepBack(C, r, all, vp, 'waiting for the guns')) return;      // two minutes and a half at most: then it goes on as before
       }
-      targets.forEach(function (q) { var e = hyp(q.x - r.cx, q.z - r.cz); if (e < hd) { hd = e; h = q; } });
+      targets.forEach(function (q) { if (sweep && !q.foe && !q.had) return; var e = hyp(q.x - r.cx, q.z - r.cz); if (e < hd) { hd = e; h = q; } });      // (`sweep122`) it waits behind a fight, not behind a house nobody was seen in
       if (h && hd < 48) { task(C, r, 'reserve', r.cx, r.cz); return; }
       if (h && hd < 95 && h.foe) { var p = behind(h.x, h.z, 30); advance(C, r, p.x, p.z, { mode: 'normal', via: true, label: 'Closing up' }); return; }
       var dr = toVp(r.cx, r.cz) || 1, ux = (vp.x - r.cx) / dr, uz = (vp.z - r.cz) / dr, off = ((i % 3) - 1) * Math.min(30, dr * 0.3);

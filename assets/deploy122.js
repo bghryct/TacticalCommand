@@ -805,6 +805,7 @@
     var at = new Map(), i, j;
     for (i = 0; i < P.arrows.length; i++) {
       var a = P.arrows[i], r = a._run, on = !!r && r.state !== 'wait';
+      if (r && r.over != null) continue;                                       // (`onward122`) carried out, or thrown back: the group is Auto's again
       for (j = 0; j < a.group.squads.length; j++) { var u = a.group.squads[j]; if (!at.get(u) || on) at.set(u, a.id); }
     }
     for (i = 0; i < g.squads.length; i++) {
@@ -876,6 +877,8 @@
     LIFT: 15,            // u: our men this near the objective, and the base of fire lifts beyond it
     WATCH_S: 12,         // s a reconnaissance watches at each corner of its route
     BACK: 30,            // u further back a broken-off group goes each time fire still finds it at its rallying place
+    REST_S: 120,         // s without fire on it after which a group of the player's that broke off has sorted itself out (`onward122`)…
+    KEEP_S: 90,          // …and one that has done what it was sent for has done it: both are Auto's again
     BREAK: 26,           // u it goes back when it is fired on
     SBF_R: 150,          // u: how far a support group's target may lie
     SHELTER_R: 22,       // u looked over for a house or a hidden place by a group that waits or has broken off
@@ -964,6 +967,27 @@
 
   /** The sections that are on this arrow now, with men on their feet. */
   function onIt(g, a) { var out = []; a.group.squads.forEach(function (id) { var s = D.squadOf(g, id), r = s && s._arr122 === a.id ? recOf(g, s, a.team) : null; if (r) out.push(r); }); return out; }
+  /** AN ORDER THAT IS OVER (`game.onward122`). A group on an arrow that had been badly cut up went back to the last corner of its arrow and held there
+   *  FOR THE REST OF THE BATTLE, and one that had taken its place stood on it to the end. Cologne, played with two arrows and Auto lit: 1st Platoon was
+   *  fifty metres from the Appellhofplatz with 21 men when it turned round, walked five hundred metres back for twenty minutes and never fought again.
+   *  The help says of every other order: it is carried out first, then the men are Auto's again. So are these, the player's own: thrown back, when nobody
+   *  has shot at them for REST_S; carried out, KEEP_S after the last shot. Not while his next order for them waits (Shift), not on the side that defends,
+   *  a base of fire not before the assaults are over, a group that follows not before the one it follows. Hold, recon, withdraw and reserve stand. */
+  var ENDS = { assault: 1, flank: 1, advance: 1, follow: 1, sbf: 1 };
+  function handBack(g, a, run, recs) {
+    var back = run.state === 'back', o, hit = false;
+    if (g.onward122 !== true || g.autoCommand !== true || a.team !== g.playerTeam || !(back || (run.state === 'done' && ENDS[a.kind] && !(g._defendingSide && g._defendingSide(a.team))))) { run.calm = null; return false; }
+    recs.forEach(function (r) { r.live.forEach(function (u) { if (g.time - (u._attackedT == null ? -99 : u._attackedT) < 5) hit = true; }); });
+    if (hit || run.calm == null) run.calm = run.t;
+    if (run.t - run.calm < (back ? X.REST_S : X.KEEP_S)) return false;
+    if (g.plan122.arrows.some(function (q) { return q !== a && q.team === a.team && (!q._run || q._run.state === 'wait') && q.group.squads.some(function (id) { return a.group.squads.indexOf(id) >= 0; }); })) return false;
+    if (!back && a.kind === 'follow' && (o = a.follow ? D.arrow(g, a.follow) : null) && !(o._run && o._run.over != null)) return false;
+    if (!back && a.kind === 'sbf' && g.plan122.arrows.some(function (q) { return q.team === a.team && (q.kind === 'assault' || q.kind === 'flank') && !(q._run && (q._run.over != null || q._run.state === 'done')); })) return false;
+    run.over = run.t; run.men = recs.reduce(function (n, r) { return n + r.live.length; }, 0);
+    event(g, a, run, back ? 'sorted' : 'free'); sync(g, g.plan122); if (D.onPlan) D.onPlan(g);
+    recs.forEach(function (r) { if (!r.sq._arr122) r.sq.task = 'On Auto again'; });      // till his commander has something for it: what he has selected is his own and waits for him
+    return true;
+  }
   function step(g, P, a) {
     var run = a._run || (a._run = { state: 'wait', ev: {}, s: 0, half: 0, swapT: 0, lane: {}, str0: 0, conT: -99 }), T = a.team, recs = onIt(g, a), i, r;
     if (a.target != null) won(g, a);                                    // (whose the flag was when the plan began)
@@ -988,9 +1012,12 @@
     run.inC = P.t - run.conT < X.CONTACT_S;
     // ---- mauled: it breaks off, one corner back, and digs in there --------------------
     if (run.str0 > 0 && a.kind !== 'hold' && a.kind !== 'withdraw' && run.state !== 'back' && run.state !== 'done' && strength(recs) < run.str0 * X.MAULED) {
-      run.state = 'back'; run.sh = run.hs = null; var L = cornerBefore(a.pts, run.s); run.backS = L; run.back = pathAt(a.pts, L); event(g, a, run, 'mauled');
+      run.state = 'back'; run.sh = run.hs = null; var L = cornerBefore(a.pts, run.s);
+      if (g.onward122 === true && a.team === g.playerTeam) L = Math.max(L, run.s - X.BACK);      // not half a kilometre: as far as the next bound back, and another if their fire finds it there (`fallBack`)
+      run.backS = L; run.back = pathAt(a.pts, L); event(g, a, run, 'mauled');
     }
     for (i = 0; i < recs.length; i++) recs[i].sq._say122 = null;
+    if (handBack(g, a, run, recs)) return;
     if (run.state === 'back') { fallBack(g, a, run, recs); return; }
     KIND[a.kind](g, a, run, recs);
   }
@@ -1652,7 +1679,7 @@
   D.onEvent = function (g, a, name) {
     if (a.team !== g.playerTeam || !g.ui) return;
     var V2 = a.target != null && g.victoryPoints ? g.victoryPoints[a.target] : null, n = a.group.name, where = V2 ? (V2.label || 'objective ' + V2.name) : 'the objective';
-    var t = { arrived: a.kind === 'recon' ? n + ': at the end of the route, nothing seen' : a.kind === 'withdraw' ? n + ': back on the new line' : n + ': in position', contact: a.kind === 'recon' ? n + ': enemy seen, watching him' : n + ': in contact', 'in': n + ': going in', taken: n + ' has taken ' + where, mauled: n + ' badly cut up, falling back', lost: n + ' is gone', held: n + ' is held up: fire, smoke or another way round' }[name];
+    var t = { arrived: a.kind === 'recon' ? n + ': at the end of the route, nothing seen' : a.kind === 'withdraw' ? n + ': back on the new line' : n + ': in position', contact: a.kind === 'recon' ? n + ': enemy seen, watching him' : n + ': in contact', 'in': n + ': going in', taken: n + ' has taken ' + where, mauled: n + ' badly cut up, falling back', sorted: n + ' has sorted itself out: ' + (a._run && a._run.men || 0) + ' men, on Auto again', free: n + ': order carried out, on Auto again', lost: n + ' is gone', held: n + ' is held up: fire, smoke or another way round' }[name];
     if (t) g.ui.toast(t, name === 'mauled' || name === 'lost' || name === 'held' ? 'bad' : name === 'taken' ? 'good' : undefined);
   };
 
@@ -1836,7 +1863,7 @@
     var P = g.plan122; if (!P || g.fpv || g.mode !== 'play') return [];
     var still = !!(g.paused || g.deployment || V), sel = new Set((g.selection || []).map(function (u) { return u.squad && u.squad.uid; }));
     return P.arrows.filter(function (a) { return a.team === g.playerTeam || D.showAll; }).map(function (a) {
-      var chosen = Art.sel === a.id || a.group.squads.some(function (id) { return sel.has(id); }), over = !!(a._run && a._run.state === 'done');
+      var chosen = Art.sel === a.id || a.group.squads.some(function (id) { return sel.has(id); }), over = !!(a._run && (a._run.state === 'done' || a._run.over != null));
       return { a: a, str: (Art.sel === a.id ? 1.25 : chosen ? 1.05 : still ? 0.85 : 0.42) * (over && !chosen ? 0.6 : 1) };
     });
   }
@@ -2115,7 +2142,7 @@
     G.forEach(function (o, i) {
       var on = o.squads.some(function (s) { return sel.indexOf(s) >= 0; }), all = o.squads.every(function (s) { return sel.indexOf(s) >= 0; });
       h += '<div class="d2-g' + (all ? ' on' : '') + '" data-g="' + i + '" title="' + esc(o.name + (o.formation ? ', ' + o.formation : '')) + (phase ? '. Drag it onto the field to form it up there' : '') + '"><div class="t">' + sym(o.arm) + '<b>' + esc(o.name) + '</b><s>' + sum(o.squads) + '</s></div><div class="o">';
-      var mine = arrows.filter(function (a) { return a.group.squads.some(function (id) { return o.squads.some(function (s) { return s.uid === id; }); }); });
+      var mine = arrows.filter(function (a) { return !(a._run && a._run.over != null) && a.group.squads.some(function (id) { return o.squads.some(function (s) { return s.uid === id; }); }); });
       mine.forEach(function (a) { var t = D.startText(g, a); h += '<span class="a' + (Art.sel === a.id ? ' on' : '') + '" data-a="' + a.id + '">' + D.KIND_NAME[a.kind] + (t ? ' · ' + esc(t) : '') + '</span>'; });
       if (!mine.length) { var hold = o.squads.filter(function (s) { return s._byHand122 && s._stance122; }).length; h += '<span title="' + (hold ? 'They stay where you put them' : 'Nobody has given them an order: with Auto on, your staff will') + '">' + (hold === o.squads.length ? 'Holds here' : hold ? hold + ' of ' + o.squads.length + ' hold here' : g.autoCommand ? 'On Auto' : 'No orders') + '</span>'; }
       if (o.squads.some(function (s) { return s._arrOff122; })) h += '<span class="w">Your orders</span>';

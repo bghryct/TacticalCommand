@@ -731,7 +731,7 @@
   }
   /** Has every group he sent forward by an arrow been thrown back (`_run.state` of Deploy122)? */
   function thrown(g, T) {
-    var P = (W.Deploy122 && W.Deploy122.arrowsOf ? W.Deploy122.arrowsOf(g, T) : []).filter(function (a) { return a._run && a._run.state !== 'wait' && { assault: 1, advance: 1, flank: 1 }[a.kind]; });
+    var P = (W.Deploy122 && W.Deploy122.arrowsOf ? W.Deploy122.arrowsOf(g, T) : []).filter(function (a) { return a._run && a._run.over == null && a._run.state !== 'wait' && { assault: 1, advance: 1, flank: 1 }[a.kind]; });      // (`onward122`: sorted out and on Auto again, it is not thrown back any more)
     return P.length > 0 && P.every(function (a) { return a._run.state === 'back'; });
   }
   /** WHO DOES IT. At Neerpelt and Oosterbeek two thirds of the attacker's men fell to three tubes nobody ever saw, and nothing on the screen said so: a newcomer lost his platoons in the open and did not know to what.
