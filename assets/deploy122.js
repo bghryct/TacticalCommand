@@ -975,11 +975,11 @@
    *  a base of fire not before the assaults are over, a group that follows not before the one it follows. Hold, recon, withdraw and reserve stand. */
   var ENDS = { assault: 1, flank: 1, advance: 1, follow: 1, sbf: 1 };
   function handBack(g, a, run, recs) {
-    var back = run.state === 'back', o, hit = false;
-    if (g.onward122 !== true || g.autoCommand !== true || a.team !== g.playerTeam || !(back || (run.state === 'done' && ENDS[a.kind] && !(g._defendingSide && g._defendingSide(a.team))))) { run.calm = null; return false; }
+    var back = run.state === 'back', o, hit = false, m9 = g.mission122, out9 = !!(m9 && m9.type === 'raid' && m9.at === a.team && m9.st && m9.st.blown && ENDS[a.kind] && run.state !== 'wait');      // A RAID'S ARROW IS OVER WHEN THE TARGET IS DESTROYED: a platoon "held the objective" under fire until the clock had run out on it, with GET HOME on the screen
+    if (g.onward122 !== true || g.autoCommand !== true || a.team !== g.playerTeam || !(back || out9 || (run.state === 'done' && ENDS[a.kind] && !(g._defendingSide && g._defendingSide(a.team))))) { run.calm = null; return false; }
     recs.forEach(function (r) { r.live.forEach(function (u) { if (g.time - (u._attackedT == null ? -99 : u._attackedT) < 5) hit = true; }); });
     if (hit || run.calm == null) run.calm = run.t;
-    if (run.t - run.calm < (back ? X.REST_S : X.KEEP_S)) return false;
+    if (!out9 && run.t - run.calm < (back ? X.REST_S : X.KEEP_S)) return false;
     if (g.plan122.arrows.some(function (q) { return q !== a && q.team === a.team && (!q._run || q._run.state === 'wait') && q.group.squads.some(function (id) { return a.group.squads.indexOf(id) >= 0; }); })) return false;
     if (!back && a.kind === 'follow' && (o = a.follow ? D.arrow(g, a.follow) : null) && !(o._run && o._run.over != null)) return false;
     if (!back && a.kind === 'sbf' && g.plan122.arrows.some(function (q) { return q.team === a.team && (q.kind === 'assault' || q.kind === 'flank') && !(q._run && (q._run.over != null || q._run.state === 'done')); })) return false;
@@ -1678,9 +1678,9 @@
   // what the player is told, once each: his own arrows only
   D.onEvent = function (g, a, name) {
     if (a.team !== g.playerTeam || !g.ui) return;
-    var V2 = a.target != null && g.victoryPoints ? g.victoryPoints[a.target] : null, n = a.group.name, where = V2 ? (V2.label || 'objective ' + V2.name) : 'the objective';
-    var t = { arrived: a.kind === 'recon' ? n + ': at the end of the route, nothing seen' : a.kind === 'withdraw' ? n + ': back on the new line' : n + ': in position', contact: a.kind === 'recon' ? n + ': enemy seen, watching him' : n + ': in contact', 'in': n + ': going in', taken: n + ' has taken ' + where, mauled: n + ' badly cut up, falling back', sorted: n + ' has sorted itself out: ' + (a._run && a._run.men || 0) + ' men, on Auto again', free: n + ': order carried out, on Auto again', lost: n + ' is gone', held: n + ' is held up: fire, smoke or another way round' }[name];
-    if (t) g.ui.toast(t, name === 'mauled' || name === 'lost' || name === 'held' ? 'bad' : name === 'taken' ? 'good' : undefined);
+    var V2 = a.target != null && g.victoryPoints ? g.victoryPoints[a.target] : null, n = a.group.name, where = V2 ? (V2.label || 'objective ' + V2.name) : 'the objective', ours = !V2 || V2.owner === a.team;      // (main, 26 Dec: "3rd Platoon has taken The church" at Son with the flag still theirs and "taken 0 of 3" over it: the flag says when it is ours)
+    var t = { arrived: a.kind === 'recon' ? n + ': at the end of the route, nothing seen' : a.kind === 'withdraw' ? n + ': back on the new line' : n + ': in position', contact: a.kind === 'recon' ? n + ': enemy seen, watching him' : n + ': in contact', 'in': n + ': going in', taken: ours ? n + ' has taken ' + where : n + ' is at ' + where + ', nobody seen there', mauled: n + ' badly cut up, falling back', sorted: n + ' has sorted itself out: ' + (a._run && a._run.men || 0) + ' men, on Auto again', free: n + ': order carried out, on Auto again', lost: n + ' is gone', held: n + ' is held up: fire, smoke or another way round' }[name];
+    if (t) g.ui.toast(t, name === 'mauled' || name === 'lost' || name === 'held' ? 'bad' : name === 'taken' && ours ? 'good' : undefined);
   };
 
   // ===========================================================================

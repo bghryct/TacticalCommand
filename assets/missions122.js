@@ -707,6 +707,27 @@
   /** Build `game.mission122` for the loaded map. `o`: { type, attacker } — null or type 'open' clears it. Called before
    *  the forces are laid (the zones are where they go), after the map has loaded (its flags and its ground are read).
    *  Returns the mission or null. */
+  /** A RAID IS MADE BY NIGHT (`game.raidNight122`, main, 26 Dec; FM 21-75: small, quiet, in the dark). By day, against a garrison wide awake, the computer's raiding party had lost all of twelve. A raid chosen on a map whose own
+   *  battle is another begins at half past two in the morning; a map that is itself a raid keeps its hour (Pointe du Hoc ten past seven, the Merville Battery half past four). In the dark a man is made out at three tenths of
+   *  the distance, by the commander too (`Game._knowMul119` reads `dark122`). Another kind of battle chosen after it has its own hour back, and an hour the player has set stays (`raidHour122`; `Game.loadMap` forgets it). */
+  var LAID = { 'Pointe du Hoc': 2, 'Merville Battery': 2 };      // coast batteries, whatever the battle is called: laid on beaches miles off, they do not fire on men at their own wire (62 of 84 Rangers fell to the very 15.5 cm guns they were climbing to)
+  function nightOf(game, M) {
+    if (game.raidNight122 === true && game.mapDef && LAID[game.mapDef.name]) M.laid122 = LAID[game.mapDef.name];
+    var b = game.raidHour122, on = M.type === 'raid' && game.raidNight122 === true && !!game.setTimeOfDay, mine = b && Math.abs(game.timeOfDay - 2.5) < 0.2;
+    if (b && !on) { if (mine) { game.setTimeOfDay(b.h); game._todByMap = b.by; } game.raidHour122 = null; }
+    if (!on) return;
+    if (!M.hist && !b) { game.raidHour122 = { h: game.timeOfDay, by: game._todByMap }; game.setTimeOfDay(2.5); game._todByMap = true; }
+    M.dark122 = true;
+    M.laid122 = M.dt;      // …AND THE BATTERY DOES NOT FIRE ON THEM. The very guns the raid was for had killed 45 of 60 raiders at 400 to 1,000 metres, in the dark (`stal/RAID.md`): they are laid on a sector miles off, and no howitzer reaches 500 m over a hedge (`Unit._rangeWait122`)
+  }
+  /** TIME TO GO THERE AND BACK, on foot in the dark, once it is known what they come for: twelve minutes and twice the way at 55 m a minute. (At Hedgerow Hell the gun is 1,460 m from the start line: all 51 lay before it unseen
+   *  when the 35 minutes ran out.) Not where the map gives its own clock, nor over one the player has set. */
+  function raidClock(game, m) {
+    var t = m.rules.target, z = (m.zones[m.at] || [])[0], h = game.mapDef && game.mapDef.hist122; if (!m.dark122 || !t || !z || (m.hist && h && h.clockMin)) return;
+    var c = Math.round(12 + 8 * hyp((z.x0 + z.x1) / 2 - t.x, (z.z0 + z.z1) / 2 - t.z) / 55); if (!(c > m.clock)) return;
+    if (game.battleDuration === m.clock * 60) game.battleDuration = c * 60;
+    m.clock = c; if (game.ui && game.ui.syncTopBar) { try { game.ui.syncTopBar(); } catch (e) { /* no top bar in a test */ } }
+  }
   function setup(game, o) {
     clear(game);
     askWaves(game, o);
@@ -751,6 +772,7 @@
     if (!both && type.id !== 'ambush') M.moved = relocate(game, M, fr, type.id === 'laststand' ? 1 : 3);
     var ranked = rankFlags(game, type, fr, M.keep);
     M.rules = winRules(type, M, ranked.length);
+    nightOf(game, M);
     // an ambush laid from houses that must be kept (`hist122.stay`: the bridge at Arnhem, 18 September) does not leave them when it is over
     if (type.id === 'ambush' && hist && h122 && h122.stay) M.rules.stay = true;
     ranked.forEach(function (o2) {
@@ -871,7 +893,7 @@
       u.hold = true; if (u.anchor && u.pos) u.anchor.copy(u.pos);
       if (u.orderDigIn && !(u.digT > 0)) u.orderDigIn();
     });
-    if (m.rules.kind === 'raid') pickTarget(game, m);
+    if (m.rules.kind === 'raid') { pickTarget(game, m); raidClock(game, m); }
     drawMarks(game);
   }
 
@@ -1037,6 +1059,7 @@
     var md = A.game.mapDef, b = md && md.brief;
     // on the map's own battle its own orders come first, for the side they were written to
     if (m.hist && b && b.mission && (b.player || 1) === T) l.unshift(b.mission);
+    if (m.laid122 && l.length) l[Math.min(1, l.length - 1)] += (m.dark122 && A.game._daylight < 0.5 ? ' It is dark: a man is made out at a third of the distance.' : '') + (T === m.laid122 ? ' Your heavy guns are laid on targets miles away and will not fire on raiders by themselves.' : ' Their heavy guns are laid on targets miles away.');
     var hd = harder(m.type, T === m.at, m.at === 0 || !m.attacker);
     return l.slice(0, 2).concat([(hd.yours == null ? 'Neither side has the harder task. ' : hd.yours ? 'You have the harder task. ' : 'They have the harder task. ') + hd.why + (A.game.waves122 === true && !A.game.campaign ? ' ' + oddsLine(m.type, m.attacker ? m.at : 0, T, onField(A.game), A.game._forceScale) : ''), winLine(T) + ' ' + theirLine(T)]);
   }
@@ -1421,7 +1444,7 @@
     game.units.forEach(function (u) { if (fit(u) && u.def.vehicle && st.veh0[u.team] != null) st.veh0[u.team]++; });
     // the side a reconnaissance is looking at, element by element
     st.els = squadsOf(game, m.dt).map(function (sq) { return { sq: sq, kind: kindOf(sq), seenT: null, by: null, back: false }; });
-    if (m.rules.kind === 'raid') pickTarget(game, m);
+    if (m.rules.kind === 'raid') { pickTarget(game, m); raidClock(game, m); rest(game, m); }
     if (m.pocket) squadsOf(game, m.at).forEach(function (sq) { var c = sq.centroid ? sq.centroid() : null; if (c) sq._m122g = hyp(c.x - m.pocket.x, c.z - m.pocket.z) < m.pocket.r + 8; });
     if (m.type === 'breakthrough' || m.type === 'breakout') m.rules.exitN = Math.ceil(st.str0[m.at] * m.rules.frac);
     note(m, game, 'begin', { str: [st.str0[1], st.str0[2]] });
@@ -1628,7 +1651,9 @@
     raid: function (game, m, st) {
       var a = m.at, own = power(game, a), left = targetLeft(m), home = 0;
       if (!left && !st.blown) { st.blown = true; note(m, game, 'target'); say(game, a, '✹ That is what we came for. Get out.'); say(game, m.dt, '⚠ They have destroyed ' + m.rules.target.label + '. Do not let them home.'); }
-      game.units.forEach(function (u) { if (u.team === a && fit(u) && inZone(a, u.pos.x, u.pos.z)) home += wt(u); });
+      // (main, 26 Dec) HOME IS THE START LINE AND FORTY METRES BEFORE IT: a section that is back lies on both sides of the line its middle stands on. At Village the gun was blown after 403 s, everybody was back at 760, and at 1,500 it still read "the raiders are still out there", for want of one man
+      var hz9 = m.zones[a] || [], back9 = function (x, z) { return hz9.some(function (r) { return x > r.x0 - 10 && x < r.x1 + 10 && z > r.z0 - 10 && z < r.z1 + 10; }); };
+      game.units.forEach(function (u) { if (u.team === a && fit(u) && (inZone(a, u.pos.x, u.pos.z) || back9(u.pos.x, u.pos.z))) home += wt(u); });
       st.home = home;
       if (own < st.str0[a] * m.rules.back && !unopposed(game, m, a)) return left ? { team: m.dt, how: 'beaten', text: 'The raid is broken up and ' + m.rules.target.label + ' still stands.' } : { team: 0, how: 'costly', text: 'They destroyed what they came for and paid for it with the raiding party.' };
       if (!left && home >= Math.min(st.str0[a] * m.rules.back, Math.max(1, own * 0.8))) return { team: a, how: 'raided', text: 'Destroyed, and home again.' };
@@ -1816,12 +1841,39 @@
   function routeIdx(m, x, z) { var R = m.route || [], b = 0, bd = 1e9; for (var i = 0; i < R.length; i++) { var d = (R[i].x - x) * (R[i].x - x) + (R[i].z - z) * (R[i].z - z); if (d < bd) { bd = d; b = i; } } return { i: b, d: Math.sqrt(bd) }; }
   /** The ambush opens when the head of the column is at the far end of the killing ground, when most of it is inside, or
    *  when it has been found: a man of it shot at, a man of it given an order to fire, or the column on top of it. */
+  /** ONE SECTION IN THREE ON WATCH, THE REST ASLEEP (`game.raidNight122`, main, 26 Dec). At half past two in the morning assault guns, half-tracks and mortars were manned within seconds of the first shot, and the raiders lost
+   *  eight of ten. Awake are the pickets, the sections on foot nearest the raiders' start line. The others neither see (`Unit._visMul`), nor fire (`holds`), nor are led (`doctrine`) until the alarm: a third of a minute to a
+   *  minute after it the sections stand to, the tubes after two and a half, tanks after four; shells from behind come three minutes after it (`noFire`). Whoever is hit himself, or is given an order by the player, is up at once with his section. */
+  var REST = { SHARE: 1 / 3, DIM: 0.12, FOOT: 20, STEP: 10, FOOTMAX: 60, TUBE: 150, TANK: 240, GUNS: 180 };
+  function rest(game, m) {
+    if (game.raidNight122 !== true || m.type !== 'raid' || !m.dark122 || m.asleep) return;
+    var z = (m.zones[m.at] || [])[0], by = new Map(), foot = [], other = []; if (!z) return;
+    game.units.forEach(function (u) { if (u.team !== m.dt || !fit(u)) return; var k = u.squad || u; if (!by.has(k)) by.set(k, []); by.get(k).push(u); });
+    by.forEach(function (us, k) {
+      var x = 0, y = 0, d = us[0].def, e = { sq: us[0].squad === k ? k : null, us: us, kind: d.vehicle ? 'tank' : d.kind === 'mortar' || d.kind === 'artillery' || d.kind === 'atgun' ? 'tube' : 'foot' };
+      us.forEach(function (u) { x += u.pos.x / us.length; y += u.pos.z / us.length; }); e.d = hyp(Math.max(z.x0 - x, 0, x - z.x1), Math.max(z.z0 - y, 0, y - z.z1)); (e.kind === 'foot' ? foot : other).push(e);
+    });
+    foot.sort(function (a, b) { return a.d - b.d; });
+    m.asleep = foot.slice(Math.max(1, Math.ceil(foot.length * REST.SHARE))).concat(other);
+    m.asleep.forEach(function (e, i) { e.wait = e.kind === 'tank' ? REST.TANK : e.kind === 'tube' ? REST.TUBE : Math.min(REST.FOOTMAX, REST.FOOT + i * REST.STEP); if (e.sq) e.sq.task = 'Asleep'; e.us.forEach(function (u) { u._sleep122 = true; u._vis9 = u._visMul; u._visMul = REST.DIM; }); });
+    if (m.asleep.length) say(game, m.dt, '☾ One section in three is on watch, the rest are asleep. The alarm wakes them, or an order from you.');
+  }
+  function stir(game, m, st) {
+    var now = game.time;
+    if ((st.assault || st.blown) && m.alarmT == null) { m.alarmT = now; say(game, m.dt, '⚠ Raiders! Stand to!'); }
+    m.asleep = m.asleep.filter(function (e) {
+      if (!(m.alarmT != null && now - m.alarmT >= e.wait) && !e.us.some(function (u) { return u.alive && (now - (u._attackedT == null ? -99 : u._attackedT) < 2 || (u.explicit && u.team === game.playerTeam)); })) { e.us.forEach(function (u) { if (u.path && u.path.length) { u.path = []; u.pathIdx = 0; } }); return true; }      // (whatever other part of the commander sends him, he sleeps on)
+      e.us.forEach(function (u) { u._sleep122 = false; u._visMul = u._vis9; if (u.game && u.path) { u.path = []; u.pathIdx = 0; } }); if (e.sq && e.sq.task === 'Asleep') e.sq.task = 'Standing to';
+      return false;
+    });
+  }
   function trigger(game, m, st) {
+    if (m.asleep && m.asleep.length) stir(game, m, st);
     if (m.type === 'raid' && !st.assault && !st.blown) {
       var loud = game.units.some(function (u) { return u.team === m.at && fit(u) && (game.time - (u._attackedT == null ? -99 : u._attackedT) < 2 || (u.team === game.playerTeam && u.explicit && (u.target || u.groundAtk))); });
       // (`raid122`) A SHOT AT ONE MAN FAR OUT IS NOT "FOUND": two of five raids on 25 Dec were given away in the first minute, by a machine gun four hundred metres off, and from then on all of them charged. They are found when two of them
       // have been under fire within ten seconds and they are close enough for it to matter; until then they get out of the way of it and go on
-      if (loud && game.raid122 === true && m.at !== game.playerTeam && m.rules.target) { var tq = m.rules.target, hit9 = 0, nr9 = 1e9; game.units.forEach(function (u) { if (u.team !== m.at || !fit(u)) return; nr9 = Math.min(nr9, hyp(u.pos.x - tq.x, u.pos.z - tq.z)); if (game.time - (u._attackedT == null ? -99 : u._attackedT) < 10) hit9++; }); loud = hit9 >= 2 && nr9 < 75; }
+      if (loud && game.raid122 === true && m.at !== game.playerTeam && m.rules.target) { var tq = m.rules.target, hit9 = 0, nr9 = 1e9; game.units.forEach(function (u) { if (u.team !== m.at || !fit(u)) return; nr9 = Math.min(nr9, hyp(u.pos.x - tq.x, u.pos.z - tq.z)); if (game.time - (u._attackedT == null ? -99 : u._attackedT) < 10) hit9++; }); loud = hit9 >= 2 && nr9 < (game.raidNight122 === true && game._daylight < 0.5 ? 40 : 75); }
       if (loud) { st.assault = game.battleClock || 0.01; note(m, game, 'raid found'); say(game, m.at, '⚠ They know we are here. Get it done.'); }
     }
     if (m.type !== 'ambush' || st.sprung || !m.kill) return;
@@ -1849,8 +1901,10 @@
     if (!role) return false;
     if (u.explicit && (u.team === g.playerTeam)) return false;              // his own order outranks the plan
     if (role === 'ambush') return !!(m.kill && !(m.st && m.st.sprung) && hit > 3);
+    if (role === 'guard' && u._sleep122 === true) return true;              // he is asleep (`rest`)
     if (role === 'recon') return !u.def.vehicle && hit > 6 && d > 14 && !(u.squad && u.squad._m122 && u.squad._m122.fight > g.time);
-    if (role === 'raid') return !(m.st && (m.st.blown || m.st.assault)) && hit > 6 && d > 18;
+    if (role === 'raid' && g.raidNight122 === true && u.def.vehicle && !(m.st && m.st.blown)) return hit > 6;      // the tanks at the start line only answer, till it is done
+    if (role === 'raid') return !(m.st && (m.st.blown || m.st.assault)) && hit > 6 && d > (g.raidNight122 === true && g._daylight < 0.5 ? 8 : 18);      // (by night not before thirty metres)
     if (role === 'screen') return !!(u.squad && u.squad._m122 && u.squad._m122.job !== 'outpost') && u.team !== g.playerTeam && hit > 6 && d > 34;
     return false;
   }
@@ -3183,45 +3237,103 @@
     });
     return false;
   }
+  /** THROUGH THE GAPS (`game.raidNight122`, main, 26 Dec). A raid is scouted the night before: they know where the posts are, and which way goes between them. The cheapest way over squares of 32 m from where they start to a
+   *  place 150 m from the target, dear within 180 m of a section on watch, dearer the nearer; worked out once, when they set off. Without it the computer's raiders walked into a picket 400 m out in eight raids of ten. */
+  function wayOfRaid(C) {
+    var g = C.g, m = C.m, tg = m.rules.target; if (m.way9) return m.way9;
+    var H = half() - 8, S = 8, n = Math.floor(2 * H / S) + 1, N = n * n, P = [], W = function (i) { return i * S - H; }, I = function (v) { return clamp(Math.round((v + H) / S), 0, n - 1); }, x0 = 0, z0 = 0, k = 0;
+    var by = new Map(); g.units.forEach(function (u) { if (!fit(u)) return; if (u.team === m.at && !u.def.vehicle) { x0 += u.pos.x; z0 += u.pos.z; k++; } if (u.team !== m.dt || u._sleep122) return; var q = u.squad || u; if (!by.has(q)) by.set(q, []); by.get(q).push(u); });
+    by.forEach(function (L) { P.push({ x: L.reduce(function (a, u) { return a + u.pos.x; }, 0) / L.length, z: L.reduce(function (a, u) { return a + u.pos.z; }, 0) / L.length }); });
+    var risk = function (x, z) { var r = 0; P.forEach(function (p) { var d = hyp(p.x - x, p.z - z); r += d < 20 ? 14 : d < 32 ? 5 : d < 46 ? 1.2 : 0; }); return r; };
+    var c = new Float32Array(N), D = new Float32Array(N).fill(1e9), B = new Int32Array(N).fill(-1), done = new Uint8Array(N), hp = [], i, j;
+    for (i = 0; i < N; i++) { var x = W(i % n), z = W((i / n) | 0); c[i] = (passable(g, wc(x), wc(z)) ? 1 : 9) + risk(x, z); }
+    var up = function (a) { hp.push(a); for (var q = hp.length - 1; q > 0;) { var p = (q - 1) >> 1; if (D[hp[p]] <= D[hp[q]]) break; var t = hp[p]; hp[p] = hp[q]; hp[q] = t; q = p; } };
+    var pop = function () { var r = hp[0], l = hp.pop(); if (hp.length) { hp[0] = l; for (var q = 0; ;) { var a = 2 * q + 1, b = a + 1, s = q; if (a < hp.length && D[hp[a]] < D[hp[s]]) s = a; if (b < hp.length && D[hp[b]] < D[hp[s]]) s = b; if (s === q) break; var t = hp[s]; hp[s] = hp[q]; hp[q] = t; q = s; } } return r; };
+    var s0 = I(z0 / Math.max(1, k)) * n + I(x0 / Math.max(1, k)); D[s0] = 0; up(s0);
+    while (hp.length) { var a = pop(); if (done[a]) continue; done[a] = 1; var ax = a % n, az = (a / n) | 0; for (i = -1; i <= 1; i++) for (j = -1; j <= 1; j++) { if (!i && !j || ax + i < 0 || az + j < 0 || ax + i >= n || az + j >= n) continue; var b = a + i + j * n, d = D[a] + (i && j ? 1.414 : 1) * (c[a] + c[b]) / 2; if (d < D[b]) { D[b] = d; B[b] = a; up(b); } } }
+    var best = null; for (i = 0; i < 16; i++) { var px = clamp(tg.x + Math.cos(i * Math.PI / 8) * 38, -H, H), pz = clamp(tg.z + Math.sin(i * Math.PI / 8) * 38, -H, H), v = D[I(pz) * n + I(px)] + 2 * risk(px, pz); if (passable(g, wc(px), wc(pz)) && (!best || v < best.v)) best = { v: v, x: px, z: pz }; }
+    if (!best) return m.way9 = { pts: [], risk: risk };
+    var pts = [{ x: best.x, z: best.z }], e = B[I(best.z) * n + I(best.x)], step = 0; while (e >= 0 && e !== s0) { if (++step % 3 === 0) pts.unshift({ x: W(e % n), z: W((e / n) | 0) }); e = B[e]; }
+    return m.way9 = { pts: pts, risk: risk };
+  }
   function doRaid(C) {
     var g = C.g, m = C.m, st = m.st || {}, tg = m.rules.target, K = C.K, now = g.time;
     if (!tg) return false;
     var left = targetLeft(m), live = tg.units.filter(function (u) { return u.alive && u.team === m.dt; });
     if (live.length) { tg.x = live.reduce(function (a, u) { return a + u.pos.x; }, 0) / live.length; tg.z = live.reduce(function (a, u) { return a + u.pos.z; }, 0) / live.length; }
-    var ps = C.recs.filter(function (r) { return r.arm !== 'indirect'; }), hz = m.zones[C.T][0];
+    var ps = C.recs.filter(function (r) { return r.arm !== 'indirect' && !(g.raidNight122 === true && (r.arm === 'armour' || gunRec(r))); }), hz = m.zones[C.T][0];
     if (!st.blown && left) {
+      // (`raidNight122`) NO TANK CREEPS UP ON ANYBODY: a Sherman shot the gun at Ortona from 340 m in the third minute, another one at Hedgerow Hell from 1,500. They stay at the start line, answer who fires at them (`holds`), and cover the way home
+      if (g.raidNight122 === true) C.recs.forEach(function (r) { if (r.arm === 'armour' || gunRec(r)) holdHere(C, r, 'the way home'); });
       // a covering group on one side of it, the assault group in from the other; nothing fires until they are there
       var fr0 = sOf(m, tg), tt = tOf(m, tg), up = 0;
       ps.sort(function (a, b) { return (a.arm === 'support' || a.arm === 'at' ? 0 : 1) - (b.arm === 'support' || b.arm === 'at' ? 0 : 1); });
       var nc = Math.max(1, Math.round(ps.length * 0.34));
+      // (`raidNight122`) A THIRD OF THE MEN COVER, NOT A THIRD OF THE SECTIONS: at Hedgerow Hell two platoons of fifteen fired and seventeen men went in. The weapons first, then the smallest
+      if (g.raidNight122 === true && ps.length > 1) { ps.sort(function (a, b) { return (a.arm === 'support' || a.arm === 'at' ? 0 : 1) - (b.arm === 'support' || b.arm === 'at' ? 0 : 1) || a.live.length - b.live.length || (a.sq.uid || 0) - (b.sq.uid || 0); }); var all9 = ps.reduce(function (n, r) { return n + r.live.length; }, 0), in9 = 0; nc = 0; while (nc < ps.length - 1 && (nc === 0 || Math.abs(in9 + ps[nc].live.length - all9 * 0.34) < Math.abs(in9 - all9 * 0.34))) in9 += ps[nc++].live.length; }
       ps.forEach(function (r, i) {
-        var j = J(r), cov = i < nc && ps.length > 1, sp = cov ? ground(g, m, fr0 - 58, tt + 26, 1, 16) : ground(g, m, fr0 - 34, tt - 30, 1, 14), d = hyp(r.cx - sp.x, r.cz - sp.z);
+        var j = J(r), cov = i < nc && ps.length > 1, nt = g.raidNight122 === true && g._daylight < 0.5, sp = cov ? ground(g, m, fr0 - (nt ? 42 : 58), tt + (nt ? 20 : 26), 1, 16) : ground(g, m, fr0 - (nt ? 24 : 34), tt - (nt ? 18 : 30), 1, 14), d = hyp(r.cx - sp.x, r.cz - sp.z), out9 = g.raidNight122 === true && st.assault;      // (in the dark both places are nearer; once they are found nobody creeps any more)
         j.cov = cov;
         if (d < 12) { up++; j.up = true; }
         var hot = C.g._directContact(r);
+        // (`raidNight122`) A PICKET IN THE WAY IS FOUGHT. They ran into the outposts 400 m before the Merville Battery and lost eighteen men at forty paces, "working in quietly": whoever is shot at from close by, away from the target, fires or goes for him; the raid is found then. (By night to SEE him is not to be found by him: they go round, or on)
+        if (g.raidNight122 === true && hyp(r.cx - tg.x, r.cz - tg.z) > 40) {
+          var pk9 = nearest(K, r.cx, r.cz);
+          if (pk9 && pk9.d < 42 && ((hot && !nt) || r.live.some(function (u) { return now - (u._attackedT == null ? -99 : u._attackedT) < 8; }))) {
+            if (!st.assault) { st.assault = now; note(m, g, 'raid found', { picket: true }); }
+            j.rb = null; if (cov) task(C, r, 'fire', pk9.e.x, pk9.e.z); else task(C, r, pk9.d < 34 ? 'assault' : 'counter', pk9.e.x, pk9.e.z);
+            return;
+          }
+        }
+        // (`raidNight122`) in by the way between the posts, all of them to one place, and from there together
+        if (nt && !out9 && !st.assault && wayOfRaid(C).pts.length) {
+          var R9 = m.way9.pts, q9; if (j.ri == null) j.ri = 0;
+          while (j.ri < R9.length - 1 && hyp(r.cx - R9[j.ri].x, r.cz - R9[j.ri].z) < 11) j.ri++;
+          q9 = R9[j.ri]; if (d < 12) up--; j.up = false;
+          if (j.ri === R9.length - 1 && hyp(r.cx - q9.x, r.cz - q9.z) < 15 && r.live.filter(function (u) { return hyp(u.pos.x - q9.x, u.pos.z - q9.z) < 18; }).length >= r.live.length * 0.7) { up++; j.up = true; if (st.place9 == null) st.place9 = now; }
+          // ALL THERE: AND STILL NOBODY RUNS. The covering party crawls to where it can fire, the others on towards the gun, until they are found or sixty metres from it. (Fifty-one men lay unseen 145 m from the gun at Hedgerow Hell, got up,
+          // and ran at a garrison that then had two minutes to shoot them: nought of twenty-four on the three open maps)
+          if (st.creep9 != null) {
+            var dg9 = r.live.reduce(function (b, u) { return Math.min(b, hyp(u.pos.x - tg.x, u.pos.z - tg.z)); }, 1e9); up = 0;
+            if (cov) go(C, r, sp.x, sp.z, { mode: 'sneak', then: 'watch', label: 'Covering, quietly' });
+            else {
+              if (dg9 < 13 || now - st.creep9 > 540) { st.assault = now; note(m, g, 'raid goes in', { creep: Math.round(dg9) }); }
+              // LINE BY LINE, SIDE BY SIDE: 120 m, 90, 60 from the gun, and nobody goes on before the others are up. (They crept in a file: when the first man was seen at 80 m, the last platoon lay 240 m back and had a minute and a half to run)
+              var L9 = st.line9 || (st.line9 = { d: 30, t: now }), e9 = R9[R9.length - 1], ex = e9.x - tg.x, ez = e9.z - tg.z, el = hyp(ex, ez) || 1, k9 = (i - nc - (ps.length - nc - 1) / 2) * 9, px = tg.x + ex / el * L9.d - ez / el * k9, pz = tg.z + ez / el * L9.d + ex / el * k9;
+              if (!passable(g, wc(px), wc(pz))) { px = tg.x + ex / el * L9.d; pz = tg.z + ez / el * L9.d; }
+              if (r.live.filter(function (u) { return hyp(u.pos.x - px, u.pos.z - pz) < 13; }).length >= r.live.length * 0.7) L9.up = (L9.up || 0) + 1;
+              go(C, r, px, pz, { mode: 'sneak', then: 'watch', form: 'loose', label: 'Creeping up' });
+            }
+            return;
+          }
+          go(C, r, q9.x, q9.z, { mode: j.ri === R9.length - 1 || m.way9.risk(r.cx, r.cz) > 0 ? 'sneak' : 'normal', then: 'watch', form: 'loose', label: 'Working in quietly' });
+          return;
+        }
         // (`raid122`) the assault goes in from where it can be made: whoever is farther off than that comes up first, by the ground nobody looks at, at the pace the ground allows
-        if (g.raid122 === true && hyp(r.cx - tg.x, r.cz - tg.z) > (cov ? 80 : 60)) {
+        if (g.raid122 === true && hyp(r.cx - tg.x, r.cz - tg.z) > (nt && !out9 ? (cov ? 58 : 40) : cov ? 80 : 60)) {
           var ne = nearest(K, r.cx, r.cz), bl = j.rb, seen9 = r.live.some(function (u) { return now - (u._attackedT == null ? -99 : u._attackedT) < 5; });
-          if (seen9 && ne) smoke(C, r, ne.e.x, ne.e.z);
+          if ((seen9 || out9) && ne) smoke(C, r, ne.e.x, ne.e.z);
           if (!bl || hyp(r.cx - bl.x, r.cz - bl.z) < 8 || now - bl.t > 75) { var nb = covert(C, r, j, sp, 40); j.was = { x: r.cx, z: r.cz }; bl = j.rb = { x: nb.x, z: nb.z, exp: nb.exp, t: now }; }
-          go(C, r, bl.x, bl.z, { mode: seen9 ? 'fast' : bl.exp > 0.3 && hyp(r.cx - tg.x, r.cz - tg.z) < 110 ? 'sneak' : 'normal', then: 'watch', form: 'loose', label: 'Working in quietly' });
+          go(C, r, bl.x, bl.z, { mode: seen9 || out9 ? 'fast' : bl.exp > 0.3 && hyp(r.cx - tg.x, r.cz - tg.z) < 110 ? 'sneak' : 'normal', then: 'watch', form: 'loose', label: out9 ? 'Going in' : 'Working in quietly' });
           return;
         }
         if (st.assault || (hot && hyp(r.cx - tg.x, r.cz - tg.z) < 90)) {
           if (!st.assault) { st.assault = now; note(m, g, 'raid goes in', { early: true }); }
-          if (cov) task(C, r, 'fire', tg.x, tg.z); else { var dt = hyp(r.cx - tg.x, r.cz - tg.z); task(C, r, dt < 34 ? 'assault' : 'counter', tg.x, tg.z); }
+          if (cov && nt) r.live.forEach(function (u) { if (u.moveMode === 'sneak') u.moveMode = 'normal'; });      // (who crawls does not fire: the covering party had not fired a shot)
+          if (cov) task(C, r, 'fire', tg.x, tg.z); else { var dt = hyp(r.cx - tg.x, r.cz - tg.z); if (nt && dt > 12 && !(r.supp > 0.7)) { r.live.forEach(function (u) { u._nightT122 = now + 5; }); go(C, r, tg.x, tg.z, { mode: 'fast', then: null, form: 'loose', label: 'Going in' }); } else task(C, r, dt < 34 ? 'assault' : 'counter', tg.x, tg.z); }      // (by night at a run: the sections stand to within the minute)
           return;
         }
         go(C, r, sp.x, sp.z, { mode: d < 130 ? 'sneak' : 'normal', then: 'watch', label: 'Working in quietly' });
       });
-      if (!st.assault && up >= Math.max(1, ps.length * 0.7)) { st.assault = now; note(m, g, 'raid goes in', { early: false }); }
+      if (st.line9 && !st.assault) { var l9 = st.line9; if ((l9.up || 0) >= ps.length - nc || now - l9.t > 80) { if (l9.d > 15) { l9.d = Math.max(14, l9.d - 8); l9.t = now; } else { st.assault = now; note(m, g, 'raid goes in', { creep: l9.d }); } } l9.up = 0; }
+      if (!st.assault && (up >= Math.max(1, ps.length * 0.7) || (st.place9 != null && up >= (now - st.place9 > 300 ? 1 : now - st.place9 > 120 ? ps.length / 2 : 1e9)))) { if (g.raidNight122 === true && g._daylight < 0.5 && ps.length > 1 && m.way9 && m.way9.pts.length) { if (st.creep9 == null) { st.creep9 = now; note(m, g, 'raid creeps up', { up: up }); } } else { st.assault = now; note(m, g, 'raid goes in', { early: false }); } }
       return true;
     }
     // done: smoke, and home
     C.recs.forEach(function (r) {
       var j = J(r), ne = nearest(K, r.cx, r.cz);
       if (!j.sm && ne && ne.d < 90) j.sm = smoke(C, r, ne.e.x, ne.e.z);
-      go(C, r, clamp(r.cx, hz.x0 + 6, hz.x1 - 6), clamp(r.cz, hz.z0 + 6, hz.z1 - 6), { then: 'defend', label: 'Home' });
+      go(C, r, clamp(r.cx, Math.min(hz.x0 + 14, (hz.x0 + hz.x1) / 2), Math.max(hz.x1 - 14, (hz.x0 + hz.x1) / 2)), clamp(r.cz, Math.min(hz.z0 + 14, (hz.z0 + hz.z1) / 2), Math.max(hz.z1 - 14, (hz.z0 + hz.z1) / 2)), { then: 'defend', label: 'Home' });
     });
     return true;
   }
@@ -4063,7 +4175,7 @@
     var m = game.mission122, role = m && m.roles[T];
     if (!role || LIVE.doctrine === false) return false;
     if (!m.st) begin(game, m);
-    var C = { g: game, m: m, T: T, foe: foe, cmd: cmd, recs: o.recs, claimed: o.claimed, guards: o.guards, K: known(game, T, 25), K90: known(game, T, 90) }, x = 0, z = 0;
+    var C = { g: game, m: m, T: T, foe: foe, cmd: cmd, recs: m.asleep && m.asleep.length && T === m.dt ? o.recs.filter(function (r) { return !(r.live[0] && r.live[0]._sleep122); }) : o.recs, claimed: o.claimed, guards: o.guards, K: known(game, T, 25), K90: known(game, T, 90) }, x = 0, z = 0;
     C.recs.forEach(function (r) { x += r.cx; z += r.cz; });
     C.cx = x / Math.max(1, C.recs.length); C.cz = z / Math.max(1, C.recs.length);
     // spent: it stops where it is and digs, whichever it was (`judge` ends it)
@@ -4156,7 +4268,7 @@
   }
   /** No fire called on ground whose garrison is not to know anybody is coming — and a column on the march has no fire
    *  plan until it has been hit. */
-  function noFire(game, T) { var m = game.mission122, r = m && m.roles[T], st = m && m.st; return r === 'recon' || (r === 'raid' && !(st && (st.assault || st.blown))) || ((r === 'ambush' || r === 'column') && !(st && st.sprung)); }
+  function noFire(game, T) { var m = game.mission122, r = m && m.roles[T], st = m && m.st; return r === 'recon' || ((r === 'raid' || (r === 'guard' && game.raidNight122 === true)) && !(st && (st.assault || st.blown))) || (r === 'guard' && !!m.dark122 && m.alarmT != null && game.time - m.alarmT < REST.GUNS) || ((r === 'ambush' || r === 'column') && !(st && st.sprung)); }
   /** A delay and a screen OPEN AT LONG RANGE: the point is to make him stop and form up, not to kill him (FM 100-5). */
   function opensEarly(T, u) {
     var r = roleOf(T), d = u && u.def, j = u && u.squad && u.squad._m122;

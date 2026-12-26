@@ -3458,6 +3458,7 @@ function smokeBlock() { return (window.RTT && RTT.SMOKE_OCCLUSION_BLOCK) || 3; }
 // The fill and bounce light colours, hoisted out of `_updateDaylight` so a
 // per-frame method does not allocate four Colors every frame.
 const FILL_DAY = new THREE.Color(0x7e97c6), FILL_NIGHT = new THREE.Color(0x2c3a5c);
+const MOON_HAZE = new THREE.Color(0.15, 0.2, 0.3);      // (round 122, `moon122`) what lies between him and a wood 400 m off on a moonlit night
 const BOUNCE_DAY = new THREE.Color(0xffcf9a), BOUNCE_GOLD = new THREE.Color(0xff9a52);
 // CASEMATE ARC — how far the gun moves inside the fighting compartment before
 // the DRIVER has to turn the whole vehicle. HALF-arc, degrees. A StuG III has
@@ -40212,6 +40213,7 @@ class Unit {
     // The reactive layer runs for anyone the computer is driving — and ALSO
     // for a player's man who has stopped listening. A broken soldier is not
     // under your command any more by definition.
+    if (this._sleep122 === true) { this.target = null; this.groundAtk = null; return; }      // (round 122, `raidNight122`) asleep: `Missions122.holds` stopped his rifle, not a tank's fire at a place (Ponyri: assault guns "asleep" shelled the start line in the second second)
     if ((this._underAI() || this._cc().rank >= 3) && this._aiReact()) return;
     if (this._m122Go && window.Missions122.going(this)) return;   // (round 122) breaking contact, in the column, making for the exit: he does not stop for a target or a hedge
 
@@ -40704,6 +40706,7 @@ class Unit {
     this.path = []; this._reflexDown(); return !(this.ammo > 0);
   }
   _aiReact() {
+    if (this._nightT122 > this.game.time && this._nightRun122()) return true;      // (round 122, `raidNight122`) he runs
     if (this._cel122 && this._cel122.st < 2) return true;   // (round 122, `cellar122`) he is going down to the cellar, or in it: that is his reaction
     if (!this.alive || this.explicit || this.digT > 0) return false;
     if (this.def.tanker && !this.hold && !this.path.length && this.game.crewRear122 === true && this._underAI()) { this.hold = true; this.anchor.copy(this.pos); }   // (round 122) his run for the rear is over: here he stays
@@ -41206,7 +41209,23 @@ class Unit {
     this._fd119 = null;
     if (hyp(this.pos.x - F.x, this.pos.z - F.z) > 1) this.orderMove(F.x, F.z, true, F.mode || 'normal', F.lvl);
   }
+  /** (round 122, `raidNight122`) THE LAST HUNDRED AND FIFTY METRES BY NIGHT ARE RUN (assets/missions122.js, `doRaid`, sets `_nightT122`): a raider on his way to the gun gets down when he is pinned and not before. With every man flat
+   *  at the first shot, unhurt and not even suppressed, the party crawled 80 m in 100 s while the garrison got up. */
+  /** …AND THEY GO IN FIRING. A man who runs holds his fire (`_holdsFire`): at Hedgerow Hell the garrison fired 230 times in ninety seconds and forty raiders thirty times. Whoever has a self-loader or a machine pistol fires as he goes
+   *  (`_marchT`, the last rush of any assault); who has a bolt to work stops for a man within ninety metres. */
+  _nightFire122(t, d) {
+    if (!t || !t.alive || d > (this.def.rng || 30) * 0.55) return false;
+    const A = this._arms();
+    if (A && A.act !== 'bolt' && A.act !== 'single' && this.def.kind !== 'hmg') { this._marchT = this.game.time; return true; }
+    return d < 22;
+  }
+  _nightRun122() {
+    if (!this.path.length || this.def.vehicle || this.downed || this._pinned()) return false;
+    if (this.posture === 'prone' || this.posture === 'hide') { this.posture = 'normal'; this._proneReflex = false; }
+    this.moveMode = 'fast'; return true;
+  }
   _survival() {
+    if (this._nightT122 > this.game.time && this._nightRun122()) return true;
     if (this._rush122 && (this.game.drill122 === true || this.game._ord122 > 0) && window.Buildings122.rushing(this)) return false;   // (round 122) the wall is his cover (`Buildings122.rushing`)
     if (this._fd119) this._fdResume119();   // (round 119) firePath119: the player's order, once its ground is out
     if (this._fe118 && (this.game.fireEscape118 === true || this.game.fireOrder118 !== false) && this._feLeg118()) return true;   // (round 118) out of the fire first
@@ -42160,6 +42179,7 @@ class Unit {
   }
 
   _updateCombat(dt) {
+    if (this._sleep122 === true) { this.target = null; this.groundAtk = null; return; }      // (round 122, `raidNight122`) nor do his guns go off while he sleeps (a tank's are fired from here, not from `think`)
     if (this._wH122 > 0 && this.game.window122 === true && window.Buildings122.holdsFire(this)) return;   // (round 122) his head is below the sill
     // Forced ground attack (ctrl+click): walk into range, fire one volley
     if (this.groundAtk && !this.target) { this._updateGroundAttack(); return; }
@@ -44003,6 +44023,7 @@ class Unit {
    *  back. Ranged in, or with nothing of its own in the air, it does not wait. */
   _rangeWait122() {
     const g = this.game, reg = this._reg;
+    if (g.mission122 && g.mission122.laid122 === this.team && this.def.kind === 'artillery' && !this.explicit) return true;   // (round 122, `raidNight122`) a battery that is raided is laid on its own sector (assets/missions122.js, `nightOf`)
     if (g.range122 !== true) return false;
     if (reg && g.time < (reg.wait122 || 0)) return true;
     // …AND NO TUBE OPENS AT H. The call comes back from the front, the crew works out the charge and lays the piece: its first round
@@ -48701,6 +48722,7 @@ class Unit {
     if (this.game.bunker118 === true && window.Bunker118 && window.Bunker118.holds(this.game, this, target)) { this.target = null; return true; }
     if (this.game.entry119 === true && this._entryWalk119()) return true;   // (round 119) entry119: the street to the door is crossed, not fought
     if (this.game.mission122 && window.Missions122.holds(this, target, d)) return true;   // (round 122) the ambush not sprung, the patrol not found
+    if (this._nightT122 > this.game.time) return !this._nightFire122(target, d);   // (round 122, `raidNight122`) the raiders go in firing
     if (!this.def.vehicle && this.path.length && (this.moveMode === 'fast' || this.moveMode === 'sneak')) return true;
     // A BOUND IS CROSSED, NOT FOUGHT. A man on a tranche of an advance — or
     // rushing the next bound of an assault — is moving under somebody else's
@@ -57331,7 +57353,7 @@ class Game {
     let m = e._stealthMul();
     // (round 122, `game.nightKnow122`) THE DARK HIDES HIM FROM THE COMMANDER TOO. A man's own eye is cut to three tenths by night (`visScale`); this was not, so by night a standing man was known at 282 metres as at
     // noon, and guns fired at places nobody could see. Only the dark's part, and only what is seen of HIM: a flash carries as far as by day. A map may ask for it itself (`dark122`)
-    if (this._daylight < 1 && (this.nightKnow122 === true || (this.mapDef && this.mapDef.dark122))) m *= 0.3 + this._daylight * 0.7;
+    if (this._daylight < 1 && (this.nightKnow122 === true || (this.mapDef && this.mapDef.dark122) || (this.mission122 && this.mission122.dark122))) m *= 0.3 + this._daylight * 0.7;
     const t = e._shot119;
     if (t !== undefined) {
       const sg = knowSig119(e.def), age = this.time - t;
@@ -75711,6 +75733,11 @@ class Game {
     const gold = Math.max(0, 1 - Math.abs(elDeg - 3) / 11) * day;   // golden hour
     const night = 1 - sstep(-11, -1, elDeg);
     const w = this.weather, b = this._baseLight;
+    // (round 122, `moon122`) THE MOON STANDS HALF WAY UP. By night the key light lay four degrees over the horizon (the `Math.max(6, …)` above): it lit the walls, and the ground was black, 5 of 255 in a raid at Village, pure black
+    // under a man's boots in first person. Only what is drawn: nobody's sight asks where the light stands (`visScale`, `_daylight`).
+    // And it stays till the day has come: at half past four, the sun five degrees down, neither lit anything (the Merville Battery: 4 of 255): `moonN`.
+    const moonN = this.moon122 === true ? Math.max(night, 1 - day) : 0;
+    if (moonN > 0) { this.sunOffset.y += (62 - this.sunOffset.y) * moonN; if (this.sky) this.sky.setSunDir(this.sunOffset); }
 
     // THE CLOUD DECK MOVES. Drift is the real wind, so the shadows run the same
     // way the smoke does; depth comes from how much distinct cloud this weather
@@ -75735,6 +75762,7 @@ class Game {
     sc.lerp(moon, night);
     this.sun.color.copy(sc);
     this.sun.intensity = (b.sun * w.light) * (0.06 + day * 0.94) + night * 0.34;   // moonlight keeps a night playable
+    if (moonN > night) { this.sun.color.lerp(moon, moonN - night); this.sun.intensity += (moonN - night) * 0.34; }
 
     // KEY TO FILL — the ratio that decides whether a shadow reads as a shadow.
     //
@@ -75904,6 +75932,8 @@ class Game {
       this.hemiLight.color.copy(horizon);
     }
     if (this.skyNew) this.skyNew.daylight(this, elDeg, day, night, w);   // round 117: sun, cloud light and horizon (a no-op with game.sky117 off)
+    // (round 122, `moon122`) THE HAZE OF A MOONLIT NIGHT IS GREY-BLUE, NOT BLACK: the night weather's own dark colour was darkened once more by the hour, and everything beyond 200 m went into it
+    if (moonN > 0) { const f9 = this.scene.fog.color, y9 = f9.r * 0.2126 + f9.g * 0.7152 + f9.b * 0.0722; if (y9 < 0.2) { f9.lerp(MOON_HAZE, moonN * (1 - y9 / 0.2)); if (this.scene.background && this.scene.background.isColor) this.scene.background.copy(f9); } }
     if (window.Look120) window.Look120.daylight(this, elDeg, day, night, w);   // (round 120) haze120 / grade120: OFF puts the old fog and tone curve back
     this._daylight = day;
     // WHAT UNITS AND SMOKE ARE LIT BY (round 97). Both used to carry light of
@@ -78026,6 +78056,7 @@ class Game {
     // in Minsk's light. What the PREVIOUS MAP set goes back to the morning the
     // game opens on (BOOT_HOUR, clear); what the player set on the top bar
     // stays (`_todByMap`, `_wxByMap`, cleared by the clock and the weather).
+    this.raidHour122 = null;      // (round 122, main) the hour a raid took the place of (assets/missions122.js, `nightOf`) went with the map
     if (!campaignDeployed && this.mapDefaults111 !== false) {
       if (this._todByMap && !(map.brief && map.brief.hour != null)) { this.setTimeOfDay(BOOT_HOUR); this._todByMap = false; }
       if (this._wxByMap && !(map.brief && map.brief.weather && WEATHER[map.brief.weather])) { this.weatherAuto = false; this.setWeather('clear'); this._wxByMap = false; }
@@ -80277,7 +80308,9 @@ Game.prototype.meetEnd122 = true;    // ON (main, 26 Dec 00:12 UTC). (round 122,
 Game.prototype.tubes122 = false;     // (round 122, MISSIONS) in a battle with orders a mortar that fires is found by its sound, fired at, and changes position (assets/missions122.js, `listen`, `tubeWork`)
 Game.prototype.grade122 = true;      // (round 122, MISSIONS) the end of an attack pays for part of the ground and for a foothold (`partOf`). ON since 26 Dec (main): it speaks only when a battle ends, nothing before that reads it
 Game.prototype.reserve122 = false;   // (round 122, MISSIONS) a defender's reserve goes for a lost place in front of the line too, when few are on it (`doDefend`)
-Game.prototype.raid122 = false;      // (round 122, MISSIONS) raiders shot at far out go on by covered ground instead of charging (`doRaid`, `trigger`)
+Game.prototype.moon122 = true;       // (round 122, main) by night the light comes from half way up, not from the horizon: the ground can be read
+Game.prototype.raidNight122 = true;  // (round 122, main) a raid is made by night (assets/missions122.js, `nightOf`)
+Game.prototype.raid122 = true;       // (round 122, MISSIONS) raiders shot at far out go on by covered ground instead of charging (`doRaid`, `trigger`)
 Game.prototype.recon122 = false;     // (round 122, MISSIONS) half of a reconnaissance goes on patrol (`doRecon`)
 Game.prototype.startLine122 = false; // (round 122, MISSIONS) an attack begins at most 130 u (520 m) from the defender's front, not where the map's old lists stood (`startLine`)
 Game.prototype.mainEffort122 = false; // (round 122, MISSIONS) an attack goes for the main objective and what lies on the way to it, not for the nearest flag (`nextGround`)
