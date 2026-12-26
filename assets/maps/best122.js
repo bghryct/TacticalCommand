@@ -20,7 +20,7 @@
   function r(x0, y0, x1, y1, prep) { var o = { x0: gx_(x0) / N, z0: gz_(y1) / N, x1: gx_(x1) / N, z1: gz_(y0) / N }; if (prep) o.prep = true; return o; }
   var STREET = 1, WATER = 4, RAIL = 5, YARD = 7, PUBLIC = 9;
   // what a cell carries besides its kind: COVER in tools/citymap122/best/survey.py
-  var GARDEN = 0, PINE = 1, PASTURE = 2, HAY = 3, STUBBLE = 4, TURNIP = 5, PLOUGHED = 6, POTATO = 7, BEET = 8, CLOVER = 9, ORCHARD = 10, SCRUB = 11, LEAF = 12, FARM = 13, BANK = 17, BALLAST = 18, HEATH = 19, BOG = 20;
+  var GARDEN = 0, PINE = 1, PASTURE = 2, HAY = 3, STUBBLE = 4, TURNIP = 5, PLOUGHED = 6, POTATO = 7, BEET = 8, CLOVER = 9, ORCHARD = 10, SCRUB = 11, LEAF = 12, FARM = 13, DITCH = 15, BANK = 17, BALLAST = 18, HEATH = 19, BOG = 20;
   function hsh(x, z, k) { var h = (x * 374761393 + z * 668265263 + (k | 0) * 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
   function clump(x, z, s, k) { var u = x / s, v = z / s, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j; a = a * a * (3 - 2 * a); b = b * b * (3 - 2 * b); return (hsh(i, j, k) * (1 - a) + hsh(i + 1, j, k) * a) * (1 - b) + (hsh(i, j + 1, k) * (1 - a) + hsh(i + 1, j + 1, k) * a) * b; }
 
@@ -51,6 +51,7 @@
       else if (k === RAIL) T.type[g] = Y.gravel;
       else if (k === PUBLIC) T.type[g] = Y.gravel;
       else if (k !== YARD) T.type[g] = u < 0.4 ? Y.gravel : Y.grass;                // under a house
+      else if (v === DITCH) T.type[g] = n < 0.55 ? Y.roughgrass : Y.wetmeadow;
       else if (v === BOG) T.type[g] = n < 0.62 ? Y.bog : Y.marsh;
       else if (v === HEATH) T.type[g] = n < 0.76 ? Y.heath : n < 0.90 ? Y.drygrass : Y.roughgrass;
       else if (v === STUBBLE) T.type[g] = Y.drygrass;
@@ -164,7 +165,8 @@
       else if (v === HEATH) { if (u < 0.006 * n) put(x, z, 'scrub'); }
       else if (v === SCRUB) { if (u < 0.05 + 0.08 * n) put(x, z, 'tree'); else if (u < 0.13 + 0.22 * n) put(x, z, u < 0.16 ? 'bush' : 'scrub'); }
       else if (v === ORCHARD) { if (z & 1) continue; if (sort(x + off, z + off) === 2) put(x, z, 'tree'); else if ((x & 1) === 0 && sort(x + 1 + off, z + off) !== 2 && u < 0.70) put(x, z, 'bush'); }
-      else if (v === HAY) { if (x % 3 === 1 && z % 3 === ((x / 3 | 0) & 1) && u < 0.74) put(x, z, 'hay'); else if (u < 0.0012) put(x, z, 'tree'); }       // the second cut in small heaps, in rows: what the 2nd Battalion went from one to the next behind
+      else if (v === DITCH) { if (u < 0.22) put(x, z, u < 0.05 ? 'bush' : 'scrub'); }
+      else if (v === HAY) { if ((x & 1) && z % 3 === ((x >> 1) & 1) && u < 0.80) put(x, z, 'hay'); else if (u < 0.0012) put(x, z, 'tree'); }       // the second cut in small heaps, in rows: what the 2nd Battalion went from one to the next behind
       else if (v === GARDEN) {                                                    // toward the lane a clipped hedge or a paling, whole runs of it; bean rows and a fruit tree behind
         if (beside(i, STREET)) { n = clump(x, z, 6, 33); if (n < 0.34 && u < 0.92) put(x, z, 'hedge'); else if (n > 0.72 && u < 0.92) put(x, z, 'fence'); }
         else if (u < 0.020) put(x, z, 'tree'); else if (u < 0.045) put(x, z, 'bush');
@@ -334,6 +336,18 @@
     if (window.document && window.Lanes122 && C.D.lanes) { var x0_ = cellCenter(0) + (off_ - 0.5) * TILE; Lanes122.lay(c.T, { lanes: C.D.lanes, x0: x0_, z0: x0_, cell: TILE, n: N }); }
     if (window.document) C.main = new Uint8Array(N * N);                          // and no kerbs on a sand lane
   }
+  /** THE PARAPET. A man's line over a bridge runs along the very edge of its deck, and a step of ten centimetres to the side put him into the cell of deep water beside it: water has no speed and a man with
+   *  a path does not make for the shore, so he stood there and drowned (eight Germans in two battles, all of them 0.1 to 0.7 m beside the road bridge). Who is on foot, in deep water and within three metres of
+   *  ground he can stand on is put back on it. Called every step of the battle (`mapDef.tick122`); draws no random number */
+  function parapet(g) {
+    var T = g.terrain, G = GRID, U = g.units; if (!T || !T.type) return;
+    for (var i = 0; i < U.length; i++) {
+      var u = U[i]; if (!u.alive || u.lvl || u.def.vehicle || u.def.floats || u.embarkedIn) continue; var x = worldToCell(u.pos.x), z = worldToCell(u.pos.z); if (x < 1 || z < 1 || x >= G - 1 || z >= G - 1 || T.type[z * G + x] !== TYPE.water) continue;
+      var best = 0.75, bx = 0, bz = 0; for (var b = -1; b < 2; b++) for (var a = -1; a < 2; a++) { if (!a && !b) continue; var X = x + a, Z = z + b; if (!TYPE_DEF[T.type[Z * G + X]].passable) continue;
+        var x0 = cellCenter(X), z0 = cellCenter(Z), px = Math.max(x0 - 0.6, Math.min(x0 + 0.6, u.pos.x)), pz = Math.max(z0 - 0.6, Math.min(z0 + 0.6, u.pos.z)), d = Math.hypot(px - u.pos.x, pz - u.pos.z); if (d < best) { best = d; bx = px; bz = pz; } }
+      if (best < 0.75) { u.pos.x = bx; u.pos.z = bz; g._edged122 = (g._edged122 || 0) + 1; }
+    }
+  }
   function put_(o) { var deploy = o.deploy, gx = o.gx; return function (x, y, t, l) { deploy(gx(gx_(x) / N), gx(gz_(y) / N), t, l); }; }
 
   // ---- the battles ------------------------------------------------------------------------------------------------------------------------------
@@ -342,29 +356,31 @@
   var FLAGS = function (o) { var C = open(); if (!C) return; C.D.objectives.forEach(function (q) { o.flag(q[2] / N, q[3] / N, q[1], { tag: q[0], r: 1.2 }); }); };
   var P5 = ['uspara', 'uspara', 'uspara', 'uspara', 'uspara'], P6 = P5.concat(['uspara']), G5 = ['usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle', 'usrifle'], V7 = ['gervolks', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'gervolks'], V5 = V7.slice(2), R7 = ['gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren'];
   // where the Americans start: the pinewood (the 3rd Battalion's), the wood north of it (the 2nd's), the dike five hundred yards east of the bridge (the platoon that got there on the first evening)
-  var PINES = r(484, 590, 646, 840), NORTHWOOD = r(484, 1010, 646, 1250), DIKE = r(444, 40, 560, 130, true);
+  var PINES = r(340, 560, 560, 830), NORTHWOOD = r(420, 1010, 600, 1250), DIKE = r(444, 40, 560, 130, true);
   // the Germans' ground: Zand and Daarbuiten and the Boschdijk on the highway, the bridge, the outposts before the forest, and what stands behind the highway
-  var ZAND = r(-70, 1080, 100, 1290, true), CROSS = r(-70, 800, 100, 980, true), DIJK = r(-66, 230, 130, 410, true), BRIDGE = r(-50, 44, 90, 150, true), POSTB = r(180, 1110, 322, 1270, true), POSTC = r(196, 46, 290, 136, true), POSTA = r(210, 740, 330, 870, true), BEHIND = r(-330, 1170, -110, 1330);
+  var ZAND = r(-70, 1080, 100, 1290, true), CROSS = r(-70, 800, 100, 980, true), DIJK = r(-66, 230, 130, 410, true), BRIDGE = r(-50, 44, 90, 150, true), POSTB = r(144, 1130, 264, 1270, true), POSTC = r(196, 46, 290, 136, true), BEHIND = r(-330, 1170, -110, 1330);
   var base = {
     name: 'Best 1944 — to scale', era: 'Market Garden', seed: 18908, relief: 0, fold: 0, grid: N, city122: KEY, fixedSize: true, air122: 0.34, damp122: true, ready: false,
     serves122: ['market122:best'], bridge122: 'up',                               // the campaign's battlefield, whatever the day: nobody but the Americans attacked here
-    wrecks122: [],
+    wrecks122: [], tick122: parapet,
     credits: 'Laid on the 1:25,000 sheets of the war years and of 1955 (Kadaster, Esri Nederland) · heights: AHN (CC0) · © OpenStreetMap contributors (ODbL) · the brickworks: positions off an air photograph, Netherlands Institute of Military History (CC BY-SA 4.0) · the fighting: U.S. Army official history',
     brief: {
       op: 'MARKET GARDEN', date: '18 September 1944', hour: 8 * 60, clock: 45,
       place: 'Best · the Sonse forest, the highway to Boxtel, the bridge over the Wilhelmina Canal',
       weather: 'overcast', player: 1, attacker: 1,
       situation: 'One company was sent here yesterday for a bridge that nobody thought was guarded. It met trucks full of men coming down the highway, and by dark the whole battalion was digging in under the pines. A platoon went on to the canal and has not been heard from since.',
-      mission: 'Come out of the woods, go over the hayfields and take the highway. The road bridge is still whole, and whoever has it has a second way over the canal.',
-      intel: 'Infantry of a division just off the train, and more of them than yesterday. An 88 by the canal basin, another at the crossroads in the north, machine guns along the highway that fire down the lanes of the plantation. No tanks.',
+      mission: 'The forest’s corner is ours. The crossing at Zand and the canal basin lie nearest to the trees: they come first, by the ditches and from one heap of hay to the next, with the mortars and the machine guns firing from the edge of the wood. Then the highway. The road bridge and three more of their six places win the day. If they still have the highway when the time is up, it is theirs.',
+      intel: 'Infantry of a division just off the train, and more of them than yesterday. An 88 by the canal, and machine guns along the highway that fire down the lanes of the plantation. No tanks.',
       history: 'The 2nd Battalion went over the fields from one heap of hay to the next, lost more than a fifth of its men and came back to the edge of the wood. At eleven o’clock the Germans blew up the bridge. The platoon on the dike saw it go; it had been within thirty yards of it the night before.',
     },
     hist122: {
       type: 'assault', attacker: 1, clockMin: 45, date: '18 September 1944', key: 'The road bridge',
-      zones: { 1: [PINES, NORTHWOOD, DIKE], 2: [ZAND, CROSS, DIJK, BRIDGE, POSTB, POSTC, POSTA, BEHIND] },
+      held122: { 1: ['The forest’s corner'] },                                  // the 3rd Battalion lay along the forest's edge since the evening before
+      cut122: [2],                                                              // the 59th Division had fired off most of what it brought on the train (MacDonald): no bombs come up to its mortars
+      zones: { 1: [PINES, NORTHWOOD, DIKE], 2: [ZAND, CROSS, DIJK, BRIDGE, POSTB, POSTC, BEHIND] },
       forces: {
         1: { id: 'us_para_44', name: '2nd and 3rd Battalions, 502nd Parachute Infantry', att: { us_81: 1, us_hmg: 1, us_fo: 1 } },
-        2: { id: 'ger_gren_44', name: '59. Infanterie-Division', q: 0, att: { ger_88: 1, ger_pak40: 1, ger_8cm: 1 } },
+        2: { id: 'ger_gren_44', name: '59. Infanterie-Division', q: 0, att: { ger_88: 1, ger_8cm: 1 } },
       },
     },
     terrain: lay,
@@ -374,15 +390,17 @@
       lose: 'From the edge of the wood one sees the hay burning. At eleven there is a flash by the canal, and then nobody needs to go there any more.' },
     deploy: function (o) {
       var d = put_(o);
-      // the 2nd Battalion on the right, out of the wood in the north (MacDonald): a company of it on the map, BALANCE
-      d(530, 1130, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P6, ['usbar', 'bazooka'])); d(520, 1080, 1, ['ussmg'].concat(P6, ['usbar', 'us30cal'])); d(560, 1180, 1, ['ussmg'].concat(P6, ['usbar', 'us30cal'])); d(590, 1110, 1, ['ussmg'].concat(P6, ['usbar', 'bazooka'])); d(610, 1050, 1, ['usmortar', 'usmortar', 'usfo']);
-      // the 3rd Battalion under the pines (MacDonald): BALANCE as well
-      d(510, 772, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P6, ['usbar', 'us30cal'])); d(508, 618, 1, ['ussmg'].concat(P6, ['usbar', 'us30cal'])); d(572, 782, 1, ['ussmg'].concat(P6, ['usbar', 'bazooka'])); d(612, 640, 1, ['ussmg'].concat(P6, ['usbar', 'us30cal']));
+      // the 2nd Battalion on the right, in the wood's western edge in the north (MacDonald): four squads of it on the map with one of its small mortars, BALANCE
+      d(450, 1130, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P6, ['usbar', 'bazooka'])); d(440, 1080, 1, ['ussmg'].concat(P6, ['usbar', 'us30cal'])); d(470, 1180, 1, ['ussmg'].concat(P6, ['usbar', 'us30cal'])); d(500, 1110, 1, ['ussmg'].concat(P6, ['usbar', 'bazooka']));
+      d(540, 1050, 1, ['usmortar', 'usmortar', 'usfo']); d(530, 1150, 1, ['us60mm']);
+      // the 3rd Battalion in its trenches along the forest's edge (MacDonald), its machine guns over the fields: BALANCE as well
+      d(352, 745, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P6, ['usbar', 'us30cal'])); d(352, 612, 1, ['ussmg'].concat(P6, ['usbar', 'us30cal'])); d(420, 780, 1, ['ussmg'].concat(P6, ['usbar', 'bazooka'])); d(420, 650, 1, ['ussmg'].concat(P6, ['usbar', 'us30cal'])); d(460, 730, 1, ['ussmg'].concat(P6, ['usbar', 'bazooka']));
+      d(362, 685, 1, ['ussmg', 'us30cal', 'us30cal']); d(450, 690, 1, ['us60mm', 'usfo']);
       // the platoon on the dike: three officers and fifteen men, engineers among them, with a machine gun, a mortar and a bazooka (Beranty)
       d(474, 58, 1, ['usofficer', 'ussmg', 'usengineer', 'usengineer'].concat(P5, ['uspara', 'uspara', 'usbar', 'us30cal', 'us60mm', 'bazooka', 'uspara', 'uspara', 'usmedic']));
-      // men of the 59th Division between Zand and the Boschdijk. The 88 by the basin and the guns on the highway are the sources', their exact places and the numbers BALANCE
-      d(40, 1180, 2, ['gerofficer', 'gersani', 'germp40'].concat(V7, ['mg42'])); d(-20, 1240, 2, ['germp40'].concat(V7, ['mg34', 'panzerfaust'])); d(44, 1130, 2, ['pak75']); d(260, 1190, 2, ['germp40'].concat(V7, ['mg42'])); d(40, 900, 2, ['germp40'].concat(V7, ['mg42'])); d(-20, 860, 2, ['germp40'].concat(V5, ['mg34']));
-      d(270, 800, 2, ['germp40'].concat(V5, ['mg34'])); d(50, 320, 2, ['gerofficer', 'germp40'].concat(V7, ['mg42'])); d(-30, 280, 2, ['germp40'].concat(V5, ['mg34', 'panzerfaust'])); d(250, 84, 2, ['flak88', 'germp40'].concat(V5, ['mg34'])); d(30, 90, 2, ['germp40'].concat(V7, ['mg42', 'gerengineer', 'gerengineer']));
+      // men of the 59th Division between Zand and the Boschdijk. The 88 by the basin is the sources', its exact place and the numbers BALANCE. (A PaK 40 on the highway, which no source has, did a third to a half of the harm of the first five minutes and is gone)
+      d(40, 1180, 2, ['gerofficer', 'gersani', 'germp40'].concat(V7, ['mg42'])); d(-20, 1240, 2, ['germp40'].concat(V7, ['mg34', 'panzerfaust'])); d(225, 1190, 2, ['germp40'].concat(V7, ['mg42'])); d(190, 1240, 2, ['germp40'].concat(V5, ['mg34'])); d(40, 900, 2, ['germp40'].concat(V7, ['mg42'])); d(-20, 860, 2, ['germp40'].concat(V5, ['mg34']));
+      d(50, 320, 2, ['gerofficer', 'germp40'].concat(V7, ['mg42'])); d(-30, 280, 2, ['germp40'].concat(V5, ['mg34', 'panzerfaust'])); d(250, 84, 2, ['flak88', 'germp40'].concat(V5, ['mg34'])); d(30, 90, 2, ['germp40'].concat(V7, ['mg42', 'gerengineer', 'gerengineer']));
       d(-200, 1240, 2, ['germp40'].concat(R7, ['mg42'])); d(-240, 1210, 2, ['leig18']); d(-180, 1290, 2, ['germortar', 'germortar']);
     },
   };
@@ -396,13 +414,14 @@
       place: 'Best · the highway to Boxtel, from the canal to the first houses',
       weather: 'overcast', player: 1, attacker: 1,
       situation: 'Two days for a bridge that is not there any more. But a German division on this highway is four miles from the only road north, and it has to be driven off. There was fog at first light, and when it lifted the platoon on the dike was gone.',
-      mission: 'Everything goes in at two o’clock: two battalions out of the woods, glider men on the right, British guns, and between the woods a squadron of British tanks. Clear the ground this side of the highway and north of the canal.',
+      mission: 'Everything goes in at two o’clock: two battalions out of the woods, glider men on the right, British guns, and between the woods a squadron of British tanks. Clear the ground this side of the highway and north of the canal: Zand on the highway and three more of their six places. The bridge is gone; the place where it stood still counts, because they still shoot from there.',
       intel: 'They have had little to eat and less to fire since Sunday. They still have guns along the highway, and nobody has told them that it is over.',
       history: 'By late afternoon they were coming in with their hands up, more of them than there were men to guard them: over fourteen hundred. A German dressing station gave itself up to the Americans who were its prisoners. Best itself stayed German until late in October.',
     },
     hist122: {
       type: 'assault', attacker: 1, clockMin: 45, date: '19 September 1944', key: 'Zand on the highway',
-      zones: { 1: [PINES, NORTHWOOD, r(500, 850, 646, 1000)], 2: [ZAND, CROSS, DIJK, BRIDGE, POSTB, POSTC, POSTA, BEHIND] },
+      held122: { 1: ['The forest’s corner'] }, cut122: [2],
+      zones: { 1: [PINES, NORTHWOOD, r(500, 850, 646, 1000)], 2: [ZAND, CROSS, DIJK, BRIDGE, POSTB, POSTC, BEHIND] },
       forces: {
         1: { id: 'us_para_44', name: '502nd Parachute and 327th Glider Infantry', att: { us_81: 1, us_hmg: 1, us_fo: 1 } },
         2: { id: 'ger_gren_44', name: '59. Infanterie-Division', str: 0.8, q: 0, att: { ger_88: 1, ger_pak40: 1, ger_8cm: 1 } },
@@ -415,13 +434,13 @@
     deploy: function (o) {
       var d = put_(o);
       // the two battalions again, thinner by a fifth and more (MacDonald, for the 2nd); a company's worth of the 327th on the right; how many of each is BALANCE
-      d(530, 1130, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P5, ['usbar', 'bazooka'])); d(520, 1080, 1, ['ussmg'].concat(P5, ['usbar', 'us30cal'])); d(570, 1190, 1, ['ussmg'].concat(G5, ['usbar', 'us30cal'])); d(600, 1140, 1, ['ussmg'].concat(G5, ['usbar', 'bazooka'])); d(626, 1210, 1, ['usofficer', 'ussmg'].concat(G5, ['usbar', 'us30cal'])); d(628, 1090, 1, ['ussmg'].concat(G5, ['usbar', 'bazooka'])); d(610, 1050, 1, ['usmortar', 'usmortar', 'usfo']);
-      d(510, 772, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P5, ['usbar', 'us30cal'])); d(508, 618, 1, ['ussmg'].concat(P5, ['usbar', 'us30cal'])); d(572, 782, 1, ['ussmg'].concat(P5, ['usbar', 'bazooka'])); d(612, 640, 1, ['ussmg'].concat(P5, ['usbar', 'us30cal']));
+      d(450, 1130, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P5, ['usbar', 'bazooka'])); d(440, 1080, 1, ['ussmg'].concat(P5, ['usbar', 'us30cal'])); d(490, 1190, 1, ['ussmg'].concat(G5, ['usbar', 'us30cal'])); d(520, 1140, 1, ['ussmg'].concat(G5, ['usbar', 'bazooka'])); d(560, 1210, 1, ['usofficer', 'ussmg'].concat(G5, ['usbar', 'us30cal'])); d(570, 1090, 1, ['ussmg'].concat(G5, ['usbar', 'bazooka'])); d(540, 1050, 1, ['usmortar', 'usmortar', 'usfo']);
+      d(352, 745, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P5, ['usbar', 'us30cal'])); d(352, 612, 1, ['ussmg'].concat(P5, ['usbar', 'us30cal'])); d(420, 780, 1, ['ussmg'].concat(P5, ['usbar', 'bazooka'])); d(420, 650, 1, ['ussmg'].concat(P5, ['usbar', 'us30cal']));
       // "a squadron of British tanks" (MacDonald), twelve (Beranty); probably the 15th/19th The King's Royal Hussars and so Cromwells, but no source seen says it of Best. A troop and a half of it here: BALANCE
       d(540, 930, 1, ['cromwell', 'cromwell', 'cromwell']); d(600, 900, 1, ['cromwell', 'cromwell', 'firefly']);
       // the same division, two days without a supply train (MacDonald: nearly out of ammunition)
-      d(40, 1180, 2, ['gerofficer', 'gersani', 'germp40'].concat(V5, ['mg42'])); d(-20, 1240, 2, ['germp40'].concat(V7, ['mg34', 'panzerfaust'])); d(44, 1130, 2, ['pak75']); d(260, 1190, 2, ['germp40'].concat(V5, ['mg42', 'panzerfaust'])); d(40, 900, 2, ['germp40'].concat(V7, ['mg42'])); d(-20, 860, 2, ['germp40'].concat(V5, ['mg34', 'panzerfaust']));
-      d(270, 800, 2, ['germp40'].concat(V5, ['mg34'])); d(50, 320, 2, ['gerofficer', 'germp40'].concat(V5, ['mg42'])); d(-30, 280, 2, ['germp40'].concat(V5, ['mg34', 'panzerfaust'])); d(250, 84, 2, ['germp40'].concat(V5, ['mg34'])); d(30, 90, 2, ['germp40'].concat(V7, ['mg42'])); d(44, 940, 2, ['flak88']);
+      d(40, 1180, 2, ['gerofficer', 'gersani', 'germp40'].concat(V5, ['mg42'])); d(-20, 1240, 2, ['germp40'].concat(V7, ['mg34', 'panzerfaust'])); d(44, 1130, 2, ['pak75']); d(225, 1190, 2, ['germp40'].concat(V5, ['mg42', 'panzerfaust'])); d(40, 900, 2, ['germp40'].concat(V7, ['mg42'])); d(-20, 860, 2, ['germp40'].concat(V5, ['mg34', 'panzerfaust']));
+      d(50, 320, 2, ['gerofficer', 'germp40'].concat(V5, ['mg42'])); d(-30, 280, 2, ['germp40'].concat(V5, ['mg34', 'panzerfaust'])); d(250, 84, 2, ['germp40'].concat(V5, ['mg34'])); d(30, 90, 2, ['germp40'].concat(V7, ['mg42'])); d(44, 940, 2, ['flak88']);
       d(-200, 1240, 2, ['germp40'].concat(V7, ['mg42'])); d(-180, 1290, 2, ['germortar', 'germortar']);
     },
   }));

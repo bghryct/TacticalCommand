@@ -2,10 +2,10 @@
  * OP122 (round 122) — THE OPERATIONAL CAMPAIGN: the rules, with no campaign in them.
  * =============================================================================
  *
- * The owner: "make a complete bridge too far campaign ... make a campaign screen that functions like the close combat
- * screens", "we want it to play like the campaign in a bridge too far close combat", and "eventually we'll do an eastern
- * front campaign, and a normandy, france etc." So this file knows nothing of Market Garden. It reads ONE DEFINITION
- * (assets/campaigns/market122.js is the first) and plays it, for either side, with the computer on the other.
+ * The owner wants the whole of Operation Market Garden as a campaign, planned and read day by day on a map of the country
+ * and fought on grounds drawn to scale from the maps of the time; the Eastern Front, Normandy and France are to follow. So
+ * this file knows nothing of Market Garden. It reads ONE DEFINITION (assets/campaigns/market122.js is the first) and plays
+ * it, for either side, with the computer on the other. Its rules, names, maps, drawing and words are our own.
  *
  * HOW IT PLAYS
  *   · Several FRONTS are fought in the same days, each a chain of linked battlefields. One turn is one day.
@@ -381,7 +381,7 @@
     uk_25pdr: { name: '25-pounder Field Regiment', ic: '✱', rp: 17, kind: 'shell', delay: 36, rounds: 16, interval: 1.2, radius: 8, dmg: 128, spread: 11, cd: 100, filler: 0.8, note: 'Twenty-four guns on one target within minutes of the call. A lighter shell than the American 105, and more of them.' },
     uk_medium: { name: '5.5-inch Medium Regiment', ic: '✷', rp: 29, kind: 'shell', delay: 60, rounds: 10, interval: 2.4, radius: 12.5, dmg: 240, spread: 15, cd: 165, shellShock: true, filler: 5, note: 'The heaviest guns the corps lends out. Slow to answer; what they hit stays hit.' },
     uk_42in: { name: '4.2-inch Mortar Platoon', ic: '☄', rp: 12, kind: 'mortar', delay: 22, rounds: 10, interval: 1.7, radius: 9, dmg: 125, spread: 10, cd: 75, filler: 2.2, note: 'The heavy mortars of the division’s machine-gun battalion. Steep fire, close in front of our own men.' },
-    uk_typhoon: { name: 'Rocket Typhoons', ic: '✈', rp: 28, kind: 'air', delay: 70, rounds: 16, interval: 0.16, radius: 10, dmg: 250, spread: 13, cd: 200, air: true, strafe: true, shellShock: true, filler: 6, note: 'Two aircraft, sixteen rockets and their cannon. Rockets scatter: frightening to a column, seldom exact.' },
+    uk_typhoon: { name: 'Rocket fighter-bombers', ic: '✈', rp: 28, kind: 'air', delay: 70, rounds: 16, interval: 0.16, radius: 10, dmg: 250, spread: 13, cd: 200, air: true, strafe: true, shellShock: true, filler: 6, note: 'Two aircraft, sixteen rockets and their cannon. Rockets scatter: frightening to a column, seldom exact.' },
     pack75: { name: '75 mm Pack Howitzers', ic: '✱', rp: 12, kind: 'shell', delay: 32, rounds: 12, interval: 1.4, radius: 7, dmg: 95, spread: 11, cd: 95, filler: 0.68, note: 'The airborne’s own artillery, landed in pieces and put together on the field. A small shell, and few of them.' },
     us_81mm: { name: '81 mm Mortar Platoon', ic: '⌖', rp: 7, kind: 'mortar', delay: 18, rounds: 8, interval: 1.6, radius: 6.5, dmg: 78, spread: 7, cd: 55, filler: 0.45, note: 'The battalion’s own mortars. Quick, and safe to call close to our own line.' },
     ger_8cm: { name: '8 cm Mortar Battery', ic: '⌖', rp: 7, kind: 'mortar', delay: 18, rounds: 8, interval: 1.5, radius: 6.5, dmg: 80, spread: 7, cd: 55, filler: 0.48, note: 'Granatwerfer 34, laid beforehand on every crossroads and hedge that can be seen.' },

@@ -274,9 +274,9 @@
   }
   /** HOW MANY SHELLS A HOUSE MAY STILL HAVE. In an attack on a last stand the garrison sits in twenty houses and the attack storms two at a time: there the shells are for those two, five each and then
    *  a pause of two minutes, as many as open the gate (`doClear`). A house nobody is going for has two while somebody shoots out of it; the machine guns have the rest. (Arnhem, two battles: of 280 shells
-   *  at houses 155 fell where no assault followed within three minutes, and killed 46 of the 91 in each.) Everywhere else: as many as `worth` says. */
+   *  at houses 155 fell where no assault followed within three minutes, and killed 46 of the 91 in each.) Everywhere else, in an attack that keeps such a list too (Berlin): as many as `worth` says. */
   function spare(g, H) {
-    var M = g.mission122; if (!M || !M.hs || M.at !== H.T) return 99;
+    var M = g.mission122; if (!M || !M.hs || M.at !== H.T || M.type !== 'laststand') return 99;
     return H.o === 3 ? K.SPELL_N - since(H, Math.max(H.o3, g.time - K.SPELL)) : (g.time - H.t <= K.FRESH ? K.SPELL_M : 0) - since(H, g.time - K.SPELL);
   }
   /** Is he in it, as far as we know? Not when all we saw there have been seen elsewhere since or were seen to fall; and a house that has had three shells and has been silent for a
@@ -1593,6 +1593,12 @@
     }
     return null;
   }
+  /** A SHELL OF WHITE PHOSPHORUS puts the flame gun's fire into every vehicle within its reach, a hundred metres for a 152 mm (`explode`, `flame`): the crew out, the tank alight, ours and the gun that
+   *  fired it as well (Berlin, 26 Dec: an ISU-152's burst on a corner fifty metres on and burnt itself and a T-34). So none with one of ours in reach of any place where it may burst, man, tank or this one. */
+  function burns(g, u, x, y, z, aoe, err) {
+    var B1 = fly(g, u, g.projectiles._gunOrigin(u, x, z), x, y, z, err, fillerKg({ shooter: u, aoe: aoe }), 0, true);
+    return g.units.some(function (m) { return m.alive && m.team === u.team && !m.embarkedIn && B1.some(function (b) { return hy(m.pos.x - b[0], m.pos.z - b[2]) < aoe + 0.6; }); });
+  }
   /** Half the width a vehicle shows to him, u, a hand less for the round that grazes it. */
   function wide(t, u) { var V = vehBody(t.def), a = Math.atan2(u.pos.x - t.pos.x, u.pos.z - t.pos.z) - t.face; return Math.max(0.1, Math.abs(Math.sin(a)) * V.L / 2 + Math.abs(Math.cos(a)) * V.W / 2 - 0.05); }
   /** OUR MEN ARE GOING IN: no more shells, and the machine gun beside the gun has the windows ABOVE them, storey by storey: never the ground floor,
@@ -1710,7 +1716,7 @@
       }
       if (A = u._tkHeld, A && g.time - A.t < 0.4 && g.time >= A.t && A.n === nat && hy(A.x - x, A.z - z) < 0.5) return true; A = g._tkLed && g._tkLed[u.team];
       if (id && nat === 'he' && A && A.houses.get(id) && order(g, A, A.houses.get(id)) < 4 && spare(g, A.houses.get(id)) <= 0) { count(g, 'held:has had its shells'); u._tkHeld = { t: g.time, x: x, z: z, n: nat }; return true; }
-      settle(g, u); so = u._shellOpts(nat); why = close(g, u, x, z, nat === 'wp' ? so.aoe + 0.6 : K.CLEAR, id, so.aoe) ? 'near' : block(g, u, x, y, z, so.aoe, err);
+      settle(g, u); so = u._shellOpts(nat); why = close(g, u, x, z, nat === 'wp' ? so.aoe + 0.6 : K.CLEAR, id, so.aoe) ? 'near' : nat === 'wp' && burns(g, u, x, y, z, so.aoe, err) ? 'phosphorus' : block(g, u, x, y, z, so.aoe, err);
       if (why) { count(g, 'held:' + why); u._tkHeld = { t: g.time, x: x, z: z, n: nat }; } else if (id && nat === 'he') u._tkClr = { t: g.time, H: A ? A.houses.get(id) || null : null };
       return !!why;
     },

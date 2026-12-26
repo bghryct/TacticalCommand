@@ -9,7 +9,7 @@
  * your BATTLEGROUP: platoons of named squads that you built, that fought the
  * last battle, and that are carrying its casualties into this one.
  *
- * The model is Close Combat's, and it rests on three rules:
+ * It rests on three rules:
  *
  *   1. YOU BUY SQUADS, NOT SOLDIERS. A rifle squad is a leader with a
  *      Thompson, a BAR gunner and seven riflemen, and it costs nine
@@ -338,7 +338,7 @@
   // in 1941.
 
   var MARKET_GARDEN = {
-    id: 'market44', name: 'A Bridge Too Far', subtitle: '17–26 September 1944',
+    id: 'market44', name: 'Market Garden', subtitle: '17–26 September 1944',
     side: 'XXX Corps & the Airborne Army', saveKey: 'tc_campaign_market1',
     blurb: 'Sixty miles of one road with five water obstacles on it, and a division sitting on each one waiting for the armour. '
          + 'The corridor is the campaign: you cannot leave it, and every hour costs somebody at the far end.',
@@ -1147,11 +1147,11 @@
   function forceMen(f) { var n = 0; for (var u in f.squads) n += f.squads[u].men.length; return n; }
 
   // =========================================================================
-  // READING A BATTLEGROUP AT A GLANCE — the Close Combat idea
+  // READING A BATTLEGROUP AT A GLANCE
   // =========================================================================
   //
-  // Close Combat's force screen does one thing very well: it tells you the
-  // STATE of every team without you clicking on anything. A row of little men,
+  // A force screen has one thing to do well: to tell you the STATE of every
+  // team without you clicking on anything. A row of little men,
   // one per soldier, dark where he is missing. You can see at a distance that
   // 2nd Section is at half strength and that the machine-gun team is intact,
   // and you make the decision from the shape of the list rather than by reading

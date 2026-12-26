@@ -2490,6 +2490,10 @@
   Structures.prototype.damageArea = function (wx, wy, wz, radius, dmg, opts) {
     if (!this.any) return 0;
     opts = opts || {};
+    // (round 122, `brickFire122`) A BURST LIGHTS THE ROOM IT IS IN. `fire` set light to every cell in the radius on every storey, through walls and floors that had
+    // held the blast itself: one 8 cm mortar bomb had three storeys of Pavlov's House alight in the same second, a 105 through the roof twenty pieces of it.
+    var lit122 = !!opts.fire && !!this.game && this.game.brickFire122 === true;
+    if (lit122) opts = Object.assign({}, opts, { fire: false });
     // (round 110) `opts.skip`: the wall a round struck, whose damage the strike
     // itself has already done (`Game.shellIntoWall`) — on either address
     var sk = opts.skip && opts.skip.kind === 'wall' ? opts.skip : null, skx = 0, skz = 0, ske = 0;
@@ -2569,7 +2573,32 @@
         if (opts.fire) this.igniteCell(gx, gz, L);
       }
     }
+    if (lit122) this._litRoom122(wx, wy, wz, radius);
     return hits;
+  };
+  /** (round 122) The one room a burst sets alight: the one it went off in, else the nearest within its reach, on the burst's own storey: its walls and floor, else the floor
+   *  over it. A burst over the roof lights the roof. → the pieces lit. */
+  Structures.prototype._litRoom122 = function (wx, wy, wz, radius) {
+    var cx = G.worldToCell(wx), cz = G.worldToCell(wz), bx = cx, bz = cz;
+    if (!this.has(cx, cz)) {
+      var r = Math.ceil(radius / T), bd = radius + T * 0.5; bx = -1;
+      for (var dz = -r; dz <= r; dz++) for (var dx = -r; dx <= r; dx++) {
+        if (!this.has(cx + dx, cz + dz)) continue;
+        var d = Math.hypot(G.cellCenter(cx + dx) - wx, G.cellCenter(cz + dz) - wz); if (d < bd) { bd = d; bx = cx + dx; bz = cz + dz; }
+      }
+      if (bx < 0) return 0;
+    }
+    var L = this.levelOf(bx, bz, wy), n = this.igniteCell(bx, bz, L);
+    if (!n && L + 1 < LEVELS && this.ignitePiece({ kind: 'floor', gx: bx, gz: bz, L: L + 1 })) n = 1;
+    for (; !n && L > 0 && !this.floorMat(bx, bz, L); L--) n = this.igniteCell(bx, bz, L - 1);
+    return n;
+  };
+  /** (round 122, `brickFire122`) FROM ROOM TO ROOM IN BRICK TAKES THREE TIMES AS LONG AS IN TIMBER: there is a wall with a door in it, and plaster on the ceiling. */
+  Structures.prototype._slow122 = function (f) {
+    var g = this.game, B = typeof window !== 'undefined' && window.Buildings122; if (!g || g.brickFire122 !== true || !B || !B.masonry) return 1;
+    var rm = f.kind === 'roof' ? MATS[this.roofMat(f.gx, f.gz, f.L)] : null; if (rm && rm.id === 'thatch') return 1;
+    var m = B.masonry(g, f.gx, f.gz); if (m == null && f.kind === 'wall') { var d = EDGE_D[f.e || 0]; m = B.masonry(g, f.gx + d[0], f.gz + d[1]); }
+    return m === true ? 3 : 1;
   };
 
   // ---- structural support -------------------------------------------------
@@ -2695,7 +2724,7 @@
     var key = this._fireKey(ref);
     for (var i = 0; i < this.fires.length; i++) if (this.fires[i].key === key) return false;
     var c = ref.kind === 'wall' ? this._canonWall(ref.gx, ref.gz, ref.L, ref.e) : ref;
-    this.fires.push({ key: key, kind: ref.kind, gx: c.gx, gz: c.gz, L: c.L, e: c.e || 0, t: 0, spread: (2.2 + Math.random() * 2.5) * this._fireK('spread') });
+    this.fires.push({ key: key, kind: ref.kind, gx: c.gx, gz: c.gz, L: c.L, e: c.e || 0, t: 0, spread: (2.2 + Math.random() * 2.5) * this._fireK('spread') * this._slow122({ kind: ref.kind, gx: c.gx, gz: c.gz, L: c.L, e: c.e || 0 }) });
     return true;
   };
   /** Set light to anything in a cell that will take — the entry point for
@@ -2774,7 +2803,7 @@
       }
       f.spread -= dt;
       if (f.spread <= 0) {
-        f.spread = (2.4 + Math.random() * 3.2) * this._fireK('spread');
+        f.spread = (2.4 + Math.random() * 3.2) * this._fireK('spread') * this._slow122(f);
         this._spreadFrom(f);
       }
     }

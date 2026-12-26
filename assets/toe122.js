@@ -925,6 +925,9 @@
   A('ger_panth', 'ger', 'armour', 'Panther platoon (4)', 'division', 1, [['ger_panther', 2, { of: 2, name: 'Panther-Halbzug' }]], null, { g: ['Panther-Zug'] });
   A('ger_tigers', 'ger', 'armour', 'Tiger platoon (4)', 'army', 1, [['ger_tiger', 2, { of: 2, name: 'Tiger-Halbzug' }]], null, { g: ['Tiger-Zug'], note: 'Army troops: a Zug to a division’s main effort, when there were any.' });
   A('ger_pzjgs', 'ger', 'armour', 'Panzerjäger platoon (3)', 'division', 1, [['@pzj', 1, { of: 3, name: 'Panzerjäger' }]], null, { g: ['Panzerjäger-Zug'] });
+  // (OOSTERBEEK, 26 Dec) the Jagdpanzer IV by name: `ger_pzjgs` gives a Hetzer or a Marder by the day, and at Neerpelt it was neither. Never suggested; only where a map or the player asks for it.
+  // The roster's only Jagdpanzer IV is the long-gunned IV/70; which gun the ones before Valkenswaard had, the accounts read do not say
+  A('ger_jgpz4s', 'ger', 'armour', 'Jagdpanzer IV platoon (3)', 'division', 1, [['ger_jagdpz4', 1, { of: 3, name: 'Jagdpanzer IV' }]], null, { front: ['west', 'east', 'italy'], g: ['Jagdpanzer-Zug'], note: 'Tank destroyers of a Panzer division. Eight or twelve, by the source, stood with Kampfgruppe Walther before Valkenswaard.' });
   A('ger_zug', 'ger', 'infantry', 'Rifle platoon', 'battalion', 6, [['ger_zugtrupp', 1], ['@gruppe', 3]], null, { sarm: INF, g: ['Schützenzug'], note: 'From the battalion’s other two companies.' });
   A('ger_vspl', 'ger', 'infantry', 'Volkssturm platoon', 'district', 3, [['ger_zugtrupp_fw', 1, { name: 'Zugtrupp' }], ['ger_vsturm', 3]], null, { front: ['west', 'east'], g: ['Volkssturm-Zug'], note: 'The street’s own old men and boys, put under whoever commanded there.' });
   A('ger_spaeh', 'ger', 'recon', 'Foot patrol', 'battalion', 2, [['ger_aufklarer', 1, { name: 'Spähtrupp' }]], [0, 0, 1, 2], { g: ['Spähtrupp', 'Spähtrupps'] });

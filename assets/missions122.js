@@ -682,6 +682,28 @@
     return d0 - fr.fd;
   }
 
+  /** (`startLine122`) AN ATTACK BEGINS AT ITS START LINE, NOT AT THE EDGE OF THE MAP. The start areas are shares of the distance the two sides had on the map, and on the large ones that is 200 to 300 u: at
+   *  Hedgerow Hell (seed 502) the first section came within 360 m of an enemy after 20 minutes and the first round hit somebody after 46 of the 60. The line of departure of a planned attack lay 300 to 800 m from the
+   *  position, in the last cover, and the march to it belongs before H-hour. So the attacker's front comes up to START of the defender's; everything measured from it comes along. A side whose ground the map itself gives keeps it. */
+  var START = { GAP: 130, WAVE: 80, FOR: { assault: 1, hasty: 1, counter: 1, urban: 1, crossing: 1, breakthrough: 1, relief: 1 } };
+  /** How much of the line across the field at `s` is deep water (0 to 1). */
+  function wetLine(game, fr, s) {
+    var H = half(), w = 0, n = 0;
+    if (!game.terrain) return 0;
+    for (var t = -H; t <= H; t += 6) { var p = fr.at0(s, t); if (Math.abs(p.x) > H - 4 || Math.abs(p.z) > H - 4) continue; n++; if (kinAt(game, wc(p.x), wc(p.z)) === 'water') w++; }
+    return n ? w / n : 0;
+  }
+  function startLine(game, type, fr, given) {
+    if (game.startLine122 !== true || given || !START.FOR[type.id] || fr.fd - fr.fa <= START.GAP) return 0;
+    // …but never into a river or over one: its near bank is as far as anybody forms up. (The Waal is 184 u wide: the line lay in the water, the company stood on the open beach waiting for its smoke, and one gun across the river
+    // killed 28 of 56 in three minutes; none of its waves found a place to land.) A crossing keeps its own bank and its own distance from it.
+    var a0 = fr.fa, to = fr.fd - START.GAP, s;
+    for (s = a0; s <= to; s += 4) if (wetLine(game, fr, s) > 0.45) { if (type.id === 'crossing') return 0; to = s - 14; break; }
+    if (to <= a0 + 4) return 0;
+    fr.fa = to; fr.gap = Math.max(30, fr.fd - to);
+    return fr.fa - a0;
+  }
+
   /** Build `game.mission122` for the loaded map. `o`: { type, attacker } — null or type 'open' clears it. Called before
    *  the forces are laid (the zones are where they go), after the map has loaded (its flags and its ground are read).
    *  Returns the mission or null. */
@@ -694,6 +716,7 @@
     var fr = frame(game, AT, DT), hist = isHist(md, type.id, att), h122 = md.hist122, fwd = 0;
     if (!type.sym && att && type.id !== 'laststand' && type.id !== 'ambush' && type.id !== 'delay' && !(hist && md.brief && md.brief.attacker)) fwd = anchor(game, fr);
     fr.keyV = keyFlag(game, md, hist);
+    var up9 = att ? startLine(game, type, fr, !!(hist && h122 && h122.zones && h122.zones[AT] && h122.zones[AT].length)) : 0;
     var Z = zonesFor(game, type, fr), M = {
       type: type.id, attacker: att, roles: {}, zones: {}, objectives: [], exits: { 1: null, 2: null }, clock: 0, rules: {}, intel: {}, hist: hist,
       axis: fr.F, front: { a: fr.fa, d: fr.fd, gap: fr.gap, e0: fr.e0, e1: fr.e1 }, at: AT, dt: DT, ring: fr.ring,
@@ -735,7 +758,7 @@
     var theirs = M.objectives.filter(function (o3) { return o3.own === DT; }), pool = theirs.length ? theirs : M.objectives;
     if (M.rules.kind === 'take' && theirs.length) M.rules.need = clamp(Math.ceil(theirs.length * (M.rules.share || 0.6)), 1, theirs.length);
     if (pool.length) { var k0 = pool[0]; k0.key = true; M.objectives.splice(M.objectives.indexOf(k0), 1); M.objectives.unshift(k0); }
-    M._fr = fr; M.fwd = fwd;
+    M._fr = fr; M.fwd = fwd; M.startUp = Math.round(up9);
     if (type.id === 'delay') M.lines = linesFor(M);
     if (type.id === 'recon') observationPoints(game, M).forEach(function (o4, q) { M.objectives.push({ kind: 'op', i: -1, name: 'OP ' + (q + 1), label: 'observation point ' + (q + 1), x: o4.x, z: o4.z, r: 10, s: o4.s, own: 0, key: false }); });
     var it = INTEL[type.id] || ['none', 'none'];
@@ -1207,7 +1230,7 @@
    *  FIELD men of his on the field. No more than MOST times his own first strength, none after END of the clock, none for a force somebody picked by hand (`_chosen122`, battlesetup.js: "no more and no less"), none in a campaign, whose
    *  men are counted. It is not a reinforcement of the computer's: it is the attack the orders tell of, and what the setup screen used to put on the field in the first minute. THE PLAYER'S WAVES ARE HIS: announced a minute ahead with the
    *  place, in the roll as his reserve (`reserveRow`), and if he holds them back they wait at the edge until he orders them (`holdBack`). */
-  var WAVE = { RATIO: { assault: 3, urban: 3, crossing: 3, breakthrough: 3, hasty: 2, relief: 2, breakout: 2 }, FIELD: 140, FIRST: 180, EVERY: 180, MIN: 24, MAX: 60, MOST: 2, END: 0.6, SAY: 60 };
+  var WAVE = { RATIO: { assault: 3, urban: 3, crossing: 3, breakthrough: 3, hasty: 2, relief: 2, breakout: 2, laststand: 1.75 }, FIELD: 140, FIRST: 180, EVERY: 180, MIN: 24, MAX: 60, MOST: 2, END: 0.6, SAY: 60 };
   function waveRatio(type) { return WAVE.RATIO[type] || 0; }
   /** What follows an attack of strength `a` on one of `d` (a man 1, a vehicle 4): { all, n, size }, or null. */
   function wavesFor(type, a, d, big) {
@@ -1219,33 +1242,42 @@
   function coming(game, st, now) { return !!(st.wave && st.wave.left >= 4 && now < (game.battleDuration || 1800) * WAVE.END); }
   function nth(n) { return n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'); }
   function whereOf(p) { return 'at the ' + CARDINAL[((Math.round(Math.atan2(p.z, p.x) / (Math.PI / 4)) % 8) + 8) % 8] + ' edge'; }      // (north is -z)
+  /** A SECOND ECHELON COMES ON AT STRENGTH. Where a map gives its own men, rifle sections stand at two to seven of them, and copied as they stand they may take no house
+   *  (`assaulter`) and wait behind the platoon. A rifle section under eight men is filled up with its own riflemen; every one of them comes out of the strength of the
+   *  wave, so there are fewer sections and no more men. */
+  function atStrength(q, L) {
+    var ri = L.filter(function (u) { return riflesIn({ live: [u] }) > 0; }), n = 0;
+    if (ri.length >= 2) while (q.types.length < 8) { q.types.push(ri[n++ % ri.length].type); q.str++; }
+    return q;
+  }
   function waveOrder(game, m, T) {      // two rifle sections, a troop, a section of heavy weapons, and round again: what the attack is made of
     var R = [], V = [], O = [], out = [];
     squadsOf(game, T).forEach(function (sq) {
       var L = sq.members.filter(function (u) { return u.alive; }), k = kindOf(sq);
-      if (!L.length || L.some(function (u) { return u.def.towed || u.def.kind === 'atgun' || u.def.kind === 'artillery' || u.def.kind === 'mortar'; }) || (L.length <= 6 && L.some(function (u) { return u.def.kind === 'officer'; }) && k !== 'armour')) return;
-      if (L.some(function (u) { return u.def.vehicle; })) { if (m.type === 'crossing') return; V.push(sq); } else if (k === 'mg' || k === 'gun' || L.length < 5) O.push(sq); else R.push(sq);
+      var w = sq.arm122, other = !!w && w !== 'infantry' && w !== 'engineers';      // (the order of battle's own word: a machine-gun section is one gun and five men with rifles)
+      if (!L.length || w === 'hq' || L.some(function (u) { return u.def.towed || u.def.kind === 'atgun' || u.def.kind === 'artillery' || u.def.kind === 'mortar'; }) || (L.length <= 6 && L.some(function (u) { return u.def.kind === 'officer'; }) && k !== 'armour')) return;
+      if (L.some(function (u) { return u.def.vehicle; })) { if (m.type === 'crossing') return; V.push(sq); } else if (other || k === 'mg' || k === 'gun' || k === 'at' || (L.length < 5 && riflesIn({ live: L }) < 2)) O.push(sq); else R.push(sq);
     });
     if (!R.length) R = O.splice(0, O.length);
-    var pack = function (sq) { var L = sq.members.filter(function (u) { return u.alive; }); return { make: sq.constructor, types: L.map(function (u) { return u.type; }), str: sqPower(sq), group: sq.group, vet: sq.vet, name: sq.name, of: sq.formationName || null, arm: sq.arm122 }; };
+    var pack = function (sq) { var L = sq.members.filter(function (u) { return u.alive; }); var q = { make: sq.constructor, types: L.map(function (u) { return u.type; }), str: sqPower(sq), group: sq.group, vet: sq.vet, name: sq.name, of: sq.formationName || null, arm: sq.arm122 }; return R.indexOf(sq) >= 0 ? atStrength(q, L) : q; };
     for (var i = 0, v = 0, o = 0; i < R.length; i += 2) { out.push(pack(R[i])); if (R[i + 1]) out.push(pack(R[i + 1])); if (v < V.length) out.push(pack(V[v++])); if (o < O.length) out.push(pack(O[o++])); }
     if (!R.length) V.concat(O).forEach(function (sq) { out.push(pack(sq)); });
     return out;
   }
   /** Where a wave comes on: at the back of its own ground, out of his sight, behind the main effort. */
-  function comesOn(game, m, T) {
-    var best = null, bs = -1e9, k = m.objectives[0], kt = k ? clamp(tOf(m, k), -half() * 0.6, half() * 0.6) : 0, sg = T === m.at ? 1 : -1, foe = game.units.filter(function (u) { return u.alive && u.team !== T; });
+  function comesOn(game, m, T, fine) {
+    var N9 = fine ? 24 : 6, best = null, bs = -1e9, k = m.objectives[0], kt = k ? clamp(tOf(m, k), -half() * 0.6, half() * 0.6) : 0, sg = T === m.at ? 1 : -1, foe = game.units.filter(function (u) { return u.alive && u.team !== T; });
     (m.zones[T] || []).forEach(function (r) {
-      if (r.part === 'pocket') return;
-      for (var a = 0; a < 6; a++) for (var b = 0; b < 6; b++) {
-        var x = r.x0 + (r.x1 - r.x0) * (a + 0.5) / 6, z = r.z0 + (r.z1 - r.z0) * (b + 0.5) / 6, near9 = 1e9;
+      if (r.part === 'pocket' && m.type !== 'breakout') return;      // (whoever is relieved gets nobody; whoever breaks out goes group after group, out of the pocket)
+      for (var a = 0; a < N9; a++) for (var b = 0; b < N9; b++) {
+        var x = r.x0 + (r.x1 - r.x0) * (a + 0.5) / N9, z = r.z0 + (r.z1 - r.z0) * (b + 0.5) / N9, near9 = 1e9;
         if (!passable(game, wc(x), wc(z))) continue;
         foe.forEach(function (u) { near9 = Math.min(near9, hyp(u.pos.x - x, u.pos.z - z)); });
-        var s9 = hidden(game, m, T, x, z) * 2 - (near9 < 60 ? 4 : 0) - sg * sOf(m, { x: x, z: z }) * 0.012 - Math.abs(tOf(m, { x: x, z: z }) - kt) * 0.006;
+        var s9 = hidden(game, m, T, x, z) * 2 - (near9 < 60 ? 4 : 0) - (game.startLine122 === true && m.startUp ? Math.abs(sOf(m, { x: x, z: z }) - (m.front.a - START.WAVE)) : sg * sOf(m, { x: x, z: z })) * 0.012 - Math.abs(tOf(m, { x: x, z: z }) - kt) * 0.006;
         if (s9 > bs) { bs = s9; best = { x: x, z: z }; }
       }
     });
-    return best;
+    return best || (fine ? null : comesOn(game, m, T, true));      // (a strip of bank between two marshes slips through a coarse net)
   }
   function bringUp(game, m, st, now) {
     var a = m.at, W = st.wave, sc = game._forceScale || 1, mine = a === game.playerTeam;
@@ -1262,7 +1294,7 @@
     if (!coming(game, st, now)) { if (!W.over && W.left >= 4) { W.over = 1; note(m, game, 'no more waves', { left: Math.round(W.left) }); } return; }
     if (!W.at && now >= W.next - WAVE.SAY) {
       W.at = comesOn(game, m, a);
-      if (!W.at) { W.left = 0; return; }
+      if (!W.at) { note(m, game, 'no place for a wave', { left: Math.round(W.left) }); W.left = 0; return; }
       W.ring = { x: W.at.x, z: W.at.z, n: W.up + 2, t: now };
       say(game, a, '⏱ Your ' + nth(W.up + 2) + ' wave is up in a minute, ' + whereOf(W.at) + ' (ring on the map)');
     }
@@ -3399,9 +3431,17 @@
     if (role === 'meet') return null;
     return G;                 // the holding roles, the patrol, the ambush, the column, the raid: no flag to go for
   }
+  /** The decisive objective, as long as the enemy has it. */
+  function keyGround(game, m, T) {
+    var o = m.objectives.filter(function (q) { return q.kind === 'flag' && q.key; })[0], v = o && game.victoryPoints[o.i];
+    return v && v.owner !== T ? v : null;
+  }
   /** The next piece of ground of his to take: the nearest, less what is known to be standing on it, kept until it is
    *  taken; the key itself last unless it is on the way. */
   function nextGround(game, m, T, foe, c, cmd, way) {
+    // (`mainEffort122`) THE MAIN EFFORT GOES FOR THE DECISIVE PLACE, and takes what lies in its lane; what is beside it falls afterwards, from behind. By "the nearest first" the attack at Hedgerow Hell took the outer
+    // farm, then marched a thousand seconds along the enemy's front to the next nearest one, and never went for the village it had been told to take.
+    if (!way && game.mainEffort122 === true) { var kv = keyGround(game, m, T); if (kv) way = { x: kv.x, z: kv.z }; }
     var K = known(game, T, 60), best = null, held = cmd._m122V, list = [];
     m.objectives.forEach(function (o) {
       if (o.kind !== 'flag') return;
@@ -4031,12 +4071,12 @@
     // What the setup screen opens with: the standard battle, no mission; a map drawn to scale (25 Dec, CITY-A) opens with its OWN battle, the one its briefing tells
     // of and the one every judged battle on it was. What the player last fought there goes first either way (`firstMission`, battlesetup.js).
     defaultFor: function (md) { var h = md && md.city122 && md.hist122; return h && BY_ID[h.type] ? { type: h.type, attacker: h.attacker | 0 } : null; },
-    ownOf: ownOf, ASKS: ASKS, HARDER: HARDER, WAVE: WAVE, waveRatio: waveRatio, wavesFor: wavesFor, oddsLine: oddsLine, holdBack: holdBack, theirLine: theirLine, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
+    ownOf: ownOf, START: START, ASKS: ASKS, HARDER: HARDER, WAVE: WAVE, waveRatio: waveRatio, wavesFor: wavesFor, oddsLine: oddsLine, holdBack: holdBack, theirLine: theirLine, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
     prepare: prepare, briefing: briefing, winLine: winLine, renderRow: renderRow, onSetupClick: onSetupClick, autoDeploy: autoDeploy, echelon: echelon, buildIntel: buildIntel,
     // the commander's hooks and the verdicts (tactical_command.html calls these only while a mission is set)
     shell: shell, LIVE: LIVE, judge: judge, status: status, holds: holds, heldHouse: heldHouse, windowFor: windowFor, spots: spots, going: going, drives: drives, run: run, doctrine: doctrine, objectivesFor: objectivesFor, noDetach: noDetach, noFire: noFire,
     urgencyFloor: urgencyFloor, opensEarly: opensEarly, reset: reset, marksOf: marksOf, drawMarks: drawMarks, mini: mini, fit: fit, power: power,
     // the parts, for the tests
-    _frame: frame, _bandRects: bandRects, _zonesFor: zonesFor, _surrounds: surrounds, _roadRoute: roadRoute, _place: place, _squadsOf: squadsOf, _kindOf: kindOf, _apart: apart, _ownerOf: ownerOf,
+    _startLine: startLine, _comesOn: comesOn, _waveOrder: waveOrder, _atStrength: atStrength, _nextGround: nextGround, _frame: frame, _bandRects: bandRects, _zonesFor: zonesFor, _surrounds: surrounds, _roadRoute: roadRoute, _place: place, _squadsOf: squadsOf, _kindOf: kindOf, _apart: apart, _ownerOf: ownerOf,
   };
 })();

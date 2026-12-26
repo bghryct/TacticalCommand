@@ -2,9 +2,9 @@
  * OPSCREENS122 (round 122) — THE CAMPAIGN'S SCREENS: the operations map, the day's orders, the battles, the evening.
  * =============================================================================
  *
- * The owner: "make a campaign screen that functions like the close combat screens". It works the way those did: several
- * fronts in the same days, each a chain of battlefields; you see where they meet, give the day's orders, fight what comes
- * of them, and read in the evening what it did to the line. Its drawing, layout, names and words are our own.
+ * Several fronts are fought in the same days, each a chain of battlefields: you see where they meet, give the day's
+ * orders, fight what comes of them, and read in the evening what it did to the line. Its drawing, layout, names and words
+ * are our own.
  *
  * It knows no campaign. Everything shown comes from the definition (assets/campaigns/*.js) and the save, through
  * window.Op122; the drawing of the country is the definition's `map` (made to scale by .claude/wip122/campaign/drivers/geo.py).
@@ -221,7 +221,8 @@
     if (!st.day && st.phase === 'orders') o += '<h3>How it works</h3><ul class="nws how"><li>A ring on the map is a battlefield. Its ' + num(A.OBJ) + ' parts are its objectives, each in the colour of whoever holds it.</li>'
       + '<li>A flag is a battlegroup. The staff has given each of ours an order for today, and the arrows show it. Click a flag to change it.</li>'
       + '<li>Then issue the orders. Fight the battles you want to fight yourself, and leave the rest to the staff.</li>'
-      + '<li>Ground stays taken, and losses stay lost. Whoever has fought is tired the next day and shorter of ammunition, more so with the road behind him closed.</li></ul>';
+      + '<li>Ground stays taken, and losses stay lost. Whoever has fought is tired the next day and shorter of ammunition, more so with the road behind him closed.</li>'
+      + '<li>Replacements and new squads are paid for with requisition. Each front has its own: open “The roll” on a battlegroup’s card.</li></ul>';
     // the bridges
     var br = Object.keys(X.B).map(function (id) {
       var B = X.B[id], b = st.bridges[id], h = A.holder(st, B.guard), w = bridgeWords(st, X, id), s = b.st === 'blown' ? 'down' : b.st === 'bailey' ? (B.bailey && B.bailey.what || 'rebuilt') : 'standing';
@@ -237,7 +238,7 @@
     news = news.filter(function (n, i) { return !n.group || !news.some(function (m, j) { return j > i && m.group === n.group && m.kind === n.kind; }); }).map(function (n, i) { return { n: n, i: i, w: weight(n) }; }).sort(function (a, b) { return a.w - b.w || a.i - b.i; }).filter(function (q, i) { return i < 14 || q.w < 9; }).map(function (q) { return { text: q.n.text, c: q.w < 5 ? 'foe' : q.w > 5 ? '' : 'own' }; });
     o += '<h3>' + (st.day ? 'Since yesterday' : 'This morning') + '</h3>' + (news.length ? '<ul class="nws">' + news.map(function (n) { return '<li class="' + n.c + '">' + esc(n.text) + '</li>'; }).join('') + '</ul>' : '<p class="dim">' + esc(D.blurb || '') + '</p>');
     var due = D.groups.filter(function (G) { return G.side === me && A.awaited(st, G.id); }).sort(function (a, b) { return a.day - b.day; });
-    if (due.length) o += '<h3>Still to come</h3><ul class="due">' + due.map(function (G) { var late = G.day < st.day; return '<li>' + arm(G, 'own') + '<b>' + esc(G.short || G.name) + '</b><span>' + (G.by === 'air' ? 'by air to ' : 'to ') + esc(named(X.N[G.at])) + '</span><em>' + (late ? G.by === 'air' ? 'waiting for the weather' : 'waiting for the road' : esc(A.date(D, G.day).short || 'day ' + (G.day + 1))) + '</em></li>'; }).join('') + '</ul>';
+    if (due.length) o += '<h3>Still to come</h3><ul class="due">' + due.map(function (G) { var late = G.day < st.day; return '<li>' + arm(G, 'own') + '<b>' + esc(G.name) + '</b><span>' + (G.by === 'air' ? 'by air to ' : 'to ') + esc(named(X.N[G.at])) + '</span><em>' + (late ? G.by === 'air' ? 'waiting for the weather' : 'waiting for the road' : esc(A.date(D, G.day).short || 'day ' + (G.day + 1))) + '</em></li>'; }).join('') + '</ul>';
     return o;
   }
 
@@ -248,9 +249,9 @@
     // in the assembly areas behind this front
     X.order.forEach(function (id) { var g = st.groups[id], G = X.G[id]; if (!A.here(st, id) || !X.N[g.at].source || mine.indexOf(id) >= 0 || theirs.indexOf(id) >= 0) return; if (!X.adj[g.at].some(function (e) { return X.N[e.to].front === f.id; })) return; if (G.side === me) mine.push(id); else if (A.known(st, id)) theirs.push(id); });
     var o = '<header class="pn-h"><h2>' + esc(f.name) + '</h2><p>' + esc(f.text || '') + '</p></header>';
-    o += '<div class="facts"><span><b>' + (st.unlimited ? 'no limit' : Math.floor(q.rp)) + '</b> requisition</span><span><b>' + mine.length + '</b> ' + (mine.length === 1 ? 'battlegroup' : 'battlegroups') + '</span><span class="' + (q.open ? 'good' : 'warn') + '">' + (q.open ? 'the road reaches it' : 'no road to it yet') + '</span></div>';
+    o += '<div class="facts"><span title="It pays for replacements and new squads: see The roll of a battlegroup"><b>' + (st.unlimited ? 'no limit' : Math.floor(q.rp)) + '</b> requisition</span><span><b>' + mine.length + '</b> ' + (mine.length === 1 ? 'battlegroup' : 'battlegroups') + '</span><span class="' + (q.open ? 'good' : 'warn') + '">' + (q.open ? 'the road reaches it' : 'no road to it yet') + '</span></div>';
     o += mine.length ? mine.map(function (id) { return groupCard(st, X, id, ui); }).join('') : '<p class="dim">None of ours is on this front today.</p>';
-    if (theirs.length) o += '<h3>Seen in front of us</h3><ul class="foes">' + theirs.map(function (id) { var G = X.G[id], g = st.groups[id], h = A.health(g.force); return '<li>' + arm(G, 'foe') + '<b>' + esc(G.short || G.name) + '</b><span>' + esc(place(X.N[g.at])) + '</span><em>' + (h > 0.75 ? 'strong' : h > 0.45 ? 'worn down' : 'weak') + '</em></li>'; }).join('') + '</ul>';
+    if (theirs.length) o += '<h3>Seen in front of us</h3><ul class="foes">' + theirs.map(function (id) { var G = X.G[id], g = st.groups[id], h = A.health(g.force); return '<li>' + arm(G, 'foe') + '<b>' + esc(G.name) + '</b><span>' + esc(place(X.N[g.at])) + '</span><em>' + (h > 0.75 ? 'strong' : h > 0.45 ? 'worn down' : 'weak') + '</em></li>'; }).join('') + '</ul>';
     return o;
   }
 
@@ -280,7 +281,18 @@
   };
   /** What the place is about, for this side in this battle; `again` where it was ours before and has to be taken back. */
   function briefOf(st, N, b, me) { var q = (N.brief || {})[me] || {}, d = st.firsts[b.node + ':' + me]; return b.att !== me ? q.def || '' : q.again && d != null && d < st.day ? q.again : q.att || ''; }
-  /** What he can do about them, in a sentence. The list goes by the clock: the one battle he can take himself may be the last of it, below the edge of the page. */
+  /** Is there a field to lead him to? (`ui.can`: a test's word for it) */
+  function able(ui) { return !!(ui && ui.can) || !!(S && S.hooks.fight); }
+  /** The day's battles he can take command of himself: they have a map. */
+  function mine(st, can) { return can ? st.battles.filter(function (b) { return b.map; }) : []; }
+  /** ON THE FIRST AFTERNOON, before anything is fought: which of the battles that have a map is the best to begin with. Where we are strongest: at Son three plain arrows are enough, at Oosterbeek a
+   *  newcomer loses a third of his men in ten minutes. Null when there is nothing to choose, or he has seen a battle already. */
+  function begin(st, own) {
+    if (st.day || own.length < 2 || st.battles.some(function (b) { return b.done; })) return null;
+    var me = st.player, adv = function (b) { return b.att === me ? b.odds : b.att ? 1 / Math.max(0.01, b.odds) : 1; };
+    return own.slice().sort(function (a, b) { return adv(b) - adv(a); })[0];
+  }
+  /** What he can do about them, in a sentence. */
   function chances(st, X, can) {
     var left = st.battles.filter(function (b) { return !b.done; }), own = can ? left.filter(function (b) { return b.map; }) : [], at = [];
     if (!st.battles.length) return 'A quiet day. The night comes next.';
@@ -290,16 +302,20 @@
     return 'You can take command at ' + at.join(', ').replace(/, ([^,]*)$/, ' and $1') + (own.length < left.length ? '. The staff fights the rest.' : ', or leave ' + (own.length > 1 ? 'them' : 'it') + ' to the staff.');
   }
   /** What the orders came to: the day's battles. */
-  function battlesPanel(st, X) {
+  function battlesPanel(st, X, ui) {
     var A = Op(), D = X.D, me = st.player, left = st.battles.filter(function (b) { return !b.done; }).length;
-    var o = '<header class="pn-h"><h2>' + (st.battles.length ? many(st.battles.length, 'battle') + ' today' : 'No battle today') + '</h2><p>' + esc(chances(st, X, S && S.hooks.fight)) + '</p></header>';
+    var can = able(ui), own = left ? mine(st, can) : [], rest = st.battles.filter(function (b) { return own.indexOf(b) < 0; }), two = own.length && rest.length, first = begin(st, own);
+    if (first) own = [first].concat(own.filter(function (b) { return b !== first; }));
+    var o = '<header class="pn-h"><h2>' + (st.battles.length ? many(st.battles.length, 'battle') + ' today' : 'No battle today') + '</h2><p>' + esc(chances(st, X, can)) + '</p></header>';
     if (!left && D.history && D.history.days && D.history.days[st.day]) o += '<h3>The same day in 1944</h3><p class="dim" style="margin-bottom:12px">' + esc(D.history.days[st.day]) + '</p>';
-    return o + st.battles.map(function (b) {
-      var N = X.N[b.node], att = b.att, who = function (s) { return b.sides[s].map(function (id) { return arm(X.G[id], s === me ? 'own' : 'foe') + esc(X.G[id].short || X.G[id].name); }).join('<br>'); }, has = !!b.map, hr = Math.floor(b.hour / 60), mi = Math.round(b.hour % 60);
-      return '<article class="bt' + (b.done ? ' done' : '') + '"><h4><span>' + esc(A.placeOf(st, b).title) + '</span><time>' + hr + '.' + (mi < 10 ? '0' : '') + mi + '</time></h4><div class="bt-s"><div><small>' + (att === me ? 'We attack' : att ? 'We defend' : 'Both attack') + '</small>' + who(me) + '</div><div><small>' + (att === me ? 'They defend' : att ? 'They attack' : '') + '</small>' + who(A.foe(me)) + '</div></div>' +
+    // by the clock, but what he can fight himself stands first while anything is left to fight: at the end of the list it lay below the edge of the page
+    return o + (two ? '<h3>For you, if you like</h3>' : '') + own.map(one).join('') + (two ? '<h3>For the staff</h3>' : '') + rest.map(one).join('');
+    function one(b) {
+      var N = X.N[b.node], att = b.att, who = function (s) { return b.sides[s].map(function (id) { return arm(X.G[id], s === me ? 'own' : 'foe') + esc(X.G[id].name); }).join('<br>'); }, has = !!b.map, hr = Math.floor(b.hour / 60), mi = Math.round(b.hour % 60);
+      return '<article class="bt' + (b.done ? ' done' : '') + '"><h4><span>' + esc(A.placeOf(st, b).title) + '</span><time>' + hr + '.' + (mi < 10 ? '0' : '') + mi + '</time></h4>' + (b === first ? '<p class="bg1">A good one to begin with.</p>' : '') + '<div class="bt-s"><div><small>' + (att === me ? 'We attack' : att ? 'We defend' : 'Both attack') + '</small>' + who(me) + '</div><div><small>' + (att === me ? 'They defend' : att ? 'They attack' : '') + '</small>' + who(A.foe(me)) + '</div></div>' +
         (b.done ? '<button type="button" class="lnk" data-do="report" data-v="' + b.id + '">The report</button><p class="res ' + (b.done.won === me ? 'good' : b.done.won ? 'bad' : '') + '">' + esc(b.done.text.join(' ')) + '</p>'
-          : '<p class="dim">' + esc(briefOf(st, N, b, me)) + '</p>' + roadLine(b, me) + '<div class="bt-b">' + (has && S && S.hooks.fight ? '<button type="button" class="pri" data-do="fight" data-v="' + b.id + '">Take command</button>' : '<span class="nomap">No map of this place yet: the staff fights it, by the rules. Tell them how.</span>') + '<span class="bt-l">' + (has && S && S.hooks.fight ? 'or the staff:' : '') + '</span>' + WAYS[att === me ? 'att' : 'def'].map(function (w) { return '<button type="button" data-do="resolve" data-v="' + b.id + '" data-p="' + w[0] + '" title="' + esc(w[2]) + '">' + esc(w[1]) + '</button>'; }).join('') + '</div>') + '</article>';
-    }).join('');
+          : '<p class="dim">' + esc(briefOf(st, N, b, me)) + '</p>' + roadLine(b, me) + '<div class="bt-b">' + (has && can ? '<button type="button" class="pri" data-do="fight" data-v="' + b.id + '">Take command</button>' : '<span class="nomap">No map of this place yet: the staff fights it, by the rules. Tell them how.</span>') + '<span class="bt-l">' + (has && can ? 'or the staff:' : '') + '</span>' + WAYS[att === me ? 'att' : 'def'].map(function (w) { return '<button type="button" data-do="resolve" data-v="' + b.id + '" data-p="' + w[0] + '" title="' + esc(w[2]) + '">' + esc(w[1]) + '</button>'; }).join('') + '</div>') + '</article>';
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -314,11 +330,12 @@
     return '<li class="sq' + (on === false ? ' off' : '') + '">' + (on == null ? '' : '<button type="button" class="ck" role="checkbox" aria-checked="' + !!on + '" aria-label="' + esc(q.name) + ' takes the field" data-do="squad" data-g="' + gid + '" data-v="' + q.uid + '" data-on="' + (on ? 0 : 1) + '"></button>') +
       '<b>' + esc(q.name) + '</b><span class="ld">' + esc(q.lead || '') + (q.medals.length ? '<i title="' + esc(q.medals.join(', ')) + '">' + esc(q.medals[q.medals.length - 1]) + '</i>' : '') + '</span><span class="gr g' + q.vet + '">' + GRADE[q.vet] + '</span>' +
       '<em class="' + (n < full * 0.5 ? 'bad' : n < full ? 'warn' : '') + '">' + (hull && full === 1 ? (n ? 'ready' : 'lost') : n + ' of ' + full) + '</em>' +
-      (c ? '<button type="button" class="buy" data-do="replace" data-g="' + gid + '" data-v="' + q.uid + '"' + (can ? '' : ' disabled') + ' title="' + (cut ? 'Cut off: nothing gets through' : can ? 'Bring it back to strength' : 'Not enough requisition') + '">Make good <b>' + (st.unlimited ? '' : c) + '</b></button>' : '<span class="buy"></span>') + '</li>';
+      (c ? '<button type="button" class="buy" data-do="replace" data-g="' + gid + '" data-v="' + q.uid + '"' + (can ? '' : ' disabled') + ' title="' + (cut ? 'Cut off: nothing gets through' : can ? 'Bring it back to strength' : 'Not enough requisition') + '">Fill up <b>' + (st.unlimited ? '' : c) + '</b></button>' : '<span class="buy"></span>') + '</li>';
   }
   /** A battlegroup's squads by platoon, and what may be asked for. */
   function force(st, X, gid, F, ui) {
-    var A = Op(), f = st.groups[gid].force, P = A.purse(st, gid), o = '';
+    var A = Op(), f = st.groups[gid].force, P = A.purse(st, gid), o = '', gaps = A.squadsOf(f).filter(function (q) { return A.costOf(q) > 0; }).length;
+    if (gaps) o += '<p class="dim rq">' + (st.groups[gid].sup === 'cut' && !st.unlimited ? 'Cut off: no replacements and no new squads get through.' : st.unlimited ? '“Fill up” brings a squad back to strength.' : '“Fill up” brings a squad back to strength for the requisition shown beside it. This front has ' + (P ? Math.floor(P.rp) : 0) + ' in hand.') + '</p>';
     f.platoons.forEach(function (p) {
       var rows = p.slots.map(function (u) { return u && f.squads[u]; }).filter(Boolean), gap = p.add ? 0 : p.slots.length - rows.length;
       if (rows.length || gap) o += '<section class="pl"><h5>' + esc(p.name) + (gap ? '<em>' + (gap === 1 ? 'one place empty' : gap + ' places empty') + '</em>' : '') + '</h5><ul>' + rows.map(function (q) { return squadRow(st, X, gid, q, F ? !!F[q.uid] : null); }).join('') + '</ul></section>';
@@ -403,7 +420,7 @@
     o += '<figure class="gp"><div class="gp-s"><svg viewBox="0 0 ' + n + ' ' + n + '" aria-hidden="true"><defs>' + ['own', 'foe'].map(function (c, i) { return '<pattern id="gp-' + c + '" width="' + n / 60 + '" height="' + n / 60 + '" patternUnits="userSpaceOnUse" patternTransform="rotate(' + (i ? -45 : 45) + ')"><rect class="h-' + c + '" width="' + n / 190 + '" height="' + n / 60 + '"/></pattern>'; }).join('') + '</defs>' + ground(p.city)
       + (p.Z ? [1, 2].map(function (s) { return p.Z[s] && p.Z[s].length ? '<path class="gz ' + cls(s) + '" d="' + zone(p.Z[s]) + '"/>' : ''; }).join('') : '') + '</svg>';
     o += p.F.map(function (f) { return '<i class="ob ' + cls(f.own) + '" style="left:' + pc(f.x) + ';top:' + pc(f.z) + '" title="' + esc(f.name) + '">' + esc(f.tag) + '</i>'; }).join('') + '<span class="gp-m"><i style="width:' + (len / 6 / n * 100).toFixed(2) + '%"></i>' + len + ' metres</span></div>';
-    o += '<figcaption>' + (p.Z ? '<span class="own">where we start</span><span class="foe">where they start</span>' : '<span>The start lines are drawn on the ground when we get there.</span>') + '</figcaption><ul class="obs">' + p.F.map(function (f) { return '<li><i class="ob ' + cls(f.own) + '">' + esc(f.tag) + '</i>' + esc(cap(f.name)) + (f.key && p.rule && p.rule.kind !== 'column' && !p.rule.any ? '<em>' + (at ? 'must be taken' : 'must be held') + '</em>' : '') + '</li>'; }).join('') + '</ul></figure>';
+    o += '<figcaption>' + (p.Z ? '<span class="own">where we start</span><span class="foe">where they start</span>' : '<span>The start lines are drawn on the ground when we get there.</span>') + '</figcaption><ul class="obs">' + p.F.map(function (f) { return '<li><i class="ob ' + cls(f.own) + '">' + esc(f.tag) + '</i>' + esc(cap(f.name)) + (f.key && p.rule && p.rule.kind !== 'column' && p.rule.kind !== 'exit' && !p.rule.any ? '<em>' + (at ? 'must be taken' : 'must be held') + '</em>' : '') + '</li>'; }).join('') + '</ul></figure>';
     return o;
   }
   /** How a battlegroup goes into it: what the days before have left it. The words follow what `OpLive122.asTheyAre` does on the field. */
@@ -422,6 +439,8 @@
         : 'If they ' + (first ? 'end with two objectives more than they start with' : 'still hold two objectives at the end') + ', the fight goes on from there tomorrow. With fewer they are thrown back.';
     if (!b.att) o = 'Both of us want ' + here + ', and nobody has it yet. Whoever holds most of the objectives has it tonight.';
     else if (!R) o = (at ? 'Take most of the objectives and ' + here + ' is ours. ' : 'Hold most of the objectives and ' + here + ' stays ours. ') + foot;
+    else if (R.kind === 'exit') o = (at ? 'We have to break through: three in ten of our strength have to get off the field by the strip at the far edge that is marked “the way out”. A vehicle counts for four men. Then ' + here + ' is ours. '
+      : 'They want to break through: three in ten of their strength have to get off the field at our end. A vehicle counts for four men. If they cannot, ' + here + ' stays ours. ') + foot;
     else if (R.kind === 'column') o = at ? 'We drive through in one column, and at least half of it has to come out at the far end. When less than half can go on, it has failed.' : 'They come along the road in one column. Let it drive in between us, then stop it: when less than half of it can go on, it has failed and ' + here + ' stays ours.';
     else if (R.kind === 'keep') o = 'Everything hangs on ' + (key || 'one objective, the one the orders on the field name') + '. ' + (at ? 'Take it, hold it for ' + time + ', and ' + here + ' is ours. ' : 'If they take it and hold it for ' + time + ', ' + here + ' is lost. ') + foot;
     else {
@@ -429,8 +448,13 @@
       var what = key ? key + (R.need > 1 ? ', and ' + rest + ' more' + of : '') : rest + of + (R.any ? '' : ', the one the orders on the field name among them');
       o = at ? 'Take ' + what + '. Hold ' + (R.need > 1 ? 'them' : 'it') + ' for ' + time + ' and ' + here + ' is ours. ' + foot : 'They have to take ' + what + ', and hold ' + (R.need > 1 ? 'them' : 'it') + ' for ' + time + '. If they cannot, ' + here + ' stays ours. ' + foot;
     }
-    return '<p>By ground, not by kills. ' + o + '</p><p>' + (at || !b.att ? 'They pull out when four in ten of them are down, we are in among them and a road is open to them. You may break off whenever you like: the men walk back, under fire.'
+    return '<p>By ground, not by kills. ' + o + '</p><p>' + (at || !b.att ? 'They pull out when four in ten of them are down, we are in among them and a road is open to them. You may break off whenever you like: the men walk back, under fire.</p><p>Your platoons go where your arrows send them. Whoever has none stays where he is, unless you press Auto: then your staff leads him.'
       : 'They break off when a third of them are down and they get no further, and walk back under our fire. ' + (b.cut ? 'We cannot leave: the road behind us is closed.' : 'You may pull out whenever you like.')) + '</p>';
+  }
+  /** IN HIS FIRST BRIEFING: where the button is that hands his men to the staff. It is off when a battle of the campaign begins (`auto` in oplive122.js), and on everywhere else in the game. */
+  function autoLine(st, goes) {
+    if (st.log.some(function (l) { return l.by === 'live'; })) return '';
+    return '<p>' + (goes ? 'Auto is off when the battle begins. You switch it on' : 'Your men stay where you place them until you move them. If your staff is to lead them, switch on Auto') + ' with the button of that name, in the bar at the top of the screen.</p>';
   }
   /** What a battle has left of battlegroup `id`, in words. */
   function shape(st, X, id) {
@@ -444,7 +468,7 @@
     var A = Op(), me = st.player, N = X.N[b.node], at = b.att === me, w = A.weather(st), t = briefOf(st, N, b, me) || N.about || '', F = A.field(st, b, me), T = W.FIRE_SUPPORT_TABLE || {}, by = (b.fire && b.fire[me].by) || {}, gun = function (k) { return A.GUNS[k] || T[k] || { name: k }; }, sup = b.support[me] || {}, keys = Object.keys(sup).filter(function (k) { return sup[k] > 0; });
     var o = '<div class="pg-a"><header class="pn-h"><h2>' + esc(A.placeOf(st, b).title) + '</h2><p>' + esc(when(st, b)) + '. ' + esc(w.sky) + '.</p></header><p class="task">' + esc(t) + '</p>' + roadLine(b, me);
     var P = W.OpLive122 && W.OpLive122.plan ? W.OpLive122.plan(st, b) : null;
-    o += '<h3>How it is decided</h3>' + decided(N, b, me, P);
+    o += '<h3>How it is decided</h3>' + decided(N, b, me, P) + autoLine(st, at || !b.att);
     var foes = b.sides[A.foe(me)].filter(function (id) { return A.known(st, id); }), hid = b.sides[A.foe(me)].length - foes.length;
     o += '<h3>In front of us</h3>' + (foes.length ? '<ul class="foes">' + foes.map(function (id) { var g = st.groups[id].force, h = A.health(g), n = Math.round(A.menIn(g) / 20) * 20, v = A.hullsIn(g); return '<li>' + arm(X.G[id], 'foe') + '<b>' + esc(X.G[id].name) + '</b><span>' + (n ? 'about ' + n + ' men' + (v > 2 ? ', with armour or guns' : '') : v ? 'armour or guns, few men or none' : 'a handful of men') + '</span><em>' + (h > 0.75 ? 'strong' : h > 0.45 ? 'worn down' : 'weak') + '</em></li>'; }).join('') + '</ul>' : '') + (hid ? '<p class="dim">' + (foes.length ? 'There may be more of them.' : 'Nobody has been seen there yet.') + '</p>' : '');
     o += '<h3>Guns and aircraft on call</h3>' + (keys.length ? '<ul class="sup">' + keys.map(function (k) { return '<li><b>' + esc(gun(k).name) + '</b><span>' + (sup[k] === 1 ? 'once' : sup[k] === 2 ? 'twice' : sup[k] + ' times') + '</span>' + (by[k] ? '<em>' + esc(sentence(by[k])) + '</em>' : '') + '</li>'; }).join('') + '</ul>' : '<p class="dim">None today.</p>');
@@ -485,10 +509,10 @@
     D.endings.forEach(function (x) { if (x.id === H.ending) real = x; });
     var o = '<div class="pg-a"><header class="pn-h"><h2>' + esc(e.title) + '</h2><p>' + esc(e.grade[me]) + '</p></header><p class="task">' + esc(e.text[me]) + '</p>' + (got ? '<h3>What was reached</h3><p>' + esc(got) + '</p>' : '');
     if (real) o += '<h3>In September 1944</h3><p>' + (real.id === e.id ? 'It ended this way.' : 'It ended with ' + esc(real.title.charAt(0).toLowerCase() + real.title.slice(1)) + '.') + '</p>';
-    o += '<table class="los"><thead><tr><th>In ' + many(st.log.length, 'battle') + '</th><th>We</th><th>They</th></tr></thead><tbody><tr><td>Battles won</td><td>' + won + '</td><td>' + st.log.filter(function (l) { return l.won === foe; }).length + '</td></tr><tr><td>Men lost</td><td>' + q.lost[me] + '</td><td>' + q.lost[foe] + '</td></tr><tr><td>Vehicles and guns lost</td><td>' + q.hulls[me] + '</td><td>' + q.hulls[foe] + '</td></tr></tbody></table></div>';
+    o += '<h3>What it cost</h3><table class="los"><thead><tr><th>In ' + many(st.log.length, 'battle') + '</th><th>We</th><th>They</th></tr></thead><tbody><tr><td>Battles won</td><td>' + won + '</td><td>' + st.log.filter(function (l) { return l.won === foe; }).length + '</td></tr><tr><td>Men lost</td><td>' + q.lost[me] + '</td><td>' + q.lost[foe] + '</td></tr><tr><td>Vehicles and guns lost</td><td>' + q.hulls[me] + '</td><td>' + q.hulls[foe] + '</td></tr></tbody></table></div>';
     var best = []; X.order.forEach(function (id) { if (X.G[id].side === me) A.squadsOf(st.groups[id].force).forEach(function (s) { if (s.men && (s.kills || s.medals.length)) best.push({ s: s, g: X.G[id] }); }); });
     best.sort(function (a, b) { return b.s.medals.length * 6 + b.s.kills - a.s.medals.length * 6 - a.s.kills; });
-    o += '<div class="pg-b"><h3>Those who will be remembered</h3>' + (best.length ? '<table class="los sqs"><thead><tr><th>Squad</th><th>Battles</th><th>Kills</th></tr></thead><tbody>' + best.slice(0, 12).map(function (x) { return '<tr><td><b>' + esc(x.s.lead || x.s.name) + '</b> <span>' + esc(x.s.name) + ', ' + esc(x.g.short || x.g.name) + (x.s.medals.length ? ', ' + esc(x.s.medals.join(', ')) : '') + '</span></td><td>' + x.s.battles + '</td><td>' + x.s.kills + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="dim">Nobody is left to ask.</p>') + '</div>';
+    o += '<div class="pg-b"><h3>Those who will be remembered</h3>' + (best.length ? '<table class="los sqs"><thead><tr><th>Squad</th><th>Battles</th><th>Kills</th></tr></thead><tbody>' + best.slice(0, 12).map(function (x) { return '<tr><td><b>' + esc(x.s.lead || x.s.name) + '</b> <span>' + esc(x.s.name) + ', ' + esc(x.g.name) + (x.s.medals.length ? ', ' + esc(x.s.medals.join(', ')) : '') + '</span></td><td>' + x.s.battles + '</td><td>' + x.s.kills + '</td></tr>'; }).join('') + '</tbody></table>' : '<p class="dim">Nobody is left to ask.</p>') + '</div>';
     return o;
   }
   function pageOf(st, X, ui) {
@@ -508,7 +532,7 @@
     if (pb && pb.done) return '<p></p><button type="button" class="pri" data-do="back">Back to the map</button>';
     var A = Op(), n = X.order.filter(function (id) { return A.here(st, id) && X.G[id].side === st.player; }).length, left = st.battles.filter(function (b) { return !b.done; }).length;
     if (st.phase === 'orders') return '<p>The staff has given orders to all ' + n + ' battlegroups. Click one, on the map or in the list, to change its orders.</p><button type="button" data-do="staff">Back to the staff’s plan</button><button type="button" class="pri" data-do="issue">Issue the orders</button>';
-    if (st.phase === 'battles') return left ? '<p>' + many(left, 'battle') + ' to be fought.</p><button type="button" class="pri" data-do="resolveall">Leave them all to the staff</button>' : '<p>The fighting dies down.</p><button type="button" class="pri" data-do="night">On to the night</button>';
+    if (st.phase === 'battles') return left ? '<p>' + many(left, 'battle') + ' to be fought.</p><button type="button"' + (mine(st, able(ui)).some(function (b) { return !b.done; }) ? '' : ' class="pri"') + ' data-do="resolveall">' + (left === 1 ? 'Leave it to the staff' : 'Leave them all to the staff') + '</button>' : '<p>The fighting dies down.</p><button type="button" class="pri" data-do="night">On to the night</button>';
     return '<p>The operation is over.</p><button type="button" class="pri" data-do="leave">Close</button>';
   }
 
@@ -516,7 +540,7 @@
   function html(st, ui) {
     var X = Op().get(st.op), D = X.D;
     ui = ui || { tab: 'all' };
-    var p = st.phase === 'battles' && ui.tab === 'all' ? battlesPanel(st, X) : ui.tab === 'all' ? situation(st, X) : frontPanel(st, X, ui);
+    var p = st.phase === 'battles' && ui.tab === 'all' ? battlesPanel(st, X, ui) : ui.tab === 'all' ? situation(st, X) : frontPanel(st, X, ui);
     return {
       page: pageOf(st, X, ui),
       top: '<div class="op-t"><b>' + esc(D.name) + '</b><span>' + esc(D.sides[st.player].name) + ' · ' + esc(D.sides[st.player].hq || '') + '</span></div>' + calendar(st, X) + '<div class="op-x"><button type="button" data-do="tab" data-v="all" class="' + (ui.tab === 'all' ? 'on' : '') + '">' + (st.phase === 'battles' ? 'The battles' : 'The situation') + '</button><button type="button" data-do="leave">Save and leave</button></div>',
@@ -609,10 +633,10 @@
         if (full) {
           bw = Math.max.apply(0, ids.map(function (id) { return (X.G[id].short || X.G[id].name).length; })) * 5.5 + 32; bh = ids.length * 16 + 3;
           b = find(q.x, q.y, bw, bh, s === 1 ? -0.7 : 0.7, s === 1 ? 0.7 : -0.7, 9);
-          out += '<div class="ct ' + c + '" style="left:' + r1(b[0]) + 'px;top:' + r1(b[1]) + 'px;width:' + r1(bw) + 'px">' + ids.map(function (id) { return '<button type="button" data-do="' + (s === me ? 'group' : 'node') + '" data-v="' + (s === me ? id : q.n) + '" class="' + (ui.gid === id ? 'sel' : '') + '">' + arm(X.G[id], c) + esc(X.G[id].short || X.G[id].name) + '</button>'; }).join('') + '</div>';
+          out += '<div class="ct ' + c + '" style="left:' + r1(b[0]) + 'px;top:' + r1(b[1]) + 'px;width:' + r1(bw) + 'px">' + ids.map(function (id) { return '<button type="button" data-do="' + (s === me ? 'group' : 'node') + '" data-v="' + (s === me ? id : q.n) + '" title="' + esc(X.G[id].name) + '" class="' + (ui.gid === id ? 'sel' : '') + '">' + arm(X.G[id], c) + esc(X.G[id].short || X.G[id].name) + '</button>'; }).join('') + '</div>';
         } else {
           bw = 20 + (ids.length - 1) * 11; bh = 15; b = find(q.x, q.y, bw, bh, s === 1 ? -1 : 0.6, s === 1 ? 0.2 : -0.5, 5);
-          out += '<button type="button" class="st ' + c + '" data-do="node" data-v="' + q.n + '" style="left:' + r1(b[0]) + 'px;top:' + r1(b[1]) + 'px;width:' + r1(bw) + 'px" title="' + esc(ids.map(function (id) { return X.G[id].short || X.G[id].name; }).join(', ')) + '">' + ids.map(function (id, i) { return arm(X.G[id], c).replace('<svg ', '<svg style="left:' + i * 11 + 'px" '); }).join('') + '</button>';
+          out += '<button type="button" class="st ' + c + '" data-do="node" data-v="' + q.n + '" style="left:' + r1(b[0]) + 'px;top:' + r1(b[1]) + 'px;width:' + r1(bw) + 'px" title="' + esc(ids.map(function (id) { return X.G[id].name; }).join(', ')) + '">' + ids.map(function (id, i) { return arm(X.G[id], c).replace('<svg ', '<svg style="left:' + i * 11 + 'px" '); }).join('') + '</button>';
         }
         link(q, b, c);
       });
@@ -725,13 +749,15 @@
   /** One line over the action bar, for a few seconds. */
   function say(t) { var d = el('ops122'), q = d && d.querySelector('.op-say'); if (!d) return; if (!q) { q = W.document.createElement('div'); q.className = 'op-say'; q.setAttribute('role', 'status'); d.appendChild(q); } q.textContent = t; q.classList.add('on'); W.clearTimeout(S.sayT); S.sayT = W.setTimeout(function () { q.classList.remove('on'); }, 3200); }
   function saved() { if (S.hooks.save) S.hooks.save(S.st); }
+  /** The fronts a place is shown on; an assembly area belongs to those it leads into. (A press on the tanks at the bridgehead, on the first morning, lit their flag and showed no card.) */
+  function frontsOf(X, n) { return X.N[n].front ? [X.N[n].front] : (X.adj[n] || []).map(function (e) { return X.N[e.to].front; }).filter(function (f, i, a) { return f && a.indexOf(f) === i; }); }
   function click(ev) {
     var b = ev.target.closest ? ev.target.closest('[data-do]') : null;
     if (!b || !S) return;
     var A = Op(), st = S.st, ui = S.ui, X = A.get(st.op), v = b.getAttribute('data-v'), k = b.getAttribute('data-do');
     if (k === 'tab') { ui.tab = v; ui.gid = ui.node = ui.page = ui.more = null; }      // (out of a briefing or a report as well: a press that only lit up the row was a dead one)
-    else if (k === 'node') { ui.node = v; if (X.N[v].front) ui.tab = X.N[v].front; ui.gid = ui.page = ui.more = null; }
-    else if (k === 'group') { ui.gid = ui.gid === v ? null : v; var at = X.N[st.groups[v].at].front; if (at && ui.tab === 'all') ui.tab = at; }
+    else if (k === 'node') { ui.node = v; var fn = frontsOf(X, v); if (fn.length && fn.indexOf(ui.tab) < 0) ui.tab = fn[0]; ui.gid = ui.page = ui.more = null; }
+    else if (k === 'group') { ui.gid = ui.gid === v ? null : v; var fg = frontsOf(X, st.groups[v].at); if (fg.length && fg.indexOf(ui.tab) < 0) ui.tab = fg[0]; }
     else if (k === 'order') { A.order(st, b.getAttribute('data-g'), b.getAttribute('data-k'), b.getAttribute('data-to')); ui.gid = b.getAttribute('data-g'); saved(); }
     else if (k === 'goto') { var o = null; A.options(st, ui.gid).forEach(function (p) { if (!o && p.to === v) o = p; }); if (o) { A.order(st, ui.gid, o.k, o.to); saved(); } }
     else if (k === 'staff') { X.order.forEach(function (id) { if (X.G[id].side === st.player && A.here(st, id)) A.order(st, id, null); }); A.staff(st, st.player); saved(); }
@@ -751,7 +777,7 @@
     else if (k === 'force') { ui.force = ui.force === v ? null : v; ui.gid = v; }
     else if (k === 'leave') { saved(); var h = S.hooks; close(); if (h.leave) h.leave(); return; }
     draw();
-    if (k === 'group' && ui.gid) { var c = el('ops122').querySelector('.og.sel'); if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest' }); }
+    if ((k === 'group' || k === 'force') && ui.gid) { var c = el('ops122').querySelector('.og.sel'); if (c && c.scrollIntoView) c.scrollIntoView({ block: k === 'force' && ui.force ? 'start' : 'nearest' }); }      // (the roll opens under its card: with the card at the top one sees it)
   }
   function open(st, hooks, ui) {
     S = { st: st, hooks: hooks || {}, ui: Object.assign({ tab: 'all', gid: null, node: null }, ui), view: null, raf: 0, drawn: null };
@@ -812,7 +838,7 @@
       '.og-s{display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;color:var(--dim);margin:4px 0 3px;font-size:11.5px}.og-k{margin:0 0 7px!important;color:#c3c2b0;font-size:11.5px;text-wrap:pretty}.og-s b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}.hp{width:62px;height:5px;background:var(--raise2);border-radius:3px;overflow:hidden;display:block}.hp i{display:block;height:100%;background:var(--good)}.hp .mid{background:var(--warn)}.hp .low{background:var(--bad)}',
       '.pips{display:inline-flex;gap:2px;vertical-align:1px}.pips i{width:5px;height:8px;border-radius:1px;background:var(--raise2)}.pips .on{background:var(--khaki)}.pips.low .on{background:var(--bad)}',
       '.og-o{display:flex;flex-wrap:wrap;gap:4px}#ops122 .og-o button{border:1px solid var(--line2);border-radius:3px;padding:4px 9px;color:var(--text);background:transparent}#ops122 .og-o button:hover{border-color:var(--khaki)}#ops122 .og-o .on{background:var(--khaki);border-color:var(--khaki);color:#17140a;font-weight:600}',
-      '.bt{border-top:1px solid var(--line);padding:10px 0 12px}.bt h4{display:flex;justify-content:space-between;margin:0 0 6px;font-size:14px;font-weight:600}.bt time{color:var(--dim);font-weight:400;font-size:12px;font-variant-numeric:tabular-nums}.bt-s{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:6px;line-height:1.6}.bt-s small{display:block;color:var(--dim);font-size:11px}.bt-s .arm{margin-right:7px;vertical-align:-3px}#ops122 .bt-b .nomap{flex-basis:100%}.bt-l:empty{display:none}.bt-l{color:var(--dim)}.bt-b{flex-wrap:wrap;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}.nomap{color:var(--warn);flex:1;min-width:180px}.res{color:var(--text)}',
+      '.bt .bg1{margin:-2px 0 6px;color:var(--khaki);font-size:13px}.bt{border-top:1px solid var(--line);padding:10px 0 12px}.bt h4{display:flex;justify-content:space-between;margin:0 0 6px;font-size:14px;font-weight:600}.bt time{color:var(--dim);font-weight:400;font-size:12px;font-variant-numeric:tabular-nums}.bt-s{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:6px;line-height:1.6}.bt-s small{display:block;color:var(--dim);font-size:11px}.bt-s .arm{margin-right:7px;vertical-align:-3px}#ops122 .bt-b .nomap{flex-basis:100%}.bt-l:empty{display:none}.bt-l{color:var(--dim)}.bt-b{flex-wrap:wrap;display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}.nomap{color:var(--warn);flex:1;min-width:180px}.res{color:var(--text)}',
       '.op-bar{grid-area:bar;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 16px;border-top:1px solid var(--line);background:var(--pan)}.op-bar p{flex:1;color:var(--dim);min-width:0}',
       // the pages
       '.op-pg{display:none;grid-column:2/4;grid-row:2/4;min-height:0;background:var(--pan)}.paged .op-m,.paged .op-key,.paged .op-r{display:none!important}.paged .op-pg{display:grid;grid-template-columns:minmax(300px,.8fr) minmax(400px,1.2fr);grid-template-rows:minmax(0,1fr)}',
@@ -864,5 +890,5 @@
     W.document.head.appendChild(s);
   }
 
-  W.OpScreens122 = { open: open, close: close, html: html, draw: draw, country: country, planOf: planOf, outline: outline, chances: chances, briefOf: briefOf, get state() { return S; } };
+  W.OpScreens122 = { open: open, close: close, html: html, draw: draw, country: country, planOf: planOf, outline: outline, chances: chances, briefOf: briefOf, frontsOf: frontsOf, get state() { return S; } };
 })();

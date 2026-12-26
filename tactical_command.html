@@ -859,7 +859,7 @@ body.fpv #tacMap { display: none !important; }
         <div class="ed-seg" id="edSqStance">
           <div class="on" data-st="normal">None</div><div data-st="defend">Defend</div>
           <div data-st="dig">Dug in</div><div data-st="ambush">Ambush</div></div></div>
-      <div class="ed-note"><b>Squad</b>: click to stamp the whole section at once — it arrives as a bound squad with its leader, its formation and its morale, and it answers the eight Close Combat orders. <b>Dug in</b> places them already in their holes, which is what a defender would have done with the time.</div>
+      <div class="ed-note"><b>Squad</b>: click to stamp the whole section at once — it arrives as a bound squad with its leader, its formation and its morale, and it answers the eight orders of the right-click menu. <b>Dug in</b> places them already in their holes, which is what a defender would have done with the time.</div>
 
       <h3 style="margin-top:12px">Off-map fire support</h3>
       <div id="supportEditor"></div>
@@ -1048,10 +1048,10 @@ body.fpv #tacMap { display: none !important; }
   <h3>Controls</h3>
   <ul>
     <li><kbd>LMB</kbd> select unit · drag for box-select · <kbd>Shift</kbd> adds to selection · double-click selects all of a type</li>
-    <li><b>Orders, the Close Combat way.</b> <kbd>RMB</kbd> on one of your men selects his section and opens its <b>order menu</b>: <b>Move</b> <kbd>Z</kbd> · <b>Move Fast</b> <kbd>X</kbd> · <b>Sneak</b> <kbd>C</kbd> · <b>Fire</b> <kbd>V</kbd> · <b>Smoke</b> <kbd>B</kbd> · <b>Defend</b> <kbd>N</kbd> · <b>Ambush</b> <kbd>M</kbd> — click one, or press its letter while the menu is open. An order the section cannot carry out is greyed, with the reason on it (an immobilised tank cannot move; nobody without smoke can lay it). A move then wants a left-click on the map and leaves a dot in its colour — <span style="color:#5294ff">blue Move</span>, <span style="color:#ffd638">yellow Sneak</span>, <span style="color:#b866ff">purple Move Fast</span> — which you can <b>drag</b> to send them somewhere else; hold <kbd>Shift</kbd> to click a route of legs and let go of it to send them. <b>Fire</b> brings up the <b>targeting circle</b> on a line from every man: the line is <span style="color:#a4ff84">light green</span> where he can see, <span style="color:#1a8030">dark green</span> through foliage or smoke and <span style="color:#ff3326">red</span> where something is in the way (orange and brown for mortars, which can fire blind), with the range to the obstruction written on it; the circle is white over nobody and, over a man you have spotted, <span style="color:#52f25c">green</span>, <span style="color:#ffd638">yellow</span>, <span style="color:#ff3826">red</span> or black for the chance that <b>ten seconds of this fire</b> put him out of the fight — over 60 %, over 30 %, over 10 %, less (a mortar is given a <b>minute</b>, and fires at the place where he was when nobody can report him any more); the number beside it is the range, green within effective range, yellow beyond it, black out of reach. <b>Defend</b> and <b>Ambush</b> stop the men, put them into the nearest cover and turn them to face a <span style="color:#5294ff">blue</span> or <span style="color:#5ceb6a">green</span> arc — drag the arc to turn them; an ambush holds its fire until the enemy is <b>inside 30 m</b>. <b>How they go matters, as it did in Close Combat:</b> on a <b>Move</b> they stop to fight anything they see on the way and then go on to where they were going; on <b>Move Fast</b> they run, see little, tire quickly and never stop to shoot — though a man in their way gets the bayonet; on <b>Sneak</b> they crawl, see the most, are the hardest to spot and never open fire first. A Move or a Move Fast ends in Defend, a Sneak in Ambush. Shells coming in put men flat, but an order is not cancelled by it — they go on once the fire has passed, and a section told to Defend or lie in Ambush goes back to it. With men selected, a right-click on the <b>ground</b> or on an <b>enemy</b> opens their menu too, so a man too small to hit is never in the way — and an aimed order <b>always waits for your click</b>, wherever the menu was opened (hold <kbd>Shift</kbd> to click a route of legs). A click anywhere off the menu, or <kbd>Esc</kbd>, throws it away; a right-click throws away an order that is waiting for its click. <b>More orders ▸</b> at the foot of the menu holds everything else (assault, routes, hold, prone, dig, face, the shell natures, squads, transport, engineers), and it is where the old order bar can be switched back on · <kbd>Ctrl/Cmd+A</kbd> select everyone</li>
+    <li><b>Orders by right-click.</b> <kbd>RMB</kbd> on one of your men selects his section and opens its <b>order menu</b>: <b>Move</b> <kbd>Z</kbd> · <b>Move Fast</b> <kbd>X</kbd> · <b>Sneak</b> <kbd>C</kbd> · <b>Fire</b> <kbd>V</kbd> · <b>Smoke</b> <kbd>B</kbd> · <b>Defend</b> <kbd>N</kbd> · <b>Ambush</b> <kbd>M</kbd> — click one, or press its letter while the menu is open. An order the section cannot carry out is greyed, with the reason on it (an immobilised tank cannot move; nobody without smoke can lay it). A move then wants a left-click on the map and leaves a dot in its colour — <span style="color:#5294ff">blue Move</span>, <span style="color:#ffd638">yellow Sneak</span>, <span style="color:#b866ff">purple Move Fast</span> — which you can <b>drag</b> to send them somewhere else; hold <kbd>Shift</kbd> to click a route of legs and let go of it to send them. <b>Fire</b> brings up the <b>targeting circle</b> on a line from every man: the line is <span style="color:#a4ff84">light green</span> where he can see, <span style="color:#1a8030">dark green</span> through foliage or smoke and <span style="color:#ff3326">red</span> where something is in the way (orange and brown for mortars, which can fire blind), with the range to the obstruction written on it; the circle is white over nobody and, over a man you have spotted, <span style="color:#52f25c">green</span>, <span style="color:#ffd638">yellow</span>, <span style="color:#ff3826">red</span> or black for the chance that <b>ten seconds of this fire</b> put him out of the fight — over 60 %, over 30 %, over 10 %, less (a mortar is given a <b>minute</b>, and fires at the place where he was when nobody can report him any more); the number beside it is the range, green within effective range, yellow beyond it, black out of reach. <b>Defend</b> and <b>Ambush</b> stop the men, put them into the nearest cover and turn them to face a <span style="color:#5294ff">blue</span> or <span style="color:#5ceb6a">green</span> arc — drag the arc to turn them; an ambush holds its fire until the enemy is <b>inside 30 m</b>. <b>How they go matters:</b> on a <b>Move</b> they stop to fight anything they see on the way and then go on to where they were going; on <b>Move Fast</b> they run, see little, tire quickly and never stop to shoot — though a man in their way gets the bayonet; on <b>Sneak</b> they crawl, see the most, are the hardest to spot and never open fire first. A Move or a Move Fast ends in Defend, a Sneak in Ambush. Shells coming in put men flat, but an order is not cancelled by it — they go on once the fire has passed, and a section told to Defend or lie in Ambush goes back to it. With men selected, a right-click on the <b>ground</b> or on an <b>enemy</b> opens their menu too, so a man too small to hit is never in the way — and an aimed order <b>always waits for your click</b>, wherever the menu was opened (hold <kbd>Shift</kbd> to click a route of legs). A click anywhere off the menu, or <kbd>Esc</kbd>, throws it away; a right-click throws away an order that is waiting for its click. <b>More orders ▸</b> at the foot of the menu holds everything else (assault, routes, hold, prone, dig, face, the shell natures, squads, transport, engineers), and it is where the old order bar can be switched back on · <kbd>Ctrl/Cmd+A</kbd> select everyone</li>
     <li><b>Clicking on a section.</b> A rifleman is about eight pixels wide at the playing camera, so the click no longer has to land on him: anything within a generous radius of a man selects <b>his whole section</b>, with the nearest to the cursor winning and <b>your own troops taking priority</b> over the enemy's on the left button (and on the right, whichever of the two the pointer is nearer — yours on a tie). Dragging a box takes whole sections too, and catches a man whose body is inside the box even when his boots are not. <kbd>Alt</kbd> still means "just this soldier". Double-click takes every one of that type <b>on screen</b>.</li>
     <li><b>Your section fights with you in direct control.</b> Take over one man with <kbd>V</kbd> and the rest of his section <b>conforms to him</b> instead of standing where you left them. They form a wedge in his lee and match his pace when he moves; they go firm in an arc facing his sightline when he stops; and the moment he is in contact they split the way they are trained to — the men who can see the threat go down and put fire on it, the rest work round its flank, and somebody puts smoke up if he is being cut to pieces. The split is a <b>national habit</b>: an American squad puts a heavy base of fire down and envelops wide, a German one keeps the assault group small. Nobody walks in front of the man you are aiming with.</li>
-    <li><b>Waypoints on every move order.</b> <kbd>Shift</kbd> queues a leg for <i>any</i> way of moving, not just a plain march, and <b>each leg remembers the mode it was given in</b> — so one set of orders can read "walk to the hedge, <span style="color:#e8d24a">crawl</span> across the gap, <span style="color:#ff5040">run</span> the last fifty metres, then <span style="color:#ff8c30">assault</span> the barn". Arm <kbd>F</kbd>&nbsp;Fast, <kbd>N</kbd>&nbsp;Sneak or <kbd>M</kbd>&nbsp;Assault and <b>hold shift while you click</b> to keep laying legs in that mode. The order lines draw each leg in its own colour. Works for infantry, guns and armour alike, and for squads given the Close Combat orders.</li>
+    <li><b>Waypoints on every move order.</b> <kbd>Shift</kbd> queues a leg for <i>any</i> way of moving, not just a plain march, and <b>each leg remembers the mode it was given in</b> — so one set of orders can read "walk to the hedge, <span style="color:#e8d24a">crawl</span> across the gap, <span style="color:#ff5040">run</span> the last fifty metres, then <span style="color:#ff8c30">assault</span> the barn". Arm <kbd>F</kbd>&nbsp;Fast, <kbd>N</kbd>&nbsp;Sneak or <kbd>M</kbd>&nbsp;Assault and <b>hold shift while you click</b> to keep laying legs in that mode. The order lines draw each leg in its own colour. Works for infantry, guns and armour alike, and for squads given orders from the menu.</li>
     <li><kbd>Ctrl+Click</kbd> <b>attack the ground</b>: one deliberate volley onto the spot — guns and mortars shell it, the rest fire at it</li>
     <li><kbd>WASD</kbd>/arrows pan · <kbd>Q</kbd>/<kbd>E</kbd> rotate · middle-mouse drag orbits · scroll zooms</li>
     <li><kbd>Space</kbd> pause · <kbd>Tab</kbd> toggle editor · <kbd>X</kbd> stop · <kbd>H</kbd> hold ground · <kbd>T</kbd> scatter · <kbd>1–9</kbd> formations (re-forms instantly; <kbd>7</kbd> Vee, <kbd>8</kbd>/<kbd>9</kbd> echelon) · <kbd>0</kbd> cycles <b>spacing</b> (Tight/Open/Dispersed — distance between men is the answer to artillery). A <b>mixed</b> selection layers itself: <b>armour leads, riflemen follow in its lee, support weapons trail</b></li>
@@ -1069,15 +1069,15 @@ body.fpv #tacMap { display: none !important; }
         <li><kbd>Tab</kbd> steps to the next unit without leaving first person · <kbd>V</kbd>/<kbd>Esc</kbd> hands the unit back to its own orders.</li>
       </ul>
       Your own dispersion is real: the crosshair blooms when you move, when you're suppressed and on sustained fire, and tightens when you go prone or aim down the sights.</li>
-    <li><b>Order lines</b> (selected units): on-ground move paths in Close Combat's colours — <span style="color:#5294ff">blue move</span> / <span style="color:#ffd638">yellow sneak</span> / <span style="color:#b866ff">purple fast</span> — plus fire vectors — <span style="color:#ff3020">red direct</span> / <span style="color:#ff8c30">orange obstructed</span> / <span style="color:#ffd23a">yellow indirect</span></li>
+    <li><b>Order lines</b> (selected units): on-ground move paths, a colour for each way of moving — <span style="color:#5294ff">blue move</span> / <span style="color:#ffd638">yellow sneak</span> / <span style="color:#b866ff">purple fast</span> — plus fire vectors — <span style="color:#ff3020">red direct</span> / <span style="color:#ff8c30">orange obstructed</span> / <span style="color:#ffd23a">yellow indirect</span></li>
     <li><b>Squads (dual-layer command):</b> select 2+ units and press <kbd>J</kbd> (or ⧉ Squad) to form a <b>squad</b> — each gets a coloured ground ring. Click any member to select the <b>whole squad</b>. A section fights as one: an order to any of its men, even one picked out with <kbd>Alt</kbd>-click, is carried out by the <b>whole section</b> together. In first person (<kbd>V</kbd>) the section follows the man you ride: it moves with him in open order, stops and goes prone when he does, and goes to ground when shells land. The squad leader (an officer if present) steadies the team's aim and recovers their suppression; being pinned spreads to squadmates. Squads move in their own formation (<kbd>1–9</kbd>). <kbd>Shift+J</kbd> splits units back out</li>
     <li><b>Fire at a house:</b> choose <b>Fire</b> and point at a <b>window</b> (<kbd>Ctrl+Click</kbd> does the same at once): it is framed, and a line runs from each man to it, <b>green</b> if his shots get there, <b>yellow</b> if he can only reach a window beside it, <b>red</b> if he sees none of that front. Rifles and machine guns keep that window and the ones beside it shut; tanks and guns put high explosive into it, then into the others; a wall without a window is shelled till it is down. Men with no line to it go to a window or a corner from which they have one.</li>
     <li><b>Buildings:</b> right-click a <b>house/building</b> with infantry selected and choose <b>Enter building</b> to <b>occupy</b> it: that one house, each man at a window or door of his own, most of them towards the enemy you know of; whoever finds no room goes next door. Men in a house have <b>Upstairs</b>, <b>Downstairs</b> and <b>Leave building</b> on the same menu. Defenders gain hard cover and elevated sightlines from upper-floor windows. Dig them out with HE or flame. To take a house the enemy holds, choose <b>Clear building</b>: the section stacks at the door, throws a grenade into each room the enemy is known in and goes through it room by room, then holds it from its windows ("House cleared"). <b>Enter building</b> on a house the enemy is known to hold clears it the same way. A town the enemy has prepared is held from its houses: machine guns at the upper windows over the approaches, houses that cover each other's doors, men falling back room to room and a reserve that counter-attacks a lost house. Put fire on the windows before you cross the street. <kbd>U</kbd> leaves the building, by the door furthest from the enemy</li>
     <li><b>Cover &amp; foliage:</b> stone/brick/concrete walls, trenches and earthworks give hard cover; woods (pine, oak, scrub) and hedges conceal you and let some bullets whip through the leaves</li>
     <li><b>Transports:</b> right-click a friendly halftrack/truck/APC with infantry selected and choose <b>Board</b> (or press <kbd>Enter</kbd>) to <b>load</b> them for fast, armoured transport (safe from small arms). ▢ <b>Unload</b> to debark. A heavy AT hit that brews the transport wipes most of the squad inside</li>
     <li><b>Reinforcements</b> (right-hand panel, under <b>Call for fire</b>) — one <b>scrollable list of everything you can put on the field</b>, at the three sizes an army is actually organised in. <b>Packages</b> at the top are delivered by a transport that drives in from the map edge. Then <b>Sections &amp; squads</b>: a whole Rifle Squad, a Gruppe, a company HQ — the complete formation with the right men in the right proportions, arriving as a <b>real squad</b> with its own leader, cohesion, morale and roster line. Then <b>Weapons teams</b> — the machine-gun, mortar, anti-tank and reconnaissance detachments. Then <b>Guns, armour &amp; transport</b>. Then <b>every individual unit in the game</b>, for when what you need is one bazooka man. Each row shows its <b>strength</b> (<span style="color:#8fb3d8">12×</span>); your own army comes first in every band — worked out from the men actually on the field, so the Soviet list is on top at Prokhorovka — and everything else is marked with a <b>·</b>. The <b>filter box</b> searches names, types and nationalities at once (try <i>mortar</i>, or <i>soviet</i>). Pick a row, click a <b>drop zone</b>, and the formation marches on from the nearest edge and forms up on it. <b>It is all free.</b> There is no cost, no reserve to run down and no cooldown to wait out — ask for a Tiger every thirty seconds if that is the battle you want. (The enemy commander still fights out of a finite reserve of his own, so there is still a battle at the end of it.)</li>
-    <li><b>Order bar</b> (off by default — <i>More orders ▸ Show the order bar</i> brings it back along the bottom) — the Close Combat orders on the top row, every other order on the second, and the bar only shows what the current selection can actually perform: no Prone for a tank, no engineer charges without an engineer. The posture your men are already in is <b>lit gold</b>, and an order waiting for you to click a point on the map <b>pulses</b>, with the hint line under the bar telling you what it wants. Every button carries its hotkey.</li>
-    <li><b>Keys without the menu</b> (the letters inside the menu are Close Combat's; these work any time a section is selected): <kbd>F</kbd> move fast · <kbd>N</kbd> sneak · <kbd>G</kbd> defend · <kbd>R</kbd> take cover · <kbd>P</kbd> prone · <kbd>M</kbd> assault · <kbd>Z</kbd> face/watch · <kbd>Y</kbd> dig in · <kbd>L</kbd> limber gun · <kbd>B</kbd> ambush · <kbd>C</kbd> hide · <kbd>H</kbd> hold · <kbd>X</kbd> stop · <kbd>I</kbd> LOS cone · <kbd>V</kbd> direct control (<kbd>Shift+V</kbd> fog of war)</li>
+    <li><b>Order bar</b> (off by default — <i>More orders ▸ Show the order bar</i> brings it back along the bottom) — the eight orders of the menu on the top row, every other order on the second, and the bar only shows what the current selection can actually perform: no Prone for a tank, no engineer charges without an engineer. The posture your men are already in is <b>lit gold</b>, and an order waiting for you to click a point on the map <b>pulses</b>, with the hint line under the bar telling you what it wants. Every button carries its hotkey.</li>
+    <li><b>Keys without the menu</b> (the letters inside the menu are its own; these work any time a section is selected): <kbd>F</kbd> move fast · <kbd>N</kbd> sneak · <kbd>G</kbd> defend · <kbd>R</kbd> take cover · <kbd>P</kbd> prone · <kbd>M</kbd> assault · <kbd>Z</kbd> face/watch · <kbd>Y</kbd> dig in · <kbd>L</kbd> limber gun · <kbd>B</kbd> ambush · <kbd>C</kbd> hide · <kbd>H</kbd> hold · <kbd>X</kbd> stop · <kbd>I</kbd> LOS cone · <kbd>V</kbd> direct control (<kbd>Shift+V</kbd> fog of war)</li>
     <li><b>Assault</b> (<kbd>M</kbd>, then click an objective): the selection <b>bounds forward by fire-and-movement</b> — half the men go prone and suppress while the other half rush the next tranche, then they swap, all the way onto the objective. The classic way to cross open ground alive.</li>
     <li><b>Engineers</b> (buttons): <b>Mine</b>, <b>Wire</b>, <b>Hedgehog</b>, <b>Demo</b> — select an engineer, click the button, then click a spot (hold <kbd>Shift</kbd> for several). He goes there and works, his section with him if it is far; a <b>Demo</b> charge clicked on the wall of a house opens the wall.</li>
     <li><kbd>Ctrl+Click</kbd> <b>area fire</b>: pound a ground spot — ranged units keep suppressing it until their ammo runs dry.</li>
@@ -1090,7 +1090,7 @@ body.fpv #tacMap { display: none !important; }
   <h3>Tactical systems</h3>
   <ul>
     <li><b>Objectives &amp; the clock</b> — <b>named</b> flags stand on the field: the village, the crossroads, the crest, the bridge. Every map has <b>seven</b> (a few stock maps author eight or nine): the ones the map names, and the rest read off its own ground — built-up ground, prepared positions, a hill, a road junction, a crossing, an orchard, a wood edge — placed where every side can walk to them, each side with some in reach and the middle contested. Stand inside a ring with no enemy present to <b>raise your flag</b> (more men raise it faster; both sides inside freezes it). From <b>first contact</b> — the first round either side fires at an enemy it can see — every second each side scores a point for each flag it holds: <b>objective-seconds</b>, shown in the pill up top beside the countdown and the flags ("Scoring begins at first contact" until then). When the top-bar timer runs out, <b>the side that held the most for the longest wins</b>; level on that, the side holding more flags at the whistle; level on both, the stronger surviving force; else a draw. <b>Destroying the enemy force completely</b> wins at once — wrecks, bailed-out crews, men who surrendered or routed do not count as a force. A map with a mission of its own (a breakout, a battery to destroy, a position that must not fall) can also end the battle when the mission is done or lost. <b>Author your own objectives</b> in Edit → Map → <i>Objectives &amp; plans</i>: plant as many flags as you like at any ring size (click removes, <kbd>Shift</kbd>+click resizes); a map with none has them read off its terrain.</li>
-    <li><b>Force tab (editor)</b> — <b>Squads</b> stamps a whole section in one click, and it arrives as a <b>real squad</b>: its own leader, formation, cohesion, squad morale and the eight Close Combat orders, not a heap of men standing near each other. Pick the side, the formation and the stance it should be found in — <b>Dug in</b> puts them in their holes already, which is what a defender would have done with the time. Below it, <b>off-map fire support</b>: how many missions of each battery that side may call during the battle. Give the defender a couple of mortar missions and an attack across open ground becomes a very different problem. The <b>minimap shows both armies while you are editing</b> and reverts to what your side can actually see the moment you press Play.</li>
+    <li><b>Force tab (editor)</b> — <b>Squads</b> stamps a whole section in one click, and it arrives as a <b>real squad</b>: its own leader, formation, cohesion, squad morale and the eight orders of the menu, not a heap of men standing near each other. Pick the side, the formation and the stance it should be found in — <b>Dug in</b> puts them in their holes already, which is what a defender would have done with the time. Below it, <b>off-map fire support</b>: how many missions of each battery that side may call during the battle. Give the defender a couple of mortar missions and an attack across open ground becomes a very different problem. The <b>minimap shows both armies while you are editing</b> and reverts to what your side can actually see the moment you press Play.</li>
     <li><b>Battle plans (attack routes)</b> — in Edit → Map, draw a <b>route</b> of waypoints for either side and press <i>Finish route</i>. When the battle starts, the route takes command of the units of that team standing nearest its first marker and walks them <b>leg by leg under AI</b>. Draw them for the <b>enemy</b> to script attacks against you, or for <b>your own troops</b> to fight a plan hands-free. Your own routes show as a faint trace in battle; the enemy's stay hidden.</li>
     <li><b>⇶ Route order (in battle)</b> — select any units (an officer's squad, a tank platoon, the whole line) and press <b>⇶ Route</b> in the palette: each left-click lays a waypoint, <b>double-click / Enter / right-click launches</b>, <kbd>Esc</kbd> cancels. The group then attacks along the route <b>carefully, as a unit</b>: nobody runs ahead of the formation, stragglers are waited for at every leg, men who hit contact are <b>supported</b> — the rest close in and add fire instead of marching on — the pinned <b>scrape in</b> where they lie, smoke goes up when the fire gets heavy, and the final waypoint is <b>fortified</b>. If the group loses nearly half its strength it <b>breaks off and retires to the previous waypoint under smoke</b>, digging in there. Any direct order to a soldier (or <kbd>X</kbd>&nbsp;Stop / <kbd>H</kbd>&nbsp;Hold) takes him back out of the plan.</li>
     <li><b>🧠 Auto-command (your own AI)</b> — with the top-bar <b>🧠 Auto</b> lit, your <b>idle</b> units fight the battle on their own initiative. Line troops <b>and armour</b> move on un-owned flags, keep two standing on every flag you hold, and dig in on station; the support weapons — MGs, snipers, AT guns, mortars — <b>displace on their own to overwatch ground</b> pulled back from the nearest contested flag (guns limber for the road and drop back into battery on arrival; MG teams scrape in on their gun line). Artillery stays where you sited it. <b>Your hand always wins</b> — anything you've ordered, selected, garrisoned, entrenched or put on a route is never touched, and an ordered unit only rejoins the autopilot ~12&nbsp;s after its last order.</li>
@@ -1123,7 +1123,7 @@ body.fpv #tacMap { display: none !important; }
     <li><b>The men have moods.</b> Every squad carries a temperament — <b>Aggressive</b>, <b>Steady</b>, <b>Cautious</b> or <b>Shaken</b> — worked out from what a real section would be reacting to: how many of them are left, whether the man who gives the orders is still alive, how long they have been under fire without being able to answer it, whether the fight in front of them is going their way, how good they were to begin with, and a slow drift that is nobody's fault. It changes what they will actually do: an aggressive section assaults at worse than even odds and bounds in long rushes, a cautious one wants a better hand and digs instead, a shaken one will not move for anything. <b>This is why suppressing a squad is worth as much as killing men in it.</b></li>
     <li><b>Nobody moves alone.</b> When part of a squad is up and crossing ground under fire, the rest of it goes flat, stops shooting at whatever it fancied, and <b>covers the specific ground its mates are crossing</b> — then they swap. And everyone in a section shoots at whatever is hurting one of them, in preference to their own targets. Fire and movement at the fire-team level, running underneath the commander's plan.</li>
     <li><b>Both sides fight the same doctrine.</b> There is one playbook in this game and two commanders using it. The enemy always has one; <b>you have one too the moment you light 🧠 Auto</b>, and it fights your side exactly the way the German commander fights his — base of fire, flanking bounds, a reserve held back and committed, smoke on the assault, artillery on the concentration, and giving ground when the odds are bad. Your hand always wins: order a unit, or just select it, and it hands control straight back to you for a few seconds.</li>
-    <li><b>⚑ Seven campaigns, across five theatres and six years.</b> <b>Normandy</b> as First Army and the <b>Westheer</b> holding it; <b>A Bridge Too Far</b> — sixty miles of one road with a division sitting on each bridge; the Eastern Front from both sides, as the <b>Red Army</b> from the Citadel at Brest to the Tiergarten and as the <b>Ostheer</b> going the other way; <b>Desert and Mountain</b>, Tobruk to the Argenta Gap; and <b>The Fall of France</b>, where you have the better tanks and six weeks. Seventy-seven battles over <b>ninety-six fields</b>. What carries over is your <b>battlegroup</b>: platoons of named squads that fought the last battle and are carrying its casualties into this one. Each campaign saves separately, so you can have all seven running at once.</li>
+    <li><b>⚑ Seven campaigns, across five theatres and six years.</b> <b>Normandy</b> as First Army and the <b>Westheer</b> holding it; <b>Market Garden</b> — sixty miles of one road with a division sitting on each bridge; the Eastern Front from both sides, as the <b>Red Army</b> from the Citadel at Brest to the Tiergarten and as the <b>Ostheer</b> going the other way; <b>Desert and Mountain</b>, Tobruk to the Argenta Gap; and <b>The Fall of France</b>, where you have the better tanks and six weeks. Seventy-seven battles over <b>ninety-six fields</b>. What carries over is your <b>battlegroup</b>: platoons of named squads that fought the last battle and are carrying its casualties into this one. Each campaign saves separately, so you can have all seven running at once.</li>
     <li><b>The economy is the campaign</b> — and you can switch it off. Winning pays requisition and losing pays half; difficulty is a <b>supply setting</b> rather than a damage slider (on Recruit you are carried by the supply chain, on Elite you live on what you take, and a victory is worth most there). The armies are shaped by the same arithmetic: the Red Army starts a third weaker than the Ostheer and crosses over in 1944, France's allowance falls every battle while the Wehrmacht's rises. Or tick <b>Unlimited requisition</b> — on the operation picker, or on the briefing screen of a campaign already in progress — for <b>999999 points</b> and buy anything you like, as much of it as you like, at <b>no cost: no prices, no scarcity caps and no waiting for a type to become available</b>. Switch it back off whenever you like and the campaign economy resumes from the battle's own allowance; what you already bought is yours. Nine platoons of King Tigers at Brest if that is the afternoon you want. The enemy still buys out of its own pool against its own caps, so there is still a battle at the end of it.</li>
     <li><b>⛏ Deployment.</b> Campaign battles open with the half hour before H-hour. Inside the shaded ground your men go <b>wherever you right-click, instantly</b> — no walking, they were already there — and <b>Dig In is immediate</b>, because they have had all night. Set postures, watch arcs and ambushes now. The clock does not run and neither does the enemy. <kbd>Enter</kbd> or <b>Begin battle</b> starts it. On the defence this is most of the battle; on the attack it is the difference between a start line and a shambles.</li>
     <li><b>Real engagement ranges</b> — one world unit is 4 m, and the field is 1.35 km across, so weapons reach what they historically reached: a rifle section fights out to ~480 m, an MG42 beats a zone at ~800 m, tank guns kill at 800–1000 m, and the <b>8.8 cm Flak ranges the entire valley</b>. Panzerfausts and bazookas go the other way — they are 100–170 m ambush weapons. Past a weapon's <b>effective</b> range dispersion climbs steeply, so trading fire at a kilometre wastes ammunition: closing to decisive range still wins fights. Armour-piercing shot also loses bite with distance; shaped-charge rockets don't.</li>
@@ -1198,6 +1198,7 @@ body.fpv #tacMap { display: none !important; }
 <div id="gameCanvas"></div>
 <div id="vignette"></div>
 
+<script src="assets/loadguard122.js"></script><!-- (round 122) says it when one of the files below does not come down: before all of them -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <!-- Authored meshes. GLTFLoader is three.js r128's own examples/js build. -->
 <script src="vendor/GLTFLoader.js"></script>
@@ -1653,6 +1654,10 @@ body.fpv #tacMap { display: none !important; }
 <script src="assets/maps/son122.js"></script>   <!-- (round 122) Son, 17-20 September 1944, the village street and the bridge over the Wilhelmina canal, which can be blown while the battle goes on: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script src="assets/maps/best122.data.js"></script>
 <script src="assets/maps/best122.js"></script>   <!-- (round 122) Best, 18-19 September 1944, the edge of the Sonse forest, the highway to Boxtel and the bridges over the Wilhelmina canal: window.CITY_MAPS122 (`ready: false` until judged) -->
+<script src="assets/maps/neerpelt122.data.js"></script>
+<script src="assets/maps/neerpelt122.js"></script>   <!-- (round 122) Neerpelt, 17 September 1944, the road from the Belgian frontier into the woods: window.CITY_MAPS122 (`ready: false` until judged) -->
+<script src="assets/maps/grave122.data.js"></script>
+<script src="assets/maps/grave122.js"></script>   <!-- (round 122) Grave, 17-19 September 1944, the nine spans over the Maas with the weir and the lock, the polder and the fortress town: window.CITY_MAPS122 (`ready: false` until judged) -->
 <script>
 'use strict';
 /* ============================================================================
@@ -17813,7 +17818,7 @@ const MAPS = [
 for (const m of window.CITY_MAPS122 || []) if (m && m.ready !== false) MAPS.push(m);
 // (25 Dec, the user: "don't hide them, it's fine to keep testing, but I'd like them to be accessible in the meantime") THE UNFINISHED ONES ARE PLAYABLE TOO: behind the finished
 // ones, so that no map changes its place, and marked "(in testing)" in the picker. By name of the city, so that a map nobody has yet tried does not get in by itself.
-const TESTING122 = ['cologne', 'arnhem', 'berlin', 'groesbeek', 'nijmegen', 'oosterbeek', 'son', 'best', 'veghel'];
+const TESTING122 = ['cologne', 'arnhem', 'berlin', 'groesbeek', 'nijmegen', 'oosterbeek', 'son', 'best', 'veghel', 'neerpelt', 'grave'];
 for (const k of TESTING122) for (const m of window.CITY_MAPS122 || []) if (m && m.ready === false && m.city122 === k) { m.testing122 = true; MAPS.push(m); }
 
 /** (25 Dec) THE LIST OF MAPS, one for the top bar, the pause card and the battle setup: the ones built to scale from wartime maps and photographs stand first, the
@@ -20221,6 +20226,7 @@ class Terrain {
     // Indexed by surface; a proxy for anything out of range keeps one stale cell
     // from throwing inside the per-frame flush (see Terrain.load's clamp).
     const typeCols = TYPE_DEF.map(t => new THREE.Color(t.color));
+    { const gm = window.game, md = gm && gm.mapDef; if (gm && gm.bankMud122 === true && md && md.city122) typeCols[TYPE.water].setHex(0x4a4335); }      // (round 122, CITY-B) the bed's corner colour runs up the slope: silt, where the old maps' blue made a pale fringe along every bank
     const typeCol = i => typeCols[i] || typeCols[0];
     // The surface weights ride with the colour bake (see `_splatCell`).
     const ga = this.mesh.geometry.attributes;
@@ -38286,14 +38292,22 @@ class Unit {
     if (!this.def.floats && cType === TYPE.water) {
       if (this.def.vehicle) this._inTheRiver(dt, cgx, cgz);
       else {
-        this.takeDamage(7 * dt, null, { silent: true });
-        if (this.game.bank122 === true) { if (this.alive) this._ashore122(dt, cgx, cgz); }      // (round 122) whatever he was doing
-        else if (!this.path.length && this.thinkT <= 0) { // scramble to shore
-          const p = this.game.pathfinder.nearestPassable(cgx, cgz, 6);
-          if (p) this._setPathTo(cellCenter(p.x), cellCenter(p.z));
+        if (this.game.bank122 === true) {        // (round 122) whatever he was doing
+          // HE HAS HALF A MINUTE OF STRENGTH. `takeDamage` takes at least one point from a man, whatever it is given, and this is asked every frame: seven
+          // a second was twenty in the tests' steps and SIXTY at sixty frames, and who touched deep water was gone in a second and a half. Nor is it a wound:
+          // a man who had lost half his points to the water went on bleeding on the bank and died there. So the water counts seconds, and gives them back on land.
+          this._wet122 = (this._wet122 || 0) + dt; this.applySuppression(0.4 * dt);
+          if (this._wet122 >= WET122) this.takeDamage(this.hp + 0.5, null, { silent: true });
+          else if (this.alive) this._ashore122(dt, cgx, cgz);
+        } else {
+          this.takeDamage(7 * dt, null, { silent: true });
+          if (!this.path.length && this.thinkT <= 0) { // scramble to shore
+            const p = this.game.pathfinder.nearestPassable(cgx, cgz, 6);
+            if (p) this._setPathTo(cellCenter(p.x), cellCenter(p.z));
+          }
         }
       }
-    }
+    } else if (this._wet122 > 0) this._wet122 = Math.max(0, this._wet122 - dt * 0.5);      // (round 122) on land he gets his breath back
     // A vehicle that has driven out of the flames cools off. `_fireSoak` is the
     // exposure account `_soakFire` keeps; nothing else touches it.
     if (this._fireSoak > 0 && this.game.time - (this._fireSoakT || 0) > 0.5) {
@@ -38306,7 +38320,10 @@ class Unit {
       if (inWater) this._burnT = 0;   // into the river — steam instead of screams
       else {
         this._burnT -= dt;
-        this.takeDamage(10 * dt, this._burnSrc || null, { flame: true, silent: true });
+        // (round 122) IN TWENTIETHS OF A SECOND, WHATEVER THE FRAME RATE. `takeDamage` takes at least one point from a man, and this was asked every frame: up to
+        // sixty frames that is the sixty points a second the tests fight with, on a screen of 120 or 144 it was twice that and more.
+        this._burnAcc = (this._burnAcc || 0) + dt;
+        if (this._burnAcc > 0.0499) { const bt = this._burnAcc; this._burnAcc = 0; this.takeDamage(10 * bt, this._burnSrc || null, { flame: true, silent: true }); }
         this.applySuppression(1.2 * dt);
         if (Math.random() < dt * 8) {
           this.game.effects.fire(this.pos.x, this.pos.y + this.def.size * 0.6, this.pos.z, 1,
@@ -43894,7 +43911,11 @@ class Unit {
     const aiOrder = byAI || this._byAI();
     if (this.game._fireDiscipline !== false) {
       const dSelf = hyp(wx - this.pos.x, wz - this.pos.z);
-      if (this.def.aoe && dSelf < this._dangerClose()) return;              // nobody lobs HE onto himself
+      if (this.def.aoe && dSelf < this._dangerClose()) {                    // nobody lobs HE onto himself
+        // (round 122) …and the player is told so: the click did nothing and said nothing
+        if (!aiOrder && this.team === this.game.playerTeam && this.game.ui) this.game.ui.toast('Too close: our own shell would reach us', 'bad');
+        return;
+      }
       if (aiOrder && (dSelf < FIRE_SELF_MIN || !this.game._knownFoeNear(this.team, wx, wz, FIRE_KNOWN_R, FIRE_KNOWN_S))) return;
     }
     // CHECK FIRE. A beaten zone laid on ground our own men are standing on is
@@ -45604,10 +45625,10 @@ class Unit {
     return az ? 2 : 0;
   }
   /** (round 122, `bank122`) HE GETS OUT OF THE WATER. A man in deep water was sent to the bank only when he had no way to go and time to think, and on a way he
-   *  could not walk: deep water has a speed of nothing. So whoever got in, thrown by a burst or one step off a deck, stood where he was and was dead in fourteen
-   *  seconds, a pace from the edge. Over the recorded battles 196 men at Arnhem, 121 at the Reichstag and 54 on Hill 112 died so, with no shot behind it. Now he
+   *  could not walk: deep water has a speed of nothing. So whoever got in, thrown by a burst or one step off a deck, stood where he was and was dead in five
+   *  seconds (at sixty frames in one and a half), a pace from the edge. Over the recorded battles 196 men at Arnhem, 121 at the Reichstag and 54 on Hill 112 died so, with no shot behind it. Now he
    *  makes for the nearest dry ground he can climb onto, whatever he was doing: 2.4 m/s for the last three metres, a hand on the bank, and a metre a second farther
-   *  out, swimming in his boots. The cold and the load still cost him seven hit points a second, so in the middle of a river he drowns as before. */
+   *  out, swimming in his boots. The cold and the load leave him half a minute (`WET122`): in the middle of a river he goes under. */
   _ashore122(dt, cx, cz) {
     const g = this.game, T = g.terrain, W = TYPE.water, H = TILE * 0.5 - 0.15; let bx = 0, bz = 0, bd = 1e9;
     for (let r = 1; r <= 4 && bd > (r - 1) * TILE; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
@@ -46002,9 +46023,7 @@ class Unit {
     if (moving) {
       // Calibrated against a man: sustained running under load blows him in
       // about three quarters of a minute, a walk takes several minutes, and a
-      // crawl is slow enough that it costs almost nothing. The first pass had
-      // him finished after seven seconds of running, which left most of both
-      // armies lying down unable to act — the number matters.
+      // crawl is slow enough that it costs almost nothing.
       // Walking was costing 0.011/s, which blows a man in ninety seconds — a
       // minute and a half of walking, not the "several minutes" this comment
       // claimed. Over a three-minute advance that left thirteen of twenty-one
@@ -46018,7 +46037,8 @@ class Unit {
       // was putting a whole advance on the ground. Same to get up: see below.
       const T14 = this.game.tire114 !== false;
       const rate = this.moveMode === 'fast' ? (T14 ? 0.015 : 0.030) : this.moveMode === 'sneak' ? (T14 ? 0.002 : 0.005) : (T14 ? 0.0026 : 0.0065);
-      this.fatigue = Math.min(1.25, this.fatigue + rate * dt * (heavy ? 1.5 : 1) / (0.45 + this.aStrength * 0.9));
+      const c = this.game.pace122 === true ? this._walkCost122(rate) : rate;
+      this.fatigue = c < 0 ? Math.max(0, this.fatigue + c * dt) : Math.min(1.25, this.fatigue + c * dt * (heavy ? 1.5 : 1) / (0.45 + this.aStrength * 0.9));
     } else {
       // "…tired but able to recover with a short break." Half a minute lying
       // down gets a winded man back on his feet.
@@ -46053,6 +46073,23 @@ class Unit {
     if (was === 'Fatigued' && this.fatState !== 'Fatigued' && this._proneReflex) this._reflexUp();
   }
   _fatigued() { return this.fatState === 'Fatigued'; }
+  /** (round 122, `pace122`, OFF) THE MARCH DOES NOT WIND A MAN. With a full load he walks fifty minutes in the hour at four kilometres an hour; what takes his breath is
+   *  the run, the climb, the crawl and the water. A plain walk had him Winded after four minutes and on the ground after six, some five hundred metres from where he
+   *  started, on any ground: every attack that began a long way off went at three quarters of a walk and stopped on the way.
+   *  WHAT A WALK COSTS, a second. On the level nothing, and what he spent running comes back slowly, at a sixth of what a halt gives him. Up a slope of one in ten what every walk
+   *  used to cost, up one in five three times that; through water twice; on his belly what a crawl costs. The ground is looked at once a second, over what he covered in it. */
+  _walkCost122(rate) {
+    if (this.moveMode === 'fast' || this.moveMode === 'sneak') return rate;
+    const t = this.game.time, q = this._wk122;
+    if (q && t >= q.t && t - q.t < 1) return q.c;
+    const T = this.game.terrain, x = this.pos.x, z = this.pos.z, h = T.heightAt(x, z), k = T.typeAt(worldToCell(x), worldToCell(z));
+    let c = -0.01;
+    if (q && t > q.t && t - q.t < 3) { const d = hyp(x - q.x, z - q.z), g = d > 0.08 ? (h - q.h) / d : 0; if (g > 0.05) c = 0.0026 * Math.min(3, g / 0.05 - 1); }
+    if (k === TYPE.ford || k === TYPE.water) c = Math.max(c, 0.0052);
+    if (this.posture === 'prone') c = Math.max(c, 0.002);
+    if (q) { q.t = t; q.x = x; q.z = z; q.h = h; q.c = c; } else this._wk122 = { t, x, z, h, c };
+    return c;
+  }
   /** (round 122) …and it is SAID once a section, when half of those on their feet are blown, not for every man of it: 45 of the 62 messages of ten minutes at
    *  Cologne were this one, so that nobody read the other seventeen (INTEGRATE2, the battle as a player sees it). */
   _saysBlown122() {
@@ -71465,11 +71502,12 @@ class Game {
       // nobody, and one WP round put down seven of nine out to 31 m. The gunner picks WP for dug-in men and garrisons.
       // What hurts is the burning phosphorus that lands on a man, by distance and shelter (`_wpOn122`); the rest are shaken.
       const wp122 = !!opts.wp && this.wp122 === true && !u.def.vehicle;
-      const heDmg = wp122 ? 0.01 : (!u.def.vehicle && opts.filler != null) ? heDamage(opts.filler) : dmg;
+      const wpV122 = !!opts.wp && this.wpVeh122 === true && !!u.def.vehicle;      // (round 122) …and to a tank it is smoke (`_wpVeh122`)
+      const heDmg = wp122 ? 0.01 : (!u.def.vehicle && opts.filler != null) ? heDamage(opts.filler) : wpV122 ? dmg * 0.3 : dmg;
       const dig122 = in122 && in122.in ? u.dugin : null;     // (round 122) in the room with it: his posture, not his walls or his sandbags
       if (dig122 != null) { u._ins122 = true; u.dugin = 0; }
-      u.takeDamage(heDmg * lethal, source, { explosion: true, shell: opts.shell, mortar: opts.mortar, ap: opts.ap, heat: opts.heat, flame: wp122 ? false : opts.flame,
-        plunge: opts.plunge, blastFrac: fall, blastR: radius, filler: opts.filler, bx117: wx, by117: wy, bz117: wz,
+      u.takeDamage(heDmg * lethal, source, { explosion: true, shell: opts.shell, mortar: opts.mortar, ap: opts.ap, heat: opts.heat, flame: wp122 || wpV122 ? false : opts.flame,
+        plunge: opts.plunge, blastFrac: fall, blastR: radius, filler: wpV122 ? (opts.filler || 0) * 0.1 : opts.filler, bx117: wx, by117: wy, bz117: wz,
         dir: struckPlate ? opts.dir : null, pen: struckPlate ? opts.pen : null,
         sub: opts.sub || null, core: opts.core,
         hitPart: struckPlate && opts.hitUnit === u ? opts.hitPart : null,
@@ -71480,6 +71518,7 @@ class Game {
         const L = hyp(dx, dz) || 1;
         if (this.shove122 === true) { if (!(in122 && in122.k < 0.3)) u.shoved122(dx / L, dz / L, d, opts.filler); }
         else if (!(in122 && in122.k < 0.3)) u.knockback(dx / L, dz / L, 7 * fall + 1.5);   // (round 122) not through a wall or a floor
+        if (wpV122) this._wpVeh122(u, d, opts.hitUnit === u);
         // WP splashes burning particles over everyone in the burst
         if (opts.wp && !u.def.vehicle && !(wp122 && !this._wpOn122(u, d, slabCut, opts.wp))) {
           u._burnT = Math.max(u._burnT || 0, rand(2, 3.5)); u._burnSrc = source;
@@ -71570,7 +71609,7 @@ class Game {
       // and stone are unaffected whatever is passed.
       const ikg = opts.filler;
       const lit = !!(opts.fire || opts.flame || opts.wp === true)
-        || (ikg != null && ikg >= HE_IGNITE_KG && Math.random() < clamp(ikg * HE_IGNITE_P, 0, 0.8));
+        || (ikg != null && ikg >= HE_IGNITE_KG && Math.random() < clamp(this.brickFire122 === true ? window.Buildings122.lightP(this, wx, wy, wz, ikg, ikg * HE_IGNITE_P) : ikg * HE_IGNITE_P, 0, 0.8));      // (round 122) brick takes fire from the inside
       if (this._late122 && this._late122.length) window.Buildings122.runLate(this);   // (round 122) the round that struck the house: its blast on the rest of it
       else if (this.he122 === true && opts.grenade) { /* (round 122) a hand grenade does not take a house apart */ }
       else
@@ -72608,6 +72647,19 @@ class Game {
       // damage. He runs for the nearest cell with no fire in or beside it.
       if (u.alive && !u.downed && this.houseAI115 !== false && !(this.fpv && this.fpv.unit === u)) this._fleeFire(u, gx, gz);
     }
+  }
+
+  /** (round 122, `wpVeh122`) PHOSPHORUS ON A TANK IS SMOKE, AND FRIGHT. `wp122` took the flame gun's flag off a phosphorus burst for men only: every VEHICLE in
+   *  its reach (100 m for a 152 mm shell) still took a gout of flame from it, 55 crews in a hundred out and 30 hulls in a hundred alight. Berlin, seed 137: a smoke
+   *  shell of an ISU-152 burst fifty metres in front of it and cost it and the T-34 beside it. The shell has a burster of a tenth of its weight in high explosive, no
+   *  more, and what the phosphorus does to a tank is blind it. On the plate, or within three metres, the ventilators draw the smoke in, and now and then a crew takes
+   *  its tank for burning and gets out; in an open hull it falls on the men. `d` in units. */
+  _wpVeh122(u, d, struck) {
+    const on = struck || d < 0.75;
+    if (!on && d > 2.5) return;                  // past ten metres it is a smoke screen, and that is the screen's affair
+    u.applySuppression(on ? 0.45 : 0.15);
+    if (!on || u.crewBailed || !u.alive) return;
+    if (Math.random() < (u.def.openTop ? 0.4 : 0.1)) { if (u._bailOut) u._bailOut(); else { u.crewBailed = true; u.path = []; } }
   }
 
   /** (round 122, `garrison122`) OUT OF THE FIRE, NOT OUT OF THE POSITION. `_fleeFire` takes a man into the street first, for the next room is the
@@ -79802,10 +79854,18 @@ Game.prototype.grade122 = false;     // (round 122, MISSIONS) the end of an atta
 Game.prototype.reserve122 = false;   // (round 122, MISSIONS) a defender's reserve goes for a lost place in front of the line too, when few are on it (`doDefend`)
 Game.prototype.raid122 = false;      // (round 122, MISSIONS) raiders shot at far out go on by covered ground instead of charging (`doRaid`, `trigger`)
 Game.prototype.recon122 = false;     // (round 122, MISSIONS) half of a reconnaissance goes on patrol (`doRecon`)
+Game.prototype.startLine122 = false; // (round 122, MISSIONS) an attack begins at most 130 u (520 m) from the defender's front, not where the map's old lists stood (`startLine`)
+Game.prototype.mainEffort122 = false; // (round 122, MISSIONS) an attack goes for the main objective and what lies on the way to it, not for the nearest flag (`nextGround`)
+Game.prototype.pace122 = false;      // (round 122, MISSIONS) a plain walk winds nobody: the run, the climb, the crawl and the water do (`_walkCost122`)
 Game.prototype.waves122 = false;     // (round 122, MISSIONS) an attack is brought up to three (two) to one in waves, the player's too (`waves`)
 Game.prototype.postStay122 = false;   // (round 122, CITY-B, MISSIONS) a post the map tells to `stay` (Cologne, Friesenstrasse) leaves its house only when the enemy is in it or it burns
-Game.prototype.bank122 = false;       // (round 122, main) men and deep water: nobody walks or is shoved off a deck or a bank, and who is in it gets out (`Unit._ashore122`, `_dryStep122`, `_footPassAt`)
+const WET122 = 30;     // (round 122) seconds a man keeps his head over deep water
+Game.prototype.bank122 = true;  /* ON (main, 26 Dec 05:00 UTC: 106 of 1,920 men who only marched along the water of six maps drowned without it, 0 with it) */       // (round 122, main) men and deep water: nobody walks or is shoved off a deck or a bank, and who is in it gets out (`Unit._ashore122`, `_dryStep122`, `_footPassAt`)
 Game.prototype.groundLast122 = false;  // (round 122, CITY-B) from above, a city's ground is drawn after its houses, so what they hide is never shaded: Cologne's widest view 5 ms, the same picture (assets/maps/citymap122.js, `CM.groundOrder`)
+Game.prototype.cityRubble122 = false;  // (round 122, CITY-B) a fallen wall near the eye is broken brick, mortar and beams of the size a man knows, no slabs (assets/maps/citymap122.js, `CM.rubble`)
+Game.prototype.ruinWalls122 = false;  // (round 122, CITY-B) the walls of the to-scale cities: render off in plates down to the brick, smoke over burnt windows, the paint and floors of the lost rooms on party walls, torn tops (assets/maps/citymap122.js, `CM.ruin`); read when a town is laid
+Game.prototype.brickGround122 = false;  // (round 122, CITY-B) the rubble underfoot in the to-scale cities is broken brick, in the place of shards on black and of pebbles (assets/maps/citymap122.js, `CM.brickTile`); read when a town is laid
+Game.prototype.bankMud122 = false;  // (round 122, CITY-B) on the to-scale maps the bed of a river is silt, not blue, so a bank has no pale blue fringe
 Game.prototype.missions122 = true;    // (round 122, MISSIONS) the battle setup offers fifteen kinds of battle beside the standard one, which is the default and sets no mission; false = no row
 Game.prototype.mission122 = null;     // …and the mission this battle is fought under: null = none, today's battle byte for byte. Only the player's path sets one
 Game.prototype.op122 = true;          // (round 122, CAMPAIGN) the Campaign picker offers Operation Market Garden day by day on an operations map (assets/op122.js, oplive122.js); false = the seven operations as they were
@@ -79935,7 +79995,9 @@ Game.prototype.houseOrders122 = true;
 // window he points at and those beside it, storey by storey, from everybody who has a line to it (assets/housefire122.js).
 Game.prototype.housePick122 = true;
 Game.prototype.houseFire122 = true;
-Game.prototype.shove122 = false;   // (round 122, main) both sides: a burst throws a man by its charge and his distance, and he keeps his way (`Unit.shoved122`). OFF until its battles are fought
+Game.prototype.shove122 = true;    // ON (main, 26 Dec 04:50 UTC: a 57 mm firing for three minutes was thrown up to 101 m off its place by its own bursts, 12 of 18; now 0 of 18, all at 0 m).   // (round 122, main) both sides: a burst throws a man by its charge and his distance, and he keeps his way (`Unit.shoved122`)
+Game.prototype.brickFire122 = false;   // (round 122, main) high explosive lights a brick house from the inside only, and seldom (`Buildings122.lightP`). OFF until its battles are fought (fire/PASS_brickFire122.md)
+Game.prototype.wpVeh122 = true;    // (round 122, main) both sides: a phosphorus shell blinds a tank and does not burn it from a hundred metres (`_wpVeh122`)
 // (round 122, main) THE PLAYER'S ORDERS, CARRIED OUT (assets/orders122.js); his side only, the commanders of both sides know nothing of it
 Game.prototype.stand122 = true;      // a unit stays where he sent it, until his next order, the Auto button, or five quiet minutes
 Game.prototype.engJobs122 = true;    // his engineers go there and work; the charge has a fuse to run from, and opens a wall

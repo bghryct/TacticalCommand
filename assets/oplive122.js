@@ -181,6 +181,7 @@
   function ruleOf(type, F, d) {
     var R = RULE[type], his = F.filter(function (o) { return o.own === d; }), k = his.filter(function (o) { return o.key; });
     if (type === 'ambush') return { kind: 'column' };
+    if (type === 'breakthrough') return { kind: 'exit', frac: 0.3 };      // so much of the attack has to get off the far edge, whatever flags it has
     if (!R || !his.length) return null;
     k = type !== 'crossing' && k.length === 1 ? { tag: k[0].tag, name: k[0].name } : null;
     return type === 'laststand' ? { kind: 'keep', hold: R[1], key: k } : { kind: 'take', need: Math.max(1, Math.min(his.length, Math.ceil(his.length * R[0]))), of: his.length, hold: R[1], key: k, any: type === 'crossing' };
@@ -270,12 +271,25 @@
     return n;
   }
 
+  /** HIS MEN DO WHAT HE ORDERS, and no more: a battle of the campaign begins with Auto off, and whoever has no order stays where he is and fights from there. With it lit, as the game has it elsewhere, the
+   *  computer attacked at Son for a player who had not touched anything. One press gives everybody without an order to the staff; after the battle Auto is as he had it. */
+  function auto(g, on) { var b = W.document.getElementById && W.document.getElementById('btnAuto'); g.autoCommand = on; if (b && b.classList && b.classList.toggle) b.classList.toggle('active', on); }
+  /** The platoons that could be sent and have no arrow: [[name, men or tanks × 12]], the strongest first. `still` = only those who have not left the place where they started. */
+  function idle(g, T, still) {
+    var fit = W.Missions122.fit, D9 = W.Deploy122, sent = {}, out = [];
+    (D9 && D9.arrowsOf ? D9.arrowsOf(g, T) : []).forEach(function (a) { if (!still || (a._run && a._run.state !== 'wait')) a.group.squads.forEach(function (u) { sent[u] = 1; }); });
+    if (W.Toe122 && W.Toe122.groups) W.Toe122.groups(g, T).forEach(function (G) {
+      var n = 0, gone = 0, tanks = G.arm === 'armour'; if (G.squads.some(function (s) { return sent[s.uid]; }) || !(tanks || G.arm === 'infantry' || G.arm === 'engineers')) return;      // (tubes, guns and headquarters are no reserve)
+      G.squads.forEach(function (s) { s.members.forEach(function (u) { if (!fit(u) || u.def.towed || !!u.def.vehicle !== tanks) return; n++; if (still && u._op9h && dist(u.pos.x, u.pos.z, u._op9h.x, u._op9h.z) > 15) gone++; }); }); if (n >= (tanks ? 1 : 8) && gone <= n / 3) out.push([G.name, tanks ? 12 * n : n]);
+    });
+    return out.sort(function (a, b) { return b[1] - a[1]; });
+  }
   /** Into battle `b` of campaign `st`. False when it cannot be fought here (the staff has it then). */
   function fight(st, b) {
     var g = game(), mi = mapIndex(b.map), M = mi && L.G.MAPS[mi - 1], p = st.player, s, k;
     if (!g || !M || b.done) return false;
     W.OpScreens122.close();
-    L.on = { st: st, id: b.id, sent: {}, live: false, day: null };
+    L.on = { st: st, id: b.id, sent: {}, live: false, day: null, auto: g.autoCommand !== false };
     g.campaign = { op122: st.op };
     g.playerTeam = p;
     g.campaignDeploy = function () {};                         // the map's own men stay away
@@ -306,8 +320,11 @@
     W.document.body.classList.add('campaign-battle');
     if (g.mode !== 'play') g.setMode('play');
     g.battleSnapshot = g.serialize();
-    g.paused = true;
-    var X = A().get(st.op), line = X.N[b.node].title || X.N[b.node].name, go = function () { g.battleSnapshot = g.serialize(); g.paused = false; };
+    g.paused = true; auto(g, false);
+    var X = A().get(st.op), line = X.N[b.node].title || X.N[b.node].name, go = function () {
+      var w = b.att === p && !g.autoCommand ? idle(g, p).length : 0; g.battleSnapshot = g.serialize(); g.paused = false;
+      if (w && g.ui && g.ui.toast) g.ui.toast((w === 1 ? 'One platoon has no order and stays where it is' : w + ' platoons have no order and stay where they are') + '. “New orders” sends them; Auto leaves them to your staff');
+    };
     if (g.deploy122 === true && W.Deploy122) { W.Deploy122.begin(g, { reason: 'campaign', onBegin: go }); manual(g, p); }
     else { g.paused = false; g.beginDeployment(p, null, { title: line, sub: 'Place your squads inside the marked ground. Enter begins.' }); }
     if (g.ui && g.ui.toast) g.ui.toast(line);
@@ -337,7 +354,7 @@
    *  them. The battle is over when nobody has told on them for a minute, or when they are all away (`parted`).
    *  Whatever was taken by then is kept: the campaign reads the flags. Asked once a second (`_checkVictory`), and nothing at all without a
    *  campaign's battle. */
-  var DAY = { spent: 0.65, dry: 150, still: 480, step: 8, wear: 0.1, finish: 3, out: 0.58, over: 1.5, foot: 2, gaveUp: 0.25, warn: 0.6, quiet: 60, away: 15, late: 480, stuck: 45, hands: 10, again: 0.12, near: 70, off: 9, floor: 0.52 };
+  var DAY = { spent: 0.65, dry: 150, still: 480, step: 8, wear: 0.1, finish: 3, out: 0.58, over: 1.5, foot: 2, gaveUp: 0.25, warn: 0.6, quiet: 60, stand: 60, anew: 300, thrown: 30, away: 15, late: 480, stuck: 45, hands: 10, again: 0.12, near: 70, off: 9, floor: 0.52 };
   /** Pure, for the tests. `D`: { att, me (the side nobody ends), way: {1, 2} (has a way out), p0: {1, 2}, n0: {1, 2} (men on foot) }, kept from call to call;
    *  `q`: { t, p: {1, 2}, n: {1, 2}, own: [side], g: [the campaign's ground now], near (how far the
    *  attack still is from the next objective), busy (the attack is about to win) }. Returns { by, how, got } or null; what it would have said of the
@@ -353,6 +370,7 @@
       if (f[s] <= D.low[s] - DAY.wear) { D.low[s] = f[s]; if (a !== s) D.turn = q.t; }                    // the other side is being worn down
     }
     if (q.near != null && q.near < D.best - DAY.step) { D.best = q.near; D.turn = q.t; }
+    if (a && q.out && (q.out[a] || 0) > (D.through || 0)) { D.through = q.out[a]; D.gain[a] = q.t; D.turn = q.t; }      // in a breakthrough every man and vehicle off the far edge is a gain
     if (q.on) { D.on = q.t; D.turn = q.t; }                          // one of its wings has come nearer to its own place, whatever has become of the others
     D.tell = null;
     if (!a && q.t - D.turn >= DAY.still) { s = D.me ? (D.me === 2 ? 1 : 2) : f[1] < f[2] ? 1 : 2; return { by: s, how: 'run down', got: q.g ? q.g[s - 1] : n[s] }; }      // both came on, and neither is getting anywhere
@@ -383,9 +401,9 @@
   }
   /** How far the leading quarter of side `a` is from the nearest objective it has not got. */
   function reach(g, a) {
-    var T = (g.victoryPoints || []).filter(function (v) { return v.owner !== a; }), d = [], fit = W.Missions122.fit;
-    if (!T.length || !fit) return null;
-    g.units.forEach(function (u) { if (u.team !== a || !fit(u)) return; var m = 1e9; T.forEach(function (v) { var x = u.pos.x - v.x, z = u.pos.z - v.z; m = Math.min(m, x * x + z * z); }); d.push(m); });
+    var T = (g.victoryPoints || []).filter(function (v) { return v.owner !== a; }), d = [], fit = W.Missions122.fit, M = g.mission122, E = M && M.type === 'breakthrough' && M.exits && M.exits[a];
+    if ((!T.length && !E) || !fit) return null;
+    g.units.forEach(function (u) { if (u.team !== a || !fit(u)) return; var m = 1e9; if (E) { var ex = Math.max(E.x0 - u.pos.x, 0, u.pos.x - E.x1), ez = Math.max(E.z0 - u.pos.z, 0, u.pos.z - E.z1); d.push(ex * ex + ez * ez); return; } T.forEach(function (v) { var x = u.pos.x - v.x, z = u.pos.z - v.z; m = Math.min(m, x * x + z * z); }); d.push(m); });
     return d.length ? Math.sqrt(d.sort(function (p, q) { return p - q; })[d.length >> 2]) : null;
   }
   /** Every piece of ground a man can walk about in, on the ground floor, as `Deploy122.openGround` finds them and with the one rule it does not know: nobody passes
@@ -439,16 +457,22 @@
     });
     return n;
   }
-  function foot(g) { var n = { 1: 0, 2: 0 }, fit = W.Missions122.fit; g.units.forEach(function (u) { if (n[u.team] != null && u.def && !u.def.vehicle && fit(u)) n[u.team]++; }); return n; }
+  function foot(g) {
+    var n = { 1: 0, 2: 0 }, fit = W.Missions122.fit, add = function (u) { if (n[u.team] != null && u.def && !u.def.vehicle) n[u.team]++; };
+    g.units.forEach(function (u) { if (fit(u)) add(u); });
+    ((L.on && L.on.off) || []).forEach(function (u) { if (g.units.indexOf(u) < 0) add(u); });      // who has got through and off the far edge is no loss
+    return n;
+  }
   /** Once a second while the battle lasts. */
   function dusk(g) {
     var q = L.on, m = g.mission122, M = W.Missions122, t = g.battleClock || 0, D = q.day, N, b, s, r, me = !q.nobody && (g.playerTeam === 1 || g.playerTeam === 2) ? g.playerTeam : 0, P = {};
     if (!m || !m.st || !m.st.str0 || !M || !M.power) return;
     if (!D || t < D.at) {
       b = A().battle(q.st, q.id);
+      q.off = null;
       D = q.day = { at: -9, att: b.att, me: me, way: { 1: true, 2: true }, p0: { 1: m.st.str0[1], 2: m.st.str0[2] }, n0: foot(g) };
       if (b.att) D.way[b.att === 1 ? 2 : 1] = !b.cut;
-      q.back = null; q.no = null; q.staff = null; q.orders = null; q.off = null;
+      q.back = null; q.no = null; q.staff = null; q.orders = null;
       q.out9 = letOut(g);
       g.units.forEach(function (u) { u._op9h = { x: u.pos.x, z: u.pos.z }; });      // where each man started: the way back leads there
     }
@@ -462,13 +486,23 @@
       if ((q.back.end = parted(q.back, goingOf(g, q.back, t)))) { over(g, { by: q.back.by, how: q.back.how, got: (groundOf(g) || [0, 0])[(q.back.how === 'pulled out' || q.back.how === 'gave in' ? 3 - q.back.by : q.back.by) - 1], back: q.back }); return; }
       rail(g); return;
     }
-    r = ends(D, { t: t, p: P, n: N, own: (g.victoryPoints || []).map(function (v) { return v.owner; }), g: groundOf(g), near: D.att ? reach(g, D.att) : null, on: !!(q.staff && t - q.staff.gain < 2), busy: !!(m.st.hold || m.st.link || m.type === 'ambush') });
+    r = ends(D, { t: t, p: P, n: N, own: (g.victoryPoints || []).map(function (v) { return v.owner; }), g: groundOf(g), near: D.att ? reach(g, D.att) : null, out: m.st.outN, on: !!(q.staff && t - q.staff.gain < 2), busy: !!(m.st.hold || m.st.link || m.type === 'ambush') });
     if (!r && m.st.spent && D.att && D.att === m.at && D.att !== me) r = { by: D.att, how: 'broken off', got: (groundOf(g) || [0, 0])[D.att - 1] };      // two fifths left: the mission's own measure, whatever it has just taken
     if (r) { turnBack(g, r, t); rail(g); return; }
     if (D.att && D.att !== me) attack(g, D.att, t);
     if (me && !D.told && D.f <= DAY.warn) { D.told = true; if (!D.tell && g.ui && g.ui.toast) g.ui.toast('Four in ten of our men are down', 'bad'); }
     if (D.tell && D.tell.how === 'run down' && D.f > 0.75) D.tell = null;             // he is taking his time: that is his business
-    if (D.tell && !asked(q, D) && !q.can && offer(q.st, A().battle(q.st, q.id), g)) { q.can = t || 1; if (g.ui && g.ui.toast) g.ui.toast('Our men can do no more. It is for you to say', 'bad'); }
+    // HIS OWN ATTACK HAS COME TO A STOP when nobody has got any nearer for a minute, or when every group he sent forward has been thrown back: at Son they lay "holding after a mauling" for
+    // the last 25 minutes and nobody said a word. He is asked, the battle waits, and he is told what he has left
+    if (me && D.att === me) {
+      if (D.tell && D.tell.how === 'broken off' && D.f > DAY.floor && t - D.turn < DAY.stand) D.tell = null;
+      D.lie = thrown(g, me) ? D.lie || t : 0;
+      if (!D.tell && D.lie && t - D.lie >= DAY.thrown && t - D.turn >= DAY.stand) D.tell = { by: me, how: 'thrown back' };
+      // he has sent somebody new since he answered, or has taken something and stood still for five minutes after it: then he is asked again. (At two and a half minutes an attack at Oosterbeek that took
+      // one place after the other along the river was asked three times on its way)
+      if (q.no && ((q.no.lie && !D.lie) || (D.gain[me] > q.no.t && t - D.gain[me] >= DAY.anew && t - D.turn >= 2 * DAY.stand))) q.no = null;
+    }
+    if (D.tell && !asked(q, D) && !q.can && offer(q.st, A().battle(q.st, q.id), g)) { q.can = t || 1; if (!g.paused) { g.paused = true; q.held = true; } if (g.ui && g.ui.toast) g.ui.toast((D.att === me ? 'Our attack has come to a stop' : 'Our men can do no more') + '. The battle waits for your word', 'bad'); }
     if (!D.tell) q.can = 0;
     if (me && D.att && D.att !== me && !D.near && t - D.turn >= DAY.still - 60) { D.near = true; if (g.ui && g.ui.toast) g.ui.toast('Their attack is running down'); }
     if (me && D.near && t - D.turn < DAY.still - 60) D.near = false;
@@ -691,6 +725,21 @@
     });
     return true;
   }
+  /** Has every group he sent forward by an arrow been thrown back (`_run.state` of Deploy122)? */
+  function thrown(g, T) {
+    var P = (W.Deploy122 && W.Deploy122.arrowsOf ? W.Deploy122.arrowsOf(g, T) : []).filter(function (a) { return a._run && a._run.state !== 'wait' && { assault: 1, advance: 1, flank: 1 }[a.kind]; });
+    return P.length > 0 && P.every(function (a) { return a._run.state === 'back'; });
+  }
+  /** WHAT HE HAS LEFT when his attack stands: who has not been in it (no arrow, and still within sixty metres of where they started), smoke, what can be called for. */
+  function left(g, T) {
+    var fit = W.Missions122.fit, new9 = idle(g, T, true), sm = 0, calls = [], o = '';
+    (g.squads || []).forEach(function (s) { if (s.members.some(function (u) { return u.team === T && fit(u) && u.smokeAmmo > 0; })) sm++; });
+    (g.supportOptions ? g.supportOptions(T) : []).forEach(function (q) { if (q.n > 0) calls.push(q.def.name + (q.n === 1 ? ' once' : q.n === 2 ? ' twice' : ' ' + q.n + ' times')); });
+    if (new9.length) o += '<li><b>The reserve.</b> ' + new9.slice(0, 2).map(function (q) { return esc(q[0]); }).join(' and ') + (new9.length === 1 ? ' has' : ' have') + ' not been in it yet.</li>';
+    if (sm) o += '<li><b>Smoke.</b> ' + (sm === 1 ? 'One squad still has some. Choose it,' : sm + ' squads still have some. Choose one,') + ' press K, click where it is to fall.</li>';
+    if (calls.length) o += '<li><b>Guns.</b> ' + esc(calls.join(', ')) + ', from “Call for fire”.</li>';
+    return '<ul>' + o + '<li><b>Another way.</b> Draw new arrows, round the side of them.</li></ul>';
+  }
   /** What the player can do about it: { word, ask, by }, or null when there is nowhere to go. */
   function offer(st, b, g) {
     var me = st.player, N = A().get(st.op).N, low = A().placeOf(st, b).name.replace(/^The /, 'the '), w, n = (groundOf(g) || [0, 0])[me - 1];
@@ -708,10 +757,10 @@
     s = q.ask === 'leave' ? '<b>Leave this battle undecided?</b><p>The day goes back to before it. You can fight it again, or give it to the staff.</p><div><button type="button" data-d9="yes">Leave</button><button type="button" data-d9="no">Fight on</button></div>'
       : B && B.by !== g.playerTeam ? (B.how === 'gave in' ? '<b>They are laying down their arms</b><p>There is no way out for them, and hardly a man left.</p>'
         : '<b>' + (B.how === 'pulled out' ? 'They are pulling out' : 'Their attack has failed') + '</b><p>' + (B.how === 'pulled out' ? 'They are leaving the field to us.' : B.to === 'held' ? 'They are falling back to the ' + B.got + ' objectives they hold.' : 'They are going back to where they started.') + ' It ends when nobody has fired on them for a minute.</p><button type="button" data-d9="let">Let them go</button>')
-      : '<b>' + (tell && o ? 'Our men can do no more' : 'We have ' + pc(D.f) + ' % of our strength') + '</b>' + (!o ? '<p>The road behind us is closed. Nobody gets out of here today.</p>'
+      : '<b>' + (tell && o ? (b.att === g.playerTeam ? 'Our attack has come to a stop' : 'Our men can do no more') : 'We have ' + pc(D.f) + ' % of our strength') + '</b>' + (!o ? '<p>The road behind us is closed. Nobody gets out of here today.</p>'
       : q.ask ? '<p>' + esc(o.ask) + '</p><div><button type="button" data-d9="yes">' + esc(o.word === 'Pull out' ? 'Pull out' : 'Break off') + '</button><button type="button" data-d9="no">Fight on</button></div>'
-      : tell ? '<p>' + esc(tired(tell, D)) + '</p><div><button type="button" data-d9="ask">' + esc(o.word === 'Pull out' ? 'Pull out' : 'Break off') + '</button><button type="button" data-d9="on">Fight on</button></div>'
-      : '<button type="button" data-d9="ask">' + esc(o.word) + '</button>');
+      : tell ? '<p>' + esc(tired(tell, D)) + '</p>' + (b.att === g.playerTeam ? left(g, g.playerTeam) : '') + (W.Deploy122 && W.Deploy122.openPlan ? '<div><button type="button" data-d9="plan">New orders</button></div>' : '') + '<div><button type="button" data-d9="ask">' + esc(o.word === 'Pull out' ? 'Pull out' : 'Break off') + '</button><button type="button" data-d9="on">Fight on</button></div>'
+      : (W.Deploy122 && W.Deploy122.openPlan ? '<button type="button" data-d9="plan" title="Shift+P: the battle waits while you draw new arrows">New orders</button>' : '') + '<button type="button" data-d9="ask">' + esc(o.word) + '</button>');
     if (p.d9 !== s) { p.d9 = s; p.innerHTML = s; }
     p.className = !B && D.f <= DAY.warn || tell ? 'on hot' : 'on';
   }
@@ -719,7 +768,8 @@
   /** What the player is told when his side has reached the point where the computer's would stop. */
   function tired(v, D) {
     var m = Math.max(1, Math.floor((D.at - D.gain[v.by]) / 60));
-    return v.how === 'run down' ? 'We have ' + pc(D.f) + ' % of our strength, and have not got any further for eight minutes.'
+    return v.how === 'thrown back' ? 'Every group we sent forward has been thrown back. We have ' + pc(D.f) + ' % of our strength left.'
+      : v.how === 'run down' ? 'We have ' + pc(D.f) + ' % of our strength, and have not got any further for eight minutes.'
       : v.how === 'broken off' ? 'We have ' + pc(D.f) + ' % of our strength left, and have taken nothing ' + (D.gain[v.by] ? 'more ' : '') + 'for ' + (m === 1 ? 'a minute.' : m + ' minutes.')
       : 'We have ' + pc(D.f) + ' % of our strength left, and they are far more than we are.';
   }
@@ -730,9 +780,10 @@
     if (k === 'yes' && q.ask === 'leave') { quit(g, true); return; }
     if (q.ask === 'leave' && q.ran) g.paused = false;                                      // the question stopped the battle; "Fight on" sets it going again
     if (k === 'let') { if (q.back) q.back.let = true; return; }
-    if (k === 'on' || (k === 'no' && q.ask !== 'leave' && q.day.tell)) { q.no = { f: q.day.f, t: q.day.at }; q.can = 0; }      // he fights on
+    if (k === 'on' || (k === 'plan' && q.day.tell) || (k === 'no' && q.ask !== 'leave' && q.day.tell)) { q.no = { f: q.day.f, t: q.day.at, lie: q.day.lie }; q.can = 0; if (q.held) g.paused = false; q.held = false; }      // he fights on, and the battle with him
     q.ask = k === 'ask';
     if (k === 'yes') leaveOff(g); else rail(g);
+    if (k === 'plan' && !W.Deploy122.openPlan(g) && g.ui && g.ui.toast) g.ui.toast(g.fpv ? 'The plan opens from above: leave the first-person view first' : 'The plan cannot be opened now');      // (it holds the battle while it is open, and lets it go when it is closed)
   }
   /** The player has had enough of this day. */
   function leaveOff(g) {
@@ -759,7 +810,7 @@
     var g = game(), q = L.on, m, r, b, d, p, y;
     if (!q || !q.live) return false;
     m = g.mission122; r = g.battleResult || (g.battleResult = {});
-    if (!r.why) r.why = String((m && m.st && m.st.done && m.st.done.text) || msg || '').replace(/^Time\. /, 'The day has run out. ');
+    if (!r.why) r.why = plain((m && m.st && m.st.done && m.st.done.text) || msg);
     count(g, kind);
     b = A().battle(q.st, q.id); d = b.done || {};
     styles();
@@ -777,7 +828,7 @@
     s = d.createElement('style'); s.id = 'op9css';
     s.textContent = [
       '#op9day{position:relative;z-index:1;display:none;flex-direction:column;gap:6px;flex:0 0 auto;width:208px;box-sizing:border-box;padding:8px 9px;background:var(--panel,rgba(10,12,15,.92));border:1px solid var(--border,#4a3a26);border-radius:var(--r,6px);box-shadow:var(--shadow,none);font:12px/1.4 var(--u7-font,"Avenir Next",Avenir,"Segoe UI",Roboto,sans-serif);color:#cfcdbf}',
-      '#op9day.on{display:flex}#op9day b{font-weight:600;font-variant-numeric:tabular-nums}#op9day.hot{border-color:#b5563f}#op9day.hot b{color:#f0a08c}#op9day p{margin:0;color:#b9b8a8;text-wrap:pretty}#op9day div{display:flex;gap:6px}',
+      '#op9day.on{display:flex}#op9day b{font-weight:600;font-variant-numeric:tabular-nums}#op9day.hot{border-color:#b5563f}#op9day.hot b{color:#f0a08c}#op9day p{margin:0;color:#b9b8a8;text-wrap:pretty}#op9day div{display:flex;gap:6px}#op9day ul{margin:0;padding:0;list-style:none}#op9day li{margin:0 0 5px;color:#b9b8a8}#op9day.hot li b{color:#e9e0c8}#op9day [data-d9=plan]{border-color:#cfb87c;color:#f3e7bd}',
       '#op9day button{flex:1;font:inherit;padding:6px 8px;border-radius:4px;cursor:pointer;background:#1b1712;border:1px solid #4a3a26;color:#e0d4bc;text-align:center}#op9day button:hover{border-color:#d09a50;background:#241d15}#op9day [data-d9=yes]{border-color:#b5563f}#op9day button:focus-visible,#op9end button:focus-visible{outline:2px solid #cfb87c;outline-offset:2px}',
       'body.fpv #op9day{display:none!important}',
       '#op9end{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:320;display:none;align-items:center;gap:26px;width:max-content;max-width:min(760px,calc(100vw - 32px));box-sizing:border-box;padding:16px 18px 16px 22px;background:rgba(16,19,17,.96);border:1px solid #4b5644;border-radius:6px;box-shadow:0 10px 40px rgba(0,0,0,.55);color:#dedccd;font:13px/1.45 var(--u7-font,"Avenir Next",Avenir,"Segoe UI",Roboto,sans-serif)}',
@@ -789,7 +840,7 @@
 
   /** The field is not a campaign's any more. */
   function stop(g) {
-    guns(false);
+    guns(false); if (L.on && L.on.auto) auto(g, true);
     ['op9day', 'op9end'].forEach(function (id) { var p = W.document.getElementById && W.document.getElementById(id); if (p) { p.className = ''; p.innerHTML = ''; p.d9 = null; } });
     L.on = null; g.campaign = null; g._campaignLive = false; g.playerTeam = 1;
     W.document.body.classList.remove('campaign-battle');
@@ -826,6 +877,10 @@
     k = Math.round(k);
     return a === 1 ? [k, O - k] : [O - k, k];
   }
+  /** The mission's sentence about the end, as the campaign says it. */
+  function plain(t) {
+    return String(t || '').replace(/^Time\. /, 'The day has run out. ').replace(/The attack took (\d+) of what it was sent for and no more\./, function (_, n) { return 'The attack took ' + (n === '1' ? 'one objective' : (['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'][n] || n) + ' objectives') + ' and no more.'; });
+  }
   /** What the battle did, in the campaign's terms: {won, g, left, kills, how, mins}. */
   function tally(g, kind) {
     var st = L.on.st, b = A().battle(st, L.on.id), r = g.battleResult || {}, p = st.player, foe = p === 1 ? 2 : 1, O = A().OBJ, left = {}, kills = {}, gid, uid;
@@ -845,7 +900,7 @@
     if (won === att && ground[att - 1] < A().TAKE) { ground[att - 1] = A().TAKE; ground[def - 1] = O - A().TAKE; }
     if (won === def && ground[att - 1] >= A().TAKE) { ground[att - 1] = A().TAKE - 1; ground[def - 1] = O - A().TAKE + 1; }
     // the clock has run out on an attack that holds a foothold: nobody has won today, and it goes on from there tomorrow, as the briefing says. Nobody left alive holds nothing
-    var why = r.why || '', up = b.sides[att].some(function (id) { return left[id] && Object.keys(left[id]).some(function (k) { return left[id][k].length > 0; }); });
+    var why = plain(r.why), up = b.sides[att].some(function (id) { return left[id] && Object.keys(left[id]).some(function (k) { return left[id][k].length > 0; }); });
     if (won === def && !r.gone && ground[att - 1] >= A().FOOT && ground[att - 1] > (b.g0[att - 1] | 0) && !(g.mission122 && g.mission122.type === 'ambush')) { if (up) { won = 0; why = why.replace(/ The position holds\.$/, ''); } else ground = att === 1 ? [0, O] : [O, 0]; }
     if (r.gone) ground = r.gone === 1 ? [0, O] : [O, 0];                     // who left has left all of it
     return { won: won, g: ground, left: left, kills: kills, bridge: g.bridge122 || null, how: r.how || '', why: why, mins: Math.max(1, Math.round((r.clock || g.battleClock || 0) / 60)) };

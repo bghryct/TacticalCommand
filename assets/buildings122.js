@@ -1837,6 +1837,35 @@
       if (mat && mat.ruin) { var t = clamp(kg / (BREACH_MIN[mat.id] || 0.15), 0, 1); P *= t * t; }
       return P;
     },
+    /** (round 122, `brickFire122`) IS THE HOUSE OF THIS COLUMN BUILT OF BRICK OR STONE: most of the walls of its ground floor. Asked once a house and map.
+     *  null: no house here. */
+    masonry: function (g, x, z) {
+      var S = g.structures, M = window.Structures.MATS; if (!S || !S.any || !inGrid(x, z) || !S.has(x, z)) return null;
+      var b = S.bid ? S.bid[z * GRID + x] : 0, id = g._houseId119(x, z) || 'b' + b + ':' + (x >> 3) + ',' + (z >> 3), C = this._ms;
+      if (!C || C.def !== g.mapDef) C = this._ms = { def: g.mapDef, m: new Map() };
+      var v = C.m.get(id); if (v !== undefined) return v;
+      var n = 0, r = 0;
+      for (var j = -8; j <= 8; j++) for (var i = -8; i <= 8; i++) {
+        var a = x + i, c = z + j; if (!inGrid(a, c) || !S.has(a, c) || (S.bid && S.bid[c * GRID + a] !== b)) continue;
+        for (var e = 0; e < 4; e++) { var m = S.wallMat(a, c, 0, e); if (m) { n++; if (M[m].ruin) r++; } }
+      }
+      v = n > 0 && r * 2 >= n; C.m.set(id, v); return v;
+    },
+    /** (round 122, `brickFire122`) A SHELL DOES NOT SET A BRICK HOUSE ALIGHT FROM THE STREET. The chance that high explosive starts a fire was the charge times a
+     *  quarter for every house alike, and the burst did not have to be in it: a 105 mm shell on the pavement lit the floors behind an unbroken brick wall one time in two.
+     *  Pavlov's House, seed 7: eight seats of fire in fifteen minutes, seven of them from off-map shells in the street, and the garrison burnt or in the open.
+     *  Timber and thatch burn as they did. A house of brick or stone takes fire from the inside: a shell that bursts in a room or in the roof, `BRICK_P` a kilogram (a 75
+     *  one time in forty, a 105 one in eleven, a 150 one in three). Phosphorus, flame and petrol light it as before. `p`: the old chance. */
+    BRICK_P: 0.04,
+    lightP: function (g, x, y, z, kg, p) {
+      var S = g.structures, cx = worldToCell(x), cz = worldToCell(z), in0 = this.masonry(g, cx, cz);
+      if (in0 != null) return in0 && !this._thatch(S, cx, cz) ? kg * this.BRICK_P : p;
+      var r = Math.ceil(blastMasonryR(kg) / TILE) + 1, bd = 1e9, bm = null;
+      for (var j = -r; j <= r; j++) for (var i = -r; i <= r; i++) { var d = i * i + j * j; if (d >= bd) continue; var m = this.masonry(g, cx + i, cz + j); if (m != null) { bd = d; bm = m; } }
+      return bm === true ? 0 : p;
+    },
+    /** A thatched roof over this column? */
+    _thatch: function (S, x, z) { var M = window.Structures.MATS, n = window.Structures.LEVELS; for (var L = n - 1; L >= 0; L--) { var m = S.roofMat(x, z, L); if (m) return M[m].id === 'thatch'; } return false; },
     /** A strike on a wall, a roof or a floor: `Game.shellIntoWall` under `he122`. The round's own hole at once; the blast
      *  on the rest of the house after the men have had theirs (`late`, run at the end of `Game.explode`). */
     shellIntoWall: function (g, hit, mat, p) {
@@ -1849,7 +1878,7 @@
       if (p.heat && g.jet122 === true) return this._jet(g, hit, mat, p, dir);
       var kg = fillerKg(p), FH = K.FLOOR_H; if (p.heat && mat.ruin) kg *= 0.16;
       var P = this._power(kg, mat), gone = false, through = false, light = !!p.mortar && kg < H.ROOF_KG;
-      var burn = mat.fire > 0.4 && kg >= H.FIRE_KG && Math.random() < clamp(kg * HE_IGNITE_P * 1.5, 0, 0.8);
+      var burn = mat.fire > 0.4 && kg >= H.FIRE_KG && Math.random() < clamp(kg * (g.brickFire122 === true && mat.id !== 'thatch' && this.masonry(g, hit.gx, hit.gz) ? this.BRICK_P : HE_IGNITE_P) * 1.5, 0, 0.8);
       if (hit.kind === 'wall') {
         var n = light && mat.ruin ? 0 : wallHoleCells(P, mat);          // a mortar bomb bursts on the face of masonry
         // a gun's shell comes through a house wall by its own weight: brick from 50 mm up, stone from 75

@@ -61,7 +61,7 @@
     },
     terrain: function (c) {
       CM.lay(c, 'cologne', {
-        bombs: 46, edge: { bank: true },      // (past the east rim: the far bank of the Rhine, not the sheet mirrored: `CM.midRiver`)
+        bombs: 46, edge: { bank: true, rails: true },      // (past the east rim: the far bank of the Rhine, not the sheet mirrored: `CM.midRiver`; past the west rim the goods yard's tracks go on: `CM.railsPast`)
         // burnt tram cars, pushed to one side as roadblocks (metres of the plan, degrees)
         // Roadblocks there were; no source says where, so these places are ours. Each stands at a kerb and leaves a lane (.claude/wip122/cityb/trams.js).
         // None on the ring roads, American since the morning, nor on the two streets the tanks came by (Friesenstrasse to Komoedienstrasse,

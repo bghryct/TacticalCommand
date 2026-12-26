@@ -191,6 +191,7 @@
   }
 
   // drawn with the tracks, once the ground is as it finally is, and taken down with them
+  if (CM.BARE) CM.BARE.stalingrad = true;                                          // no shutters: the blocks of flats of the thirties had none
   var tracks = CM.railway; CM.railway = function (S) { tracks.call(CM, S); if (CM.live && CM.live.key === 'stalingrad' && S.lod122 && S.lod122.rw && !S.lod122.rw._chimneys) { var all = function () { chimneys(S); beyond(S); }; if (window.cosmeticScope) window.cosmeticScope(all); else all(); } };
 
   /** kerbs are drawn along C.main: only where the street runs with the grid, or they step like a saw */
@@ -215,7 +216,19 @@
     if (window.document) C.main = straight(C);
   }
 
-  function october(c) { OCTOBER = true; try { lay(c); } finally { OCTOBER = false; } }
+  /** THE HOUSE OF THE SIEGE IS OPEN FROM END TO END. Its garrison broke through the walls inside it, in the basement and on the upper floors, to get about
+   *  in it (en.wikipedia "Pavlov's House", after A. Beevor, "Stalingrad", p. 198). As it was built its four staircases are joined by two doors on the ground
+   *  floor and by nothing above, and whoever was sent from one part to another went by the street: 19 of the 32 men who left the house in the first minutes
+   *  of three battles were on their way to another room of it (25 December). So: one hole a man gets through on every storey in each of the three walls
+   *  across it, and where there is a door, the door. */
+  function opened(c) {
+    var C = open(), S = c.STR, M = window.Structures, q = C && C.D.landmarks.filter(function (e) { return e.id === 'pavlov_house'; })[0], n = 0; if (!q || !S || !S.wallHole || !M) return 0;
+    var off = (c.G - N) >> 1, x = Math.round(q.x - q.w / 2) + 1 + off, z0 = Math.round(q.z - q.d / 2) + off;
+    [3, 5, 7].forEach(function (v) { for (var L = 0, z = z0 + v; L < 4; L++) { if (!S.wallMat(x, z, L, 0) || S.wallKind(x, z, L, 0) !== M.K_SOLID) continue;
+      var i = S.li(x, z, L) * 4, j = S.li(x, z - 1, L) * 4 + 2; S.wallK[i] = S.wallK[j] = M.K_SOLID | M.K_BREACH; S.wallHole[i] = S.wallHole[j] = 34; S.markDirty(x, z); S.markDirty(x, z - 1); n++; } });
+    return n;
+  }
+  function october(c) { OCTOBER = true; try { lay(c); opened(c); } finally { OCTOBER = false; } }
 
   // ---- the battle ---------------------------------------------------------------------------------------------------------------------
   // Sources: en.wikipedia "Battle of Stalingrad", "Pavlov's House", "13th Guards Rifle Division"; the plans of the fighting of
@@ -315,10 +328,12 @@
       },
       hist122: {
         type: 'laststand', attacker: 2, clockMin: 50, date: '4 October 1942', key: 'Pavlov’s House',
-        zones: { 1: [r(792, -378, 928, -282, true), r(810, -510, 1000, -378, true), r(640, -530, 800, -400, true)], 2: [r(420, 0, 690, 190), r(690, 0, 1110, 170)] },      // behind the houses north of the square, three hundred metres from the windows of the house
+        zones: { 1: [r(792, -378, 928, -282, true), r(810, -510, 1000, -378, true), r(640, -530, 800, -400, true)], 2: [r(420, 0, 510, 190), r(850, 80, 900, 230), r(925, 60, 1005, 190)] },
+        // the Germans behind the houses north of the square, three hundred metres and more from the house, on three grounds its windows do not see: 95, 96 and 88 of a hundred open cells are hidden
+        // (.claude/wip122/stalingrad/drivers/pav_sight.js). In the two before them half the ground lay in its view, and an assault gun began in the one gap that looks straight at it
         forces: { 1: { id: 'sov_storm_42', name: '42nd Guards Rifle Regiment, the garrison of the house and the mill', att: { sov_max: 1, sov_82: 1, sov_ptr: 2, sov_sap: 1, sov_snip: 1, sov_45: 1 } }, 2: { id: 'ger_rifle_40', name: '295. Infanterie-Division', att: { ger_zug: 2, ger_stugs: 1, ger_pion: 1, ger_smgs: 1, ger_8cm: 1, ger_ig: 1, ger_flamm: 1, ger_snip: 1 } } },
       },
-      terrain: october,
+      terrain: october, opened122: opened,
       win: { kind: 'hold', team: 1, flags: ['Pavlov’s House', 'The Mill'], until: 35 * 60, loseIfLost: true,
         win: 'Still in the house. The square in front of it has not been crossed, and tonight the trench will bring bread, water and belts for the Maxim.',
         lose: 'The house has gone, and with it the square. From its upper windows the river is in plain view.' },
@@ -326,8 +341,8 @@
         var deploy = o.deploy, gx = o.gx, d = function (x, y, t, l) { deploy(gx(F(gx_(x))), gx(F(gz_(y))), t, l); };
         d(868, -330, 1, ['sovofficer', 'sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovdp28', 'maxim', 'sovptrd', 'sovptrd', 'sovsniper']); d(828, -340, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'sovptrd']);
         d(890, -404, 1, ['sovsanin', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsapper']); d(912, -450, 1, ['sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'maxim', 'sovptrd', 'sovsniper']); d(700, -450, 1, ['sovppsh', 'sovrifle', 'sovrifle', 'sovrifle', 'sovdp28', 'maxim', 'sov45mm']); d(860, -490, 1, ['sovmortar', 'sovmortar', 'sovrifle']);
-        d(712, 24, 2, ['gerofficer', 'gersani', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gerengineer']); d(620, 20, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gerflame', 'gerengineer']); d(560, 70, 2, ['stug', 'stug', 'panzer3']);
-        d(880, 40, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gersniper']); d(1030, 30, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'leig18']); d(500, 40, 2, ['germortar', 'germortar', 'gergren', 'gergren']);
+        d(470, 150, 2, ['gerofficer', 'gersani', 'germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gerengineer']); d(470, 40, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gerflame', 'gerengineer']); d(875, 185, 2, ['stug', 'stug', 'panzer3']);
+        d(875, 110, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'gersniper']); d(965, 120, 2, ['germp40', 'gergren', 'gergren', 'gergren', 'gergren', 'mg34', 'leig18']); d(440, 40, 2, ['germortar', 'germortar', 'gergren', 'gergren']);
       },
     }));
   })();
