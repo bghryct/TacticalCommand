@@ -320,6 +320,7 @@
     var base = window.CITY_MAPS122[window.CITY_MAPS122.length - 1];
     window.CITY_MAPS122.push(Object.assign({}, base, {
       name: 'Stalingrad 1942 — the storm groups', seed: 27942,
+      dark122: true,                                                                                 // before dawn the dark hides a man from their commander as from every man's own eye (`Game._knowMul119`), as at the Moltke Bridge
       brief: {
         op: 'STALINGRAD', date: '27 September 1942', hour: 4 * 60 + 50, clock: 30,
         place: 'Stalingrad · the 9th of January Square',
@@ -344,8 +345,9 @@
         d(905, -600, 1, ['sovofficer', 'sovsanin', 'sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovdp28', 'maxim', 'sovptrd']); d(702, -540, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28']); d(664, -548, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28', 'maxim']);
         d(602, -590, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'sovdp28', 'sovsniper']); d(600, -500, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovrifle', 'sovdp28', 'sovptrd', 'sovsapper']); d(880, -622, 1, ['sovmortar', 'sovrifle']);
         d(384, -500, 1, ['sovppsh', 'sovppsh', 'sovppsh', 'sovppsh', 'sovsapper', 'sovdp28']); d(686, -610, 1, ['sovofficer', 'sovsanin', 'sovppsh', 'sovppsh', 'sovrifle', 'sovrifle', 'maxim']);
-        // (the game makes a detachment of rifles up to a section: three of them are the few men the history has round the square)
-        d(868, -310, 2, ['germp40', 'gergren', 'gergren', 'mg34']); d(712, -230, 2, ['gerofficer', 'gersani', 'gergren', 'gergren', 'mg34']); d(900, -110, 2, ['germp40', 'gergren', 'gergren', 'mg34']);
+        // (the game makes a detachment of rifles up to a section: two of them, and one behind, are the few men the history has round the square. Main, 26 Dec: with a third, at (900,-110), it was 43 against 77 and the storm groups
+        // lost six battles of six, 52 to 65 men in five to ten minutes; now 33, and they win eight of twelve: `main/stal/DARK.md`)
+        d(868, -310, 2, ['germp40', 'gergren', 'gergren', 'mg34']); d(712, -230, 2, ['gerofficer', 'gersani', 'gergren', 'gergren', 'mg34']);
         d(620, -130, 2, ['gerpak38']); d(700, 20, 2, ['germp40', 'gergren', 'gergren', 'mg34']);                       // in reserve north of the square, for the counter-attack
       },
     }));
