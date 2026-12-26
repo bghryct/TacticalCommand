@@ -824,10 +824,12 @@
   }
 
   var lastPlan = null;       // (round 122) what the last battle here was started with, for a restart
+  var turnedPlan = null;     // (round 122, `playAs122`) what was chosen here before he changed sides, for the screen that opens next
   function initialState(g, reason) {
     var name = g.mapDef ? g.mapDef.name : '(this field)';
     var mem = loadAll()[name] || null;
     if (toeOn() && reason === 'restart' && lastPlan && lastPlan.map === name) mem = lastPlan;
+    if (turnedPlan && turnedPlan.map === name) mem = turnedPlan;      // (`playAs122`) he has only changed sides: what he had chosen stays
     // A field changed in the editor is the player's own scenario: its sides
     // start as they stand rather than as remembered for the stock map.
     var edited = reason === 'play' && !!(g.editor && g.editor.undoStack && g.editor.undoStack.length);
@@ -864,7 +866,7 @@
   function firstMission(g, st, name, reason) {
     var M = missionsOf(g);
     if (!M) return;
-    var was = reason === 'restart' && lastPlan && lastPlan.map === name ? lastPlan : loadAll()[name], mi = was && was.mission;
+    var was = turnedPlan && turnedPlan.map === name ? turnedPlan : reason === 'restart' && lastPlan && lastPlan.map === name ? lastPlan : loadAll()[name], mi = was && was.mission;
     if (was && was.std122) { st.mission = null; return; }     // (25 Dec) the standard battle was fought here by choice: it stays (a map to scale opens with its own battle)
     try { st.mission = mi && mi.type ? { type: mi.type, attacker: mi.attacker | 0 } : (M.defaultFor ? M.defaultFor(g.mapDef) : null); } catch (e) { st.mission = null; }
   }
@@ -1244,6 +1246,17 @@
     return '<select class="bs-title bs-map" data-map="1" title="The map. Choose another, and its briefing, its forces and its kinds of battle come with it">' + own + o + '</select>';
   }
 
+  /** (round 122, `playAs122`; main, 26 Dec) WHICH SIDE IS HIS. A map gives him the one its author wrote for (`brief.player`, else side 1), and the other was to be had in a campaign alone. The map's own side stands first. Not
+   *  for a field of his own (it would be thrown away), nor on a map that says no (`playAs122: false`) or that has nobody on one of the two sides. */
+  function playPick(g, st) {
+    if (g.playAs122 !== true || g.campaign || st.edited || !g.mapDef || g.mapDef.playAs122 === false || !document.getElementById('mapSelect') || !st.sides[1].mapArmy || !st.sides[2].mapArmy) return '';
+    var own = (g.mapDef.brief && g.mapDef.brief.player) || 1, two = st.sides[1].army === st.sides[2].army;
+    return '<label class="bs-play">Play as <select data-play="1" title="Which side is yours. The other side is the computer’s; its orders, its ground and its men stay what they are">' + [own, own === 1 ? 2 : 1].map(function (T) {
+      var ro = sideRole(g, T);
+      return '<option value="' + T + '"' + (T === g.playerTeam ? ' selected' : '') + '>' + esc(NAT_NAME[st.sides[T].army] || 'Side ' + T) + (two ? ', side ' + T : '') + (ro ? ' · ' + esc(ro) : '') + '</option>';
+    }).join('') + '</select></label>';
+  }
+
   function render() {
     if (!UI || !UI.open) return;
     var g = UI.g, st = UI.state, el = document.getElementById('bsetup');
@@ -1252,7 +1265,7 @@
     var order = g.playerTeam === 2 ? [2, 1] : [1, 2];
     var others = (g.units || []).some(function (u) { return u.alive && (u.team === 3 || u.team === 4); });
     var h = '<div class="bs-card' + (st.when ? ' bt' : '') + '">', w = st.when;
-    h += '<div class="bs-head"><div><div class="bs-op">Battle setup' + (mapPick(st) ? ' · choose the ground' : '') + '</div>' + (mapPick(st) || '<div class="bs-title">' + esc(st.map) + '</div>')
+    h += '<div class="bs-head"><div><div class="bs-op">Battle setup' + (mapPick(st) ? ' · choose the ground' : '') + '</div>' + (mapPick(st) || '<div class="bs-title">' + esc(st.map) + '</div>') + playPick(g, st)
       + (w ? '<div class="bs-sub">' + (w.date ? esc(w.text) + (w.front ? ', ' + esc(window.Toe122.FRONTS[w.front] || '') : '') : 'No date: every formation and weapon is open')
           + (w.date ? ' · <label class="bt-all"><input type="checkbox" data-all="1"' + (st.all ? ' checked' : '') + '> no date limits</label>' : '') + '</div></div>'
         : '<div class="bs-sub">Choose what each side fights with and the fire support it can call. Any armies of one alliance can fight side by side.</div></div>')
@@ -1421,6 +1434,15 @@
       top.value = n; top.dispatchEvent(new Event('change'));
       return;
     }
+    if (sel && sel.dataset && sel.dataset.play) {         // (round 122, `playAs122`) the other side of this map: the same way as another map, and what was chosen here stays
+      var list = document.getElementById('mapSelect'), G9 = UI.g, side = +sel.value;
+      if (!list || !list.value || (side !== 1 && side !== 2) || side === G9.playerTeam) return;
+      G9._playAs122 = { map: UI.state.map, team: side };
+      turnedPlan = JSON.parse(JSON.stringify(memOf(G9, UI.state, {}))); turnedPlan.map = UI.state.map;
+      close(); UI = null;
+      list.dispatchEvent(new Event('change'));
+      return;
+    }
     if (sel && sel.dataset && UI.state.when) {            // (round 122) the formation, and the date limits
       var S = UI.state, X = window.Toe122;
       if (sel.dataset.form) {
@@ -1470,18 +1492,9 @@
     e.stopPropagation();                                      // nothing reaches the game while this is up
   }
 
-  function start() {
-    var st = UI.state, g = UI.g;
-    for (var T = 1; T <= 2; T++) {
-      var s = st.sides[T];
-      if ((s.mode === 'custom' && !counted(s.counts).squads)
-        || (s.mode === 'toe' && !window.Toe122.build(s.toe, st.when, st.all).some(function (x) { return x.squads.some(function (q) { return q.on; }); }))) {
-        UI.warn = 'Side ' + T + ' has nothing to fight with — pick a preset or add squads.';
-        render();
-        return;
-      }
-    }
-    var all = loadAll();
+  /** What was chosen on this screen, as it is remembered for the map, into `all`. */
+  function memOf(g, st, all) {
+    var T;
     all[st.map] = {
       fp: st.fp,   // (round 118) what the map fielded when this was chosen (`forcesPrint`)
       sides: {
@@ -1494,8 +1507,23 @@
     if (st.when) {                                       // (round 122) `v: 122`: 'map' here was a choice, not the lack of one
       all[st.map].v = 122; all[st.map].all = !!st.all;
       for (T = 1; T <= 2; T++) { all[st.map].sides[T].toe = st.sides[T].toe || null; all[st.map].sides[T].auto = st.sides[T].auto !== false; all[st.map].sides[T].hist = !!st.sides[T].hist; all[st.map].sides[T].hand = !!st.sides[T].hand; all[st.map].sides[T].sized = !!st.sides[T].sized; }
-      lastPlan = JSON.parse(JSON.stringify(all[st.map])); lastPlan.map = st.map;
     }
+    return all[st.map];
+  }
+  function start() {
+    var st = UI.state, g = UI.g;
+    for (var T = 1; T <= 2; T++) {
+      var s = st.sides[T];
+      if ((s.mode === 'custom' && !counted(s.counts).squads)
+        || (s.mode === 'toe' && !window.Toe122.build(s.toe, st.when, st.all).some(function (x) { return x.squads.some(function (q) { return q.on; }); }))) {
+        UI.warn = 'Side ' + T + ' has nothing to fight with — pick a preset or add squads.';
+        render();
+        return;
+      }
+    }
+    var all = loadAll();
+    memOf(g, st, all);
+    if (st.when) { lastPlan = JSON.parse(JSON.stringify(all[st.map])); lastPlan.map = st.map; }
     if (!st.edited) saveAll(all);
     close();
     setMission(g, st);                                   // (round 122) its zones first, then the forces in them
@@ -1633,6 +1661,7 @@
       g.paused = true;                 // Space during the briefing unpaused it
       me.pending = false; me.open = true;
       me.state = initialState(g, me.reason);
+      turnedPlan = null;
       ensureEl().classList.add('on');
       window.addEventListener('keydown', onKey, true);
       render();
@@ -1658,6 +1687,7 @@
       '.bs-map{display:block;max-width:100%;margin:5px 0 4px -9px;padding:2px 34px 2px 8px;font-family:inherit;cursor:pointer;border:1px solid #2b3a49;border-radius:4px;-webkit-appearance:none;appearance:none;',
       '  background:rgba(255,255,255,.03) url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%2712%27 height=%278%27%3E%3Cpath d=%27M1 1l5 5 5-5%27 fill=%27none%27 stroke=%27%23c8a060%27 stroke-width=%271.6%27/%3E%3C/svg%3E") no-repeat right 11px center}',
       '.bs-map:hover,.bs-map:focus{border-color:#c8a060;outline:none}.bs-map option,.bs-map optgroup{font-size:13px;font-weight:400;background:#121a22;color:#e8dcc4}.bs-map optgroup{color:#c8a060;font-weight:700}',
+      '.bs-play{display:inline-block;margin:0 0 5px;font-size:13px;color:#c8a060}.bs-play select{margin-left:6px;padding:3px 6px;font:inherit;color:#e8dcc4;background:#121a22;border:1px solid #2b3a49;border-radius:4px;cursor:pointer}.bs-play select:hover,.bs-play select:focus{border-color:#c8a060;outline:none}',
       '.bs-sub{font-size:12px;color:#8a9dad;font-style:italic}',
       '.bs-keys{font:10px/1.7 ui-monospace,Menlo,monospace;color:#6f8598;text-align:right;white-space:nowrap}',
       '.bs-body{display:grid;grid-template-columns:1fr 1fr;flex:1;min-height:0}',

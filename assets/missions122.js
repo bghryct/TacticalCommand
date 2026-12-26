@@ -2848,7 +2848,12 @@
           j.op = b; ops[b].want = (ops[b].want || 0) + 1; j.leg = i % 2;
         }
       }
-      var ne = nearest(K, r.cx, r.cz), hot = shotAt(r) || r.supp > 0.28 || (ne && ne.d < 18);
+      var ne = nearest(K, r.cx, r.cz), hot = shotAt(r) || r.supp > 0.28 || (ne && ne.d < 18), fewer = j.men9 != null && r.live.length < j.men9;
+      j.men9 = r.live.length;
+      // (`recon122`) SHOT AT FROM FAR OFF IS NOT FOUND OUT. Of forty-one patrols that gave up their way in fifteen minutes on Normandy Ridge forty had been shot at from
+      // four hundred metres, with nobody hit and nobody's head down: each went forty units back and tried the next point, and one of seven ever stood on one. Such a patrol
+      // gets out of his sight at a run and goes on; it goes back when it is pinned, when it has lost a man, or when he is close
+      if (hot && g.recon122 === true && !fewer && !(r.supp > 0.28) && !(ne && ne.d < 45)) { hot = false; if (!(now - j.dash < 15)) { if (!j.dash) note(m, g, 'under long fire', {}); j.dash = now; j.b = null; } }
       // FIXED: smoke, and out of it the way they came, then round another way
       if (hot && !(j.brk && now < j.brk.until)) {
         j.brk = { until: now + 28, x: r.cx + (j.home0.x - r.cx) * 0.3, z: r.cz + (j.home0.z - r.cz) * 0.3 };
@@ -2874,10 +2879,10 @@
       if (!b || (b.done && now - b.at > (b.exp > 0.3 ? 9 : 4))) {
         var busy = 0; pats.forEach(function (q) { var jb = J(q).b; if (q !== r && jb && !jb.done && hyp(q.cx - r.cx, q.cz - r.cz) < 60) busy++; });
         if (busy && b && now - b.at < 40) { go(C, r, b.x, b.z, { mode: 'sneak', then: 'watch', label: 'Watching while they go' }); return; }
-        var n1 = covert(C, r, j, o, d > 110 ? 46 : 30);
+        var n1 = covert(C, r, j, o, now - j.dash < 3 ? 26 : d > 110 ? 46 : 30);
         b = j.b = { x: n1.x, z: n1.z, x0: r.cx, z0: r.cz, exp: n1.exp, t: now, done: false };
       }
-      go(C, r, b.x, b.z, { mode: b.exp > 0.22 ? 'sneak' : 'normal', then: 'watch', label: b.done ? 'Watching' : 'Moving up by bounds' });
+      go(C, r, b.x, b.z, { mode: now - j.dash < 12 && !b.done ? 'fast' : b.exp > 0.22 ? 'sneak' : 'normal', then: 'watch', label: b.done ? 'Watching' : 'Moving up by bounds' });
     });
     return true;
   }

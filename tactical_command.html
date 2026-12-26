@@ -36468,6 +36468,19 @@ class Unit {
     this._stagOn = undefined; this._stagAcc = undefined; this._ip = undefined; this._flashOn = undefined; this._tsm = undefined;
     this._defKeyV = undefined; this._stealthUntil = undefined; this._stealthFieldMul = undefined; this._crowdPose = undefined;
     this._vmOn = undefined; this._vmParts = undefined; this._vmFor = undefined; this._vmH = undefined; this._paEng = undefined; this._vmAlive = undefined; this._svNeg = undefined;
+    // …and what rounds 114 to 122 added (26 Dec: 85 men stood in 36 shapes at Village, 287 in 101 at Veghel; listed by a battle on six maps and a drawn one)
+    this._kept122 = undefined; this._smould122 = undefined; this._smA122 = undefined; this._burns122 = undefined; this._gx = undefined;
+    this._gz = undefined; this._gsp = undefined; this._gaitK = undefined; this._tkTown = undefined; this._own122 = undefined;
+    this._pg122 = undefined; this._sink117 = undefined; this._floorQ122 = undefined; this._floorT122 = undefined; this._floorC122 = undefined;
+    this._directT = undefined; this._lostFor122 = undefined; this._lostT122 = undefined; this._lostSaw122 = undefined; this._lostX122 = undefined;
+    this._lostY122 = undefined; this._lostZ122 = undefined; this._lostN122 = undefined; this._foxFace = undefined; this._foxX = undefined;
+    this._foxZ = undefined; this._foxShown = undefined; this._foxKnown = undefined; this._loneT = undefined; this._dugByTrench118 = undefined;
+    this._dugByPit118 = undefined; this._passT122 = undefined; this._det116 = undefined; this._ud119T = undefined; this._ud119F = undefined;
+    this._echelon = undefined; this._ahead122 = undefined; this._entryPend119 = undefined; this._entryN119 = undefined; this._entryT119 = undefined;
+    this._tk122 = undefined; this._aiEngT = undefined; this._pitDeploy118 = undefined; this._pitCell118 = undefined; this._ins122 = undefined;
+    this._fellBackT = undefined; this._gapK122 = undefined; this._xrayWant = undefined; this._xray = undefined; this._xraySkin = undefined;
+    this._stack = undefined; this._ccArrive = undefined; this._m122D = undefined; this._m122P = undefined; this._m122At = undefined;
+    this._m122Go = undefined; this._wet122 = undefined; this._barrelN = undefined; this._barrelT = undefined;
     // A STABLE IDENTITY. Units never had one, which quietly broke two things:
     // the sightline cache below could not key on a pair of men, and
     // `_aiDoctrine`'s flank-side pick — `(seed.id % 2) ? 1 : -1` — evaluated
@@ -38234,6 +38247,52 @@ class Unit {
     pf.crushing = 0; pf.wading = false; pf.floating = false; pf.climbMax = CLIMB; pf.walkCost = false; pf.wcls120 = 0;
     if (!ok) path.unshift({ x: cellCenter(cx), z: cellCenter(cz), lvl: 0, tight: true });
   }
+
+  /** (round 122, `pivot122`) A HULL DOES NOT GO ROUND AND ROUND THE POINT YOU SENT IT TO. More than 1.2 rad off its heading it creeps on at a
+   *  twentieth of its speed while it turns (`_updateMove`, `align`): a circle of 0.2 to 0.6 u, wider on a road. The last point of a way counts as
+   *  reached within 0.3 u, so one that lay inside that circle never was: the hull went round it until somebody gave it another way, and the stuck
+   *  detector planned the same way anew every second and a quarter. Now, close to that point (`_near122`), if it would miss it:
+   *   · one beside or behind it, within `TURN122.STOP` and within its own length, is reached; by wheels and half-tracks within their length (`_passed122`);
+   *   · else a tracked hull turns on the spot, bow or tail to it, whichever is nearer, and drives to it; wheels and half-tracks cannot:
+   *     they back off a length while they swing round, as their drivers did (`_swing122`).
+   *  A `tight` point is always driven to. A hull that turns on the spot, backs or labours over rubble is not stuck (`_going122`).
+   *  ONLY THE LAST POINT, ONLY ON THE PLAYER'S OWN ORDER TO THAT VEHICLE (`_yours122`). For the points on the way it was the worse rule (26 Dec, 2,124 orders
+   *  of 32 to 160 m on Village and in Cologne: 1,977 > 1,908 arrived, twice the time at a crawl), and the computer's tanks, and yours on an arrow, go
+   *  round nothing any more since `cityTanks122` is on (Cologne, two seeds: 1,031 s > 0). */
+  _yours122() { return this.explicit === true && !!this._pOrd && this.pathIdx >= this.path.length - 1; }
+  _wheels122() { return WHEELS122.has(this.type) || !!this.def.wheeled || !!this.def.floats; }
+  /** Within which distance would it creep and not drive? By its pace here and its rate of turn. */
+  _near122() {
+    const w = this._turnRate(); if (!(w > 0)) return 0;
+    const v = this.def.spd * this._terrSpeed(worldToCell(this.pos.x), worldToCell(this.pos.z)) * (this.moveMode === 'fast' ? 1.7 : this.moveMode === 'sneak' ? 0.5 : 1);
+    return clamp(TURN122.K * v / w, TURN122.NEAR, TURN122.MAX);
+  }
+  /** Is the last point of its way, (dx, dz) from it and `d` off, as good as reached? */
+  _passed122(wp, d, dx, dz, arrive) {
+    return !wp.tight && d * Math.sin(Math.abs(angDiff(Math.atan2(dx, dz), this.face))) > arrive && d < Math.min(vehBody(this.def).L, this._wheels122() ? VEH_NEAR120 : TURN122.STOP);
+  }
+  /** What it does about a point `d` off at the bearing `to` that it would miss: 0 it drives on as ever, 1 it turns on the spot, 2 it backs off while it
+   *  swings round (3: something is behind it, so on again, as ever, for a second and a half). `rev`: it means to go tail first; `arc`: because of a gun it
+   *  must not show its tail to. Which end goes first is left in `_pvR` (the quicker one: in reverse it does a little over half its pace `v`), and once it has begun to turn
+   *  for a point that stays so. */
+  _swing122(wp, d, to, rev, arc, arrive, v) {
+    const T = TURN122, on = this._pvW === wp;
+    if (!on && d >= T.MAX) { this._pvR = rev; return 0; }
+    if (on) rev = this._pvR;
+    else if (!rev && !arc && v > 0) { const a = Math.abs(angDiff(to, this.face)), w = this._turnRate(); if (a > Math.PI / 2 && d / (0.55 * v) + (Math.PI - a) / w < d / v + a / w) rev = true; }      // a step back
+    this._pvR = rev;
+    const m = Math.abs(angDiff(rev ? to + Math.PI : to, this.face)), now = this.game.time;
+    if (on) {
+      if (m > T.ON && now - this._pvT < T.S) { if (this._pvK === 3 && now - this._pvB > 1.5) this._pvK = 2; return this._pvK; }
+      if (m > T.ON) this._pvN = wp;      // it has not come round in half a minute: as ever
+      this._pvW = null; return 0;
+    }
+    if (m <= T.OFF || this._pvN === wp || d * Math.sin(Math.min(m, Math.PI / 2)) <= arrive * 0.9 || d >= this._near122()) return 0;
+    this._pvW = wp; this._pvT = now; this._pvK = this._wheels122() ? 2 : 1;
+    return this._pvK;
+  }
+  /** Has it got on, by `moved` u in a quarter of a second, as it meant to (`_pvV` u/s: nothing while it turns on the spot, little in reverse or over rubble)? What is held up has not. */
+  _going122(moved) { return this.game.time - this._pvVt < 0.5 && moved >= 0.3 * 0.25 * this._pvV; }
 
   // ---- Per-frame update -------------------------------------------------
   update(dt) {
@@ -40432,6 +40491,7 @@ class Unit {
       const own = this.game.march122 === true && !this.def.vehicle ? this._own122 || 0 : -1; this._own122 = 0;
       if (own >= 0 ? own > 0.004 && this.pos.distanceTo(this.lastProg) < Math.min(0.15, own * 0.3) : this.pos.distanceTo(this.lastProg) < Math.min(0.15, exp * 0.3)) {
         this.stuckT += 0.25;
+        if (this.def.vehicle && this.game.pivot122 === true && this._yours122() && this._going122(this.pos.distanceTo(this.lastProg))) this.stuckT = 0;      // (round 122, `pivot122`) nor is a hull that turns
         if (this.stuckT > 1.2) {
           // A MAN WHO IS NOT MOVING IS NOT COMMITTED TO ANYTHING. Commitment
           // exists so a decision gets run, not so a man stands against a wall
@@ -44312,6 +44372,7 @@ class Unit {
       const wgx = worldToCell(wp.x), wgz = worldToCell(wp.z), O = this.game.obstacles;
       if (inGrid(wgx, wgz) && O.occupied[wgz * GRID + wgx] === 2) { const o = O.at(wgx, wgz); if (o && o.footR) arrive = Math.max(arrive, o.footR + 0.08); }
     }
+    if (this.def.vehicle && d >= arrive && d < TURN122.MAX && this.game.pivot122 === true && this._yours122() && this._passed122(wp, d, dx, dz, arrive)) arrive = d + 1e-6;   // (round 122)
     // (round 120, `game.bridgeWet120`, BRIDGES-6) A HULL IS THERE WHEN ITS LAST WAYPOINT IS INSIDE ITS OWN LENGTH, TO ITS SIDE.
     // The 0.3 u arrival radius is inside a vehicle's turning circle: an armoured car at Arnhem's south ramp (seed 7) routed to a
     // point 0.65-0.87 u off its flank (its own cell's centre, then the next cell's) turned toward it, the armour arc flipped it
@@ -44502,7 +44563,7 @@ class Unit {
       // the commitment was a tank change dressed as part of the fix, and a tank
       // that nets zero between two threats is a real but separate problem that
       // wants hysteresis on the THREAT CHOICE, not a hold on its consequence.
-      let heading = desired, reversing = false;
+      let heading = desired, reversing = false, arc122 = false;
       // The switch lives on the GAME, not the unit — a per-unit flag would have
       // to be set on every unit to A/B it — and its OFF state reproduces the
       // pre-fix behaviour exactly, so the A/B above stays runnable.
@@ -44542,15 +44603,23 @@ class Unit {
             && dist2(this.pos, th.unit.pos) < th.unit._reach() * (rev ? 1.3 : 1.15)) {
             heading = desired + Math.PI; reversing = true;
           }
+          if (d < TURN122.MAX && this.game.pivot122 === true && this._yours122()) arc122 = expFwd < expRev - 0.5 && dist2(this.pos, th.unit.pos) < th.unit._reach() * 1.15;
         }
+      }
+      let turn122 = 0;      // (round 122, `pivot122`) a point close by that it would miss: see `_swing122`
+      if ((d < TURN122.MAX || this._pvW === wp) && this.game.pivot122 === true && this._yours122()) {
+        turn122 = this._swing122(wp, d, desired, reversing, arc122, arrive, full / dt);
+        if (this._pvR !== reversing) { reversing = this._pvR; heading = desired + (reversing ? Math.PI : 0); }
+        if (turn122 === 1) { this.targetFace = heading; this._reversing = reversing; this._pvV = 0; this._pvVt = this.game.time; return; }
       }
       this.targetFace = heading;
       const mis = Math.abs(angDiff(heading, this.face));
-      const align = mis > 1.2 ? 0.05 : mis > 0.45 ? clamp(1 - mis * 0.9, 0.12, 1) : 1;
+      const align = turn122 === 2 ? TURN122.BACK : mis > 1.2 ? 0.05 : mis > 0.45 ? clamp(1 - mis * 0.9, 0.12, 1) : 1;
       step *= align;
       if (reversing) step *= 0.55;                 // reverse gear is not road speed
       this._reversing = reversing;
-      const sgn = reversing ? -1 : 1;
+      if (step < 0.3 * this.def.spd * dt && this.game.pivot122 === true && this._yours122()) { this._pvV = step / dt; this._pvVt = this.game.time; }      // (round 122) slow of its own accord: see `_going122`
+      const sgn = reversing !== (turn122 === 2) ? -1 : 1;
       const fx = Math.sin(this.face) * sgn, fz = Math.cos(this.face) * sgn;
       // (round 120, `game.bridges120`, BRIDGES-2) NOT INTO THE RIVER BY ACCIDENT: see `_wetStep120`
       if (this.game.bridges120 === true && window.Bridges120 && window.Bridges120.any && !this.def.amphib && !this.def.floats
@@ -44566,6 +44635,7 @@ class Unit {
       }
       // Anything in the way is driven through, or is the thing that stops us.
       const crush = this.game._vehicleCrush(this, fx, fz, dt);
+      if (crush <= 0 && turn122 === 2) { this._pvK = 3; this._pvB = this.game.time; }      // (round 122) nothing to back into
       if (crush <= 0) { this.stuckT = (this.stuckT || 0) + dt; return; }
       step *= crush;
       this.pos.x += fx * step;
@@ -73813,6 +73883,15 @@ class Game {
       + (mins > 0 ? 'When the ' + mins + '-minute clock runs out' : 'At the end')
       + ', the side that has held the most of them for the longest wins (from first contact, every second a point for each objective held) — or destroy the enemy force completely.';
     const list = map && map.win ? [].concat(map.win) : [];
+    // (round 122, `playAs122`) the same conditions for the side they were not written to
+    if (map === this.mapDef && this._turned122()) return s + list.map(c => {
+      const us = (c.team || 1) === this.playerTeam, they = us ? 'You' : 'They', it = (c.flags || []).map(n => String(n).replace(/^The /, 'the ')).join(' and ');
+      if (c.kind === 'breakthrough') return ` ${they} win at once by getting ${us ? 'your' : 'their'} force off the ${c.edge} edge.`;
+      if (c.kind === 'seize') return ` ${they} win at once by taking and holding ${it}.`;
+      if (c.kind === 'hold') return c.loseIfLost ? ` ${they} lose at once if ${us ? 'you' : 'they'} lose ${it}.` : '';
+      if (c.kind === 'protect') return ` ${they} lose at once if what ${us ? 'you' : 'they'} have to keep alive is destroyed.`;
+      return c.kind === 'destroy' || c.kind === 'attrition' ? ` ${they} win at once by destroying what ${us ? 'you' : 'they'} came for.` : '';
+    }).join('');
     const kinds = new Set(list.map(c => c.kind));
     if (kinds.has('breakthrough')) s += ' Getting the force off the far edge wins at once.';
     if (kinds.has('destroy') || kinds.has('attrition')) s += ' Destroying what the mission names wins at once.';
@@ -75130,6 +75209,24 @@ class Game {
     return null;
   }
 
+  /** (round 122, `playAs122`) Has the player taken the side this map was not written for? */
+  _turned122() {
+    const pa = this._playAs122, b = this.mapDef && this.mapDef.brief;
+    return !!pa && this.playAs122 === true && !this.campaign && pa.team === this.playerTeam && pa.team !== ((b && b.player) || 1);
+  }
+  /** The map's own end, in words. Its author wrote them to one side ("the bridge is still yours"); the other is told plainly what was asked, and whether it was done. */
+  _mapEnd122(mw) {
+    if (!this._turned122()) return mw.text;
+    const list = [].concat(this.mapDef.win || []), c = list.find(q => q.win === mw.text || q.lose === mw.text) || list.find(q => mw.team === (q.team || 1)) || list[0] || {};
+    const T = c.team || 1, us = T === this.playerTeam, done = mw.team === T, they = us ? 'You' : 'They', it = (c.flags || []).map(n => String(n).replace(/^The /, 'the ')).join(' and ') || 'the position';
+    switch (c.kind) {
+      case 'breakthrough': return done ? `${they} got enough men off the ${c.edge} edge.` : `Too few of ${us ? 'your' : 'their'} men got off the ${c.edge} edge.`;
+      case 'hold': return done ? `${they} still hold ${it}.` : `${they} have lost ${it}.`;
+      case 'seize': return done ? `${they} have taken ${it}.` : `${they} did not take ${it} in time.`;
+      case 'protect': return `What ${us ? 'you' : 'they'} had to keep alive is gone.`;
+      default: return done ? `${they} have destroyed what ${us ? 'you' : 'they'} came for.` : `What ${us ? 'you' : 'they'} came to destroy is still in action.`;
+    }
+  }
   /** How many men are riding inside a transport — they get out with it. */
   _ridersOf(v) {
     let n = 0;
@@ -75221,7 +75318,7 @@ class Game {
       this.battleOver = true;
       if (this._winState) this._winState.done = true;
       this.battleResult = { team: mw.team, how: 'mission', clock: this.battleClock || 0, score: Object.assign({}, this.vpScore) };
-      this.ui.showBanner(mw.team === pt ? 'win' : 'lose', `${mw.text} ${sub}`);
+      this.ui.showBanner(mw.team === pt ? 'win' : 'lose', `${this._mapEnd122(mw)} ${sub}`);
       return;
     }
     // (round 116) the two ways a battle ends — see `_vp116Judge`
@@ -77268,6 +77365,9 @@ class Game {
     // call and nulled after it, so the campaign's own choice of side always
     // wins and the seven `player: 2` maps cannot overwrite it.
     if (map.brief && map.brief.player && !this.campaignDeploy) this.playerTeam = map.brief.player;
+    // (round 122, `playAs122`) …unless he has taken the other side of THIS map in the battle setup. It lasts until another map is loaded; a campaign gives its own side
+    const pa = this._playAs122;
+    if (pa) { if (this.playAs122 === true && !this.campaignDeploy && pa.map === map.name && (pa.team === 1 || pa.team === 2)) this.playerTeam = pa.team; else this._playAs122 = null; }
     this._winState = { exited: { 1: 0, 2: 0 }, announced: {}, done: false };
     // A map may declare its own field size. Do this FIRST: everything below
     // allocates or indexes against GRID. The battle size multiplies it — the
@@ -80061,6 +80161,7 @@ Game.prototype.sniperKit118 = true;
 Game.prototype.teams121 = true;
 Game.prototype.deploy122 = true;   // ON (main, 24 Dec 21:33 UTC: PASS on six maps on the final files, twice; squads placed in houses hold and fight, 24 -> 58 of 96 alive after 5 min; open ground as before).     // (round 122, DEPLOY) every battle the player starts opens on the deployment phase (assets/deploy122.js); false = the battle starts at once, as before. Arrows run whenever `plan122` holds any
 Game.prototype.openPost122 = false;    // (round 122, DEPLOY) Defend given in the phase to a squad in the OPEN is a patch of ground of ~15 m round each man's place (`Deploy122`, inOpen); false = an order like any given in a battle
+Game.prototype.playAs122 = true;     // (round 122, DEPLOY) "Play as" in the battle setup: a single battle from the side the map was not written for; false = the map's own side only
 Game.prototype.press122 = true;    // (round 122, DEPLOY) an attack by arrow presses on: only aimed fire or an enemy close by makes a platoon on foot stop and fight (mortar bombs make it double forward), six sections in ten at the end of the arrow are enough to go in, it gets its breath before the rush, and digs in on what it has taken; false = every shot or bomb stops the whole platoon
 Game.prototype.taken122 = false;     // (round 122, HOUSE) a place is taken when its flag is OURS, one without a flag when we have been in it: quiet but not ours, the nearest fit section goes in, covered by the others (`goesIn` in deploy122.js)
 Game.prototype.occupy122 = false;      // (round 122, DEPLOY) a place taken or held by arrow is held from the windows of its houses (`Deploy122`, garrison); false = a line across the arrow's head
@@ -80107,8 +80208,8 @@ Game.prototype.raid122 = false;      // (round 122, MISSIONS) raiders shot at fa
 Game.prototype.recon122 = false;     // (round 122, MISSIONS) half of a reconnaissance goes on patrol (`doRecon`)
 Game.prototype.startLine122 = false; // (round 122, MISSIONS) an attack begins at most 130 u (520 m) from the defender's front, not where the map's old lists stood (`startLine`)
 Game.prototype.mainEffort122 = false; // (round 122, MISSIONS) an attack goes for the main objective and what lies on the way to it, not for the nearest flag (`nextGround`)
-Game.prototype.pace122 = false;      // (round 122, MISSIONS) a plain walk winds nobody: the run, the climb, the crawl and the water do (`_walkCost122`)
-Game.prototype.assaultOver122 = false;     // (round 122, MISSIONS) an assault that has come no nearer for 45 s (120 s under fire) ends, its men go back to their section (`_assaultStuck122`)
+Game.prototype.pace122 = true;       // ON (26 Dec, 16 pairs of battles, all nine marks: winded or blown 5.6 % against 28.6 %, lying or sneaking with far to go 16 % against 38 %). (round 122, MISSIONS) a plain walk winds nobody: the run, the climb, the crawl and the water do (`_walkCost122`); and with far to go and no enemy near a section marches on its feet (`_farMarch122`)
+Game.prototype.assaultOver122 = true;      // ON (26 Dec, the same battles: assaults that stood for two minutes, none against twelve). (round 122, MISSIONS) an assault that has come no nearer for 45 s (120 s under fire) ends, its men go back to their section (`_assaultStuck122`)
 Game.prototype.byWay122 = true;      // ON (main, 26 Dec 09:45 UTC: sections standing still with over 60 u to go 14.8 % > 0.0 %; its mark for the step was missed, +9 %, +1.5 % per 100 men on the field). (round 122, MISSIONS) a section with far to go gets legs its tether allows, and goes over the bridge and not at the river (`_wayAim122`)
 Game.prototype.nightKnow122 = false; // (round 122) what the commander sees of a man is cut by the dark, as every man's own eye is (`_knowMul119`)
 Game.prototype.interval122 = false;  // (round 122, main) sections on the march keep fifty metres between them (assets/missions122.js, `keepGap`)
@@ -80116,8 +80217,8 @@ Game.prototype.openFire122 = false;  // (round 122, main) an arrow's next place 
 Game.prototype.boneCull122 = true;   // ON (main, 26 Dec 08:33 UTC: 0 of 640,000 pixels differ). (round 122, main) first person: the bones of the men outside the picture are not filled in again (`bonesOfTheSeen`)
 Game.prototype.fpvSlice122 = true;   // ON (main, 26 Dec 08:33 UTC: Grave 24.3 > 22.1 ms a frame, Village 12.1 > 10.4, by turns). (round 122, main) first person: who can be seen down the sight is asked of a third of the enemies a frame (`_fpvDirectSight`)
 Game.prototype.colHead122 = false;  // (round 122, main, OOSTERBEEK's find) an ambushed column marches in the order it stands in on the road, the furthest ahead first (`doColumn`)
-Game.prototype.outOfFire122 = false;  // (round 122, main) a pinned man walks the way out of a fire that he has been given (`_fireLeg122`), whoever leads him
-Game.prototype.burn122 = false;     // (round 122, main) a man burns in one ground fire at a time, gets out of it at a run whoever leads him, and wool does not catch at once (`_updateFires`)
+Game.prototype.outOfFire122 = true;   // (round 122, main) a pinned man walks the way out of a fire that he has been given (`_fireLeg122`), whoever leads him
+Game.prototype.burn122 = true;      // (round 122, main) a man burns in one ground fire at a time, gets out of it at a run whoever leads him, and wool does not catch at once (`_updateFires`)
 Game.prototype.clearKeep122 = true;  // (round 122, main) the player's "Clear building" is kept: by men in a stack at an inner door and by men who broke and rallied (`stepSim`, `_pOrdOut`); it never touches a battle nobody plays
 Game.prototype.waves122 = false;     // (round 122, MISSIONS) an attack is brought up to three (two) to one in waves, the player's too (`waves`)
 Game.prototype.postStay122 = false;   // (round 122, CITY-B, MISSIONS) a post the map tells to `stay` (Cologne, Friesenstrasse) leaves its house only when the enemy is in it or it burns
@@ -80213,6 +80314,13 @@ Game.prototype.sky120 = true;        // ON (main, 24 Nov 13:38 UTC, from .claude
 Game.prototype.grade120 = true;      // ON (main, 24 Nov 08:56 UTC, v3 from .claude/wip120/look/sheets/s10-s11: ~1 op a fragment, every view within the nulls). (round 120, LOOK / LOOK-2 / LOOK-3) a filmic split folded into the box-art grade, amber highlights and slate shadows (assets/look120.js: a copy of the installed curve with a stronger split; LOOK-3's v3 rewrites the copy exactly to ~1 op a fragment over OFF: Village quiet hold play -0.04 / fpv +0.04 ms, nulls -0.14/-0.09, where LOOK-2's copy read +0.27/+0.25). OFF is the old curve exactly; OFF until main judges it
 Game.prototype.bridgeLod120 = true;    // ON (main, 24 Nov 04:09 UTC, from .claude/wip120/bridges/sheet14_lod_arnhem_remagen.jpg: the same picture; Arnhem play +0.22 -> -0.11, deck +0.47 -> +0.04). (round 120, BRIDGES-3): the truss by distance — far sections the kit's lo pieces in a Lambert, the road's surfaces Lambert near too (assets/bridges120.js `_build`, `_materialLo`; .claude/wip120/bridges/NOTES.md ## BRIDGES-3)
 const VEH_NEAR120 = 1.0;   // (round 120, BRIDGES-6) `bridgeWet120`: a vehicle's last waypoint this near (u; 4 m, inside its length) and side-on is reached (`_updateMove`)
+/** (round 122, `pivot122`) `NEAR` to `MAX` u: how close a point is that a hull may go round, `K` times its pace over its rate of turn between them; it turns on the spot when it is
+ *  more than `OFF` rad off it, until it is within `ON`; the last point is reached within `STOP` u by a tracked hull; after `S` s it gives up; `BACK`: of its pace, backing off. */
+const TURN122 = { NEAR: 1.2, MAX: 2.5, K: 0.12, OFF: 0.35, ON: 0.05, STOP: 0.6, S: 30, BACK: 0.08 };
+/** (round 122, `pivot122`) What does not run on two full tracks cannot turn on the spot: the wheels and half-tracks (`def.wheeled` marks only some of them). */
+const WHEELS122 = new Set(['puma', 'sdkfz222', 'm8', 'frm8', 'usm20', 'frm20', 'usm3a1sc', 'frm3a1sc', 'daimler', 'ukdingo', 'ukhumber', 'ukstaghound', 'frpanhard', 'frlaffly',
+  'usjeep', 'ukjeep', 'frjeep', 'ustruck', 'gertruck', 'frtruck', 'katyusha', 'ushalftrack', 'gerhalftrack', 'ukhalftrack', 'frhalftrack', 'm16aa', 'usm15', 'usm3gmc', 'stummel']);
+Game.prototype.pivot122 = true;    // (round 122, tanks) OFF until main has seen the bench: a vehicle on the player's own order does not go round and round the point it was sent to (`Unit._swing122`)
 Game.prototype.bridgeWet120 = false;   // (round 120, BRIDGES-4) OFF until main has seen the A/B: the computer's vehicles do not wade on a map with a bridge — the search keeps out of the river and a step into it is refused (`_setPathTo`, `Pathfinder.find`, `Unit._wetStep120`; .claude/wip120/bridges/NOTES.md ## BRIDGES-4)
 Game.prototype.bridgeBank120 = true;   // ON (main, 24 Nov 13:54 UTC, from .claude/wip120/bridges/sheet17_bank_look_arnhem.jpg: a turfed embankment where OFF has a cobbled hillside; BRIDGES-5 made it a LOOK, so whole 1800 s battles on Arnhem, Remagen and Son keep identical fingerprints). (round 120, BRIDGES-3) OFF until main has seen the sheets: grass on the slopes `_embank` cut beside a bridge's ramp, setts only on the lane (assets/bridges120.js `_bankGrass`). Since BRIDGES-5 a DRAWN surface only (`Terrain._drawOv120`): the cells' sim type is unchanged
 Game.prototype.bridges120 = true;    // ON (main, 23 Nov 23:40, from .claude/wip120/bridges/sheet09-13_*_v2.jpg; the owner: 'turn bridges and water on when ready'): Arnhem's river bogging fixed (no sideways step off a deck, AI goals moved off the water, the dam's spurs gone), A/B 6 seeds: Pegasus inside the floor, Arnhem bogged/inWater better than OFF, the bridge a chokepoint where a 138 m dam was (crossings -11, German lost +19); lint 100%; maps without bridges identical; cost Arnhem play +0.33 ms, the other maps <= 0.    // (round 120) BRIDGES (assets/bridges120.js): decks with weight classes and parapets, the kit drawn, the named maps' bridges, the editor tool. OFF is the old game exactly; OFF until main has seen the sheets (.claude/wip120/bridges)

@@ -212,6 +212,14 @@
   function squadsOf(f) { var out = []; f.platoons.forEach(function (p) { p.slots.forEach(function (u) { if (u && f.squads[u]) out.push(f.squads[u]); }); }); return out; }
   function menIn(f) { return sum(squadsOf(f), function (q) { return isHull(q.t) ? 0 : count(q.men); }); }
   function hullsIn(f) { return sum(squadsOf(f), function (q) { return isHull(q.t) ? count(q.men) : 0; }); }
+  /** A hull that is a gun: it is towed, and nobody would call it a vehicle. */
+  function isGun(t) { var c = isHull(t) && TPL()[t].cat; return c === 'atgun' || c === 'arty'; }
+  /** What stands there: { men, veh, gun }, of a whole force or (`some`, {squad: 1}) of the squads named. */
+  function headsOf(f, some) {
+    var o = { men: 0, veh: 0, gun: 0 };
+    squadsOf(f).forEach(function (q) { if (!some || some[q.uid]) o[isGun(q.t) ? 'gun' : isHull(q.t) ? 'veh' : 'men'] += count(q.men); });
+    return o;
+  }
   function estOf(f) { return sum(squadsOf(f), function (q) { return isHull(q.t) ? 0 : count(q.est); }); }
   /** What a squad is worth: its price, for the men it still has, at its experience. */
   function worthOf(q) { var t = TPL()[q.t]; return t ? t.rp * count(q.men) / t.men.length * VET[clamp(q.vet, 0, 2)] : 0; }
@@ -520,6 +528,9 @@
   /** What a battlefield is worth to a side today: one figure, or one a day (the last holds on). */
   function valueOf(N, s, day) { var w = N.source ? 0 : N.worth[s]; return Array.isArray(w) ? w[Math.min(day, w.length - 1)] : w; }
 
+  /** TANKS DO NOT GO IN ALONE: whoever attacks has men on foot with him. The staff's rule (five King Tigers went into Driel by themselves); a player may send whom he likes. */
+  function onFoot(st, ids) { return ids.some(function (id) { return kit(st.groups[id].force).inf > 0; }); }
+
   /** THE STAFF'S PLAN for a side: every battlegroup its order. What was really ordered that day comes first where it can
    *  still be done; the rest is worth of ground times the chance of it, against the chance of losing what is left behind.
    *  `keep`: leave the orders already given. */
@@ -565,6 +576,7 @@
         for (var k = 0; k < ord.length && was.length + k < ACTIVE; k++) {
           var id = ord[k], g = st.groups[id], G = X.G[id], n = g.at, rest = stay(n, id).filter(function (q) { return ord.slice(0, k).indexOf(q) < 0; });
           cost += 0.3 + 0.3 * g.tired + (g.ammo < 1 ? 1 : 0) + (health1(g.force) < 0.45 ? 1.5 : 0) + (n === m ? 0 : worth(n) * (lose(n, rest) - lose(n, rest.concat(id))) * (G.motor ? 0.45 : 0.75));
+          if (!onFoot(st, was.concat(ord.slice(0, k + 1)))) continue;
           var ids = sorted(st, was.concat(ord.slice(0, k + 1)), m, true), boats = aim[m].some(function (q) { return ord.indexOf(q.id) <= k && q.op.boats; }), c = chances(ratio(st, m, s, ids, E, { boats: boats }), g0), planned = ord.slice(0, k + 1).some(function (q) { var p = plan[q]; return p && p[2] === 'attack' && p[3] === m; });
           var v = bold * worth(m) * (c.take - c0.take + 0.28 * (c.foot - c0.foot)) - cost - 1.6 * c.la * (k + 1) * 0.6 + (planned ? 4 : 0);
           if (!best || v > best.v) best = { v: v, m: m, ids: ord.slice(0, k + 1) };
@@ -586,6 +598,7 @@
           else if (op.k === 'attack') {
             var with0 = against(m), E = at(st, m, foe(s)), g0 = ground(st, m, s);
             if (!E.length) v = worth(m) * 0.75 - leave;
+            else if (!onFoot(st, with0.concat(id))) return;
             else {
               c1 = chances(ratio(st, m, s, sorted(st, with0.concat(id), m, true), sorted(st, E, m, false), { boats: op.boats }), g0); var c0 = with0.length ? chances(ratio(st, m, s, sorted(st, with0, m, true), sorted(st, E, m, false), {}), g0) : { take: 0, foot: g0 >= FOOT ? 1 : 0, la: 0 };
               v = bold * worth(m) * ((c1.take - c0.take) + 0.28 * (c1.foot - c0.foot)) - 0.9 - 1.6 * (c1.la - c0.la) - 0.5 * g.tired - (g.ammo < 1 ? 1.2 : 0) - (hp < 0.45 ? 2 : 0) - (m === n ? 0 : leave * (G.motor ? 0.5 : 0.8));
@@ -1225,7 +1238,7 @@
     foe: foe, here: here, at: at, holder: holder, charge: charge, bridging: bridging, older: older, contested: contested, ground: ground, open: open, supplied: supplied, known: known, threatAt: threatAt, bridgeOf: bridgeOf, front: front,
     options: options, order: order, staff: staff, issue: issue, battle: battle, resolve: resolve, report: report, night: night, mapFor: mapFor, placeOf: placeOf, way: function (st, n, s) { return way0(st, n, s); },
     ratio: ratio, chances: chances, track: track, support: support, sorted: sorted, kit: kit,
-    pack: pack, unpack: unpack, count: count, isHull: isHull, squadsOf: squadsOf, menIn: menIn, hullsIn: hullsIn, estOf: estOf, strength: strength, health: health, worthOf: worthOf,
+    pack: pack, unpack: unpack, count: count, isHull: isHull, squadsOf: squadsOf, menIn: menIn, hullsIn: hullsIn, isGun: isGun, headsOf: headsOf, estOf: estOf, strength: strength, health: health, worthOf: worthOf,
     purse: purse, costOf: costOf, replace: replace, catalogue: catalogue, buy: buy, moveSquad: moveSquad, dismiss: dismiss, autoRequisition: autoRequisition,
     holds: holds, awaited: awaited, valueOf: valueOf, finish: finish, ending: ending, nationOf: nationOf, medalsOf: medalsOf,
   };

@@ -1552,6 +1552,25 @@
      * battlegroup to buy, no operation to place this battle in and nothing to
      * abandon. `Begin` just closes it.
      */
+    /** (round 122, `playAs122`) THE ORDERS OF THE SIDE THE MAP'S AUTHOR DID NOT WRITE FOR. Who he is, what he is there to do and for which ground: read off the map, its kind of battle and its flags, and nothing besides. */
+    var SIDE122 = { us: 'American', uk: 'British', sov: 'Soviet', fr: 'French', ger: 'German', it: 'Italian', jp: 'Japanese' };
+    function otherOrders(g, map) {
+      var T = g.playerTeam, E = T === 1 ? 2 : 1, BS = window.BattleSetup, M = window.Missions122, h = g.missions122 !== false && map.hist122, k = h && M ? (M.TYPES || []).filter(function (t) { return t.id === h.type; })[0] : null;
+      var a = k ? h.attacker | 0 : (map.brief && map.brief.attacker) | 0, r = !a ? 'meet' : k ? (a === T ? k.att : k.def) : a === T ? 'attack' : 'defend', nat = function (t) { return SIDE122[BS && BS.sideArmy ? BS.sideArmy(g.units, t) : ''] || ''; };
+      var vs = g.victoryPoints || [], low = function (n) { return String(n).replace(/^The /, 'the '); }, named = function (L) { var N = L.map(function (v) { return [v.label, v.name].filter(function (n) { return n && String(n).length > 1; })[0]; }).filter(Boolean).map(low);      // the letter is its `name`, the place its `label`
+        return !N.length ? (L.length ? 'the ' + L.length + ' objectives' : 'the objectives') : N.length > 4 ? N.slice(0, 3).join(', ') + ' and ' + (N.length - 3) + ' places more' : N.length > 1 ? N.slice(0, -1).join(', ') + ' and ' + N[N.length - 1] : N[0]; };
+      var his = a ? vs.filter(function (v) { return v.owner === (a === T ? E : T); }) : [], ground = named(his.length ? his : vs), key = h && h.key ? ' What matters most is ' + low(h.key) + '.' : '', away = { delay: 1, ambush: 1, breakout: 1, column: 1, raid: 1, recon: 1 }[r];
+      var say = {
+        meet: 'Neither side is master here, and both want the same ground: ' + ground + '.',
+        attack: 'You attack. They hold ' + ground + '. Take that ground from them.', relieve: 'Part of your force is cut off behind their line. Open the road to it.', pursue: 'They are pulling back. Keep up with them, and do not let them get away whole.',
+        defend: 'You hold ' + ground + '. They are coming to take that ground. Keep them off it.', garrison: 'You are surrounded. Hold what you have until the clock runs out: ' + ground + '.', encircle: 'You have them surrounded. Keep the ring shut.',
+        screen: 'They want to know where your position is and what is in it. See to it that they go home without.', guard: 'They will come for one thing on this ground. Keep it standing.',
+        delay: 'You are pulling back. Make them pay for the time, position by position, and get your men away.', ambush: 'They are coming along the road and do not know about you. Stop them there, then get your men away.',
+        breakout: 'You are surrounded, and nobody is coming. Break the ring in one place and get your men off the field.', column: 'You have to get your column along the road and off the field.',
+        raid: 'Go in, destroy the one thing you came for, and get your men back.', recon: 'Find out where they are and in what strength, and bring it back. You are not there to hold ground.',
+      }[r] || '';
+      return { who: ((nat(T) || 'The other') + ' side').toUpperCase(), how: a === T || away ? 'attack' : 'defend', text: say + (r === 'attack' || r === 'defend' || r === 'garrison' ? key : '') + (nat(E) ? ' Against you: ' + (nat(E) === nat(T) ? 'men of your own army.' : 'the ' + ({ French: 'French', British: 'British', Japanese: 'Japanese' }[nat(E)] || nat(E) + 's').replace('Soviets', 'Soviets') + '.') : '') };
+    }
     P.showMapBriefing = function (mapIdx) {
       var map = G.MAPS[mapIdx - 1];
       var brief = map && map.brief;
@@ -1568,11 +1587,15 @@
       el.querySelector('#brWhen').textContent = (brief.date || '') + (brief.place ? '  ·  ' + brief.place : '');
       var role = el.querySelector('#brRole');
       role.textContent = ''; role.className = 'br-role';
+      var turned = this._turned122 ? this._turned122() : false;      // (round 122, `playAs122`) the card was written to the other side
 
       var txt = '';
+      if (turned) { var o122 = otherOrders(this, map); role.textContent = o122.who; role.className = 'br-role ' + o122.how; txt += sect('Your task', o122.text); }
+      else {
       if (brief.situation) txt += sect('Situation', brief.situation);
       if (brief.mission) txt += sect('Mission', brief.mission);
       if (brief.intel) txt += sect('Intelligence', brief.intel);
+      }
       // (round 116) how this battle is won: seven objectives, the score, the map's own mission
       // (round 122) a map with a battle of its own is not won on flags and a two-hour clock: its kind, the side you have in it and its own clock. What wins it is on the order card of the deployment
       var h122 = this.missions122 !== false && map.hist122, k122 = h122 && window.Missions122 && (window.Missions122.TYPES || []).filter(function (t) { return t.id === h122.type; })[0];

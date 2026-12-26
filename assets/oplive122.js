@@ -354,7 +354,7 @@
    *  them. The battle is over when nobody has told on them for a minute, or when they are all away (`parted`).
    *  Whatever was taken by then is kept: the campaign reads the flags. Asked once a second (`_checkVictory`), and nothing at all without a
    *  campaign's battle. */
-  var DAY = { spent: 0.65, dry: 150, still: 480, step: 8, wear: 0.1, finish: 3, out: 0.58, over: 1.5, foot: 2, gaveUp: 0.25, warn: 0.6, quiet: 60, stand: 60, anew: 300, thrown: 30, away: 15, late: 480, stuck: 45, hands: 10, again: 0.12, near: 70, off: 9, floor: 0.52 };
+  var DAY = { spent: 0.65, dry: 150, still: 480, step: 8, wear: 0.1, finish: 3, out: 0.58, over: 1.5, foot: 2, gaveUp: 0.25, warn: 0.6, quiet: 60, stand: 60, anew: 300, thrown: 30, away: 15, late: 480, stuck: 45, hands: 10, again: 0.12, near: 70, off: 9, floor: 0.52, slack: 90 };
   /** Pure, for the tests. `D`: { att, me (the side nobody ends), way: {1, 2} (has a way out), p0: {1, 2}, n0: {1, 2} (men on foot) }, kept from call to call;
    *  `q`: { t, p: {1, 2}, n: {1, 2}, own: [side], g: [the campaign's ground now], near (how far the
    *  attack still is from the next objective), busy (the attack is about to win) }. Returns { by, how, got } or null; what it would have said of the
@@ -501,6 +501,10 @@
       // he has sent somebody new since he answered, or has taken something and stood still for five minutes after it: then he is asked again. (At two and a half minutes an attack at Oosterbeek that took
       // one place after the other along the river was asked three times on its way)
       if (q.no && ((q.no.lie && !D.lie) || (D.gain[me] > q.no.t && t - D.gain[me] >= DAY.anew && t - D.turn >= 2 * DAY.stand))) q.no = null;
+      // STILL STRONG, AND NOBODY GETS ON: at Valkenswaard three arrows took two places in ten minutes for 22 men, and then 130 men and fifteen tanks stood for half an hour. Nothing waits and nobody asks him: the
+      // panel says so, and names whoever has no orders yet
+      D.slack = !D.tell && !g.autoCommand && t - D.turn >= DAY.slack && (groundOf(g) || [0, 0])[me - 1] < A().TAKE ? D.turn || 0.01 : 0;
+      if (D.slack && D.slack !== D.said9 && !(t - D.toast9 < DAY.anew)) { D.said9 = D.slack; D.toast9 = t; if (g.ui && g.ui.toast) g.ui.toast('Nobody is getting any further. “New orders” sends them on'); }
     }
     if (D.tell && !asked(q, D) && !q.can && offer(q.st, A().battle(q.st, q.id), g)) { q.can = t || 1; if (!g.paused) { g.paused = true; q.held = true; } if (g.ui && g.ui.toast) g.ui.toast((D.att === me ? 'Our attack has come to a stop' : 'Our men can do no more') + '. The battle waits for your word', 'bad'); }
     if (!D.tell) q.can = 0;
@@ -754,7 +758,7 @@
     if (new9.length) o += '<li><b>The reserve.</b> ' + new9.slice(0, 2).map(function (q) { return esc(q[0]); }).join(' and ') + (new9.length === 1 ? ' has' : ' have') + ' not been in it yet.</li>';
     if (sm) o += '<li><b>Smoke.</b> ' + (sm === 1 ? 'One squad still has some. Choose it,' : sm + ' squads still have some. Choose one,') + ' press K, click where it is to fall.</li>';
     if (calls.length) o += '<li><b>Guns.</b> ' + esc(calls.join(', ')) + ', from “Call for fire”.</li>';
-    return '<ul>' + o + '<li><b>Another way.</b> Draw new arrows, round the side of them.</li></ul>';
+    return '<ul>' + o + '<li><b>Another way.</b> Draw new arrows, from another side or to another objective.</li></ul>';
   }
   /** What the player can do about it: { word, ask, by }, or null when there is nowhere to go. */
   function offer(st, b, g) {
@@ -776,7 +780,7 @@
       : '<b>' + (tell && o ? (b.att === g.playerTeam ? 'Our attack has come to a stop' : 'Our men can do no more') : 'We have ' + pc(D.f) + ' % of our strength') + '</b>' + (!o ? '<p>The road behind us is closed. Nobody gets out of here today.</p>'
       : q.ask ? '<p>' + esc(o.ask) + '</p><div><button type="button" data-d9="yes">' + esc(o.word === 'Pull out' ? 'Pull out' : 'Break off') + '</button><button type="button" data-d9="no">Fight on</button></div>'
       : tell ? '<p>' + esc(tired(tell, D)) + '</p>' + (b.att === g.playerTeam ? left(g, g.playerTeam) : '') + (W.Deploy122 && W.Deploy122.openPlan ? '<div><button type="button" data-d9="plan">New orders</button></div>' : '') + '<div><button type="button" data-d9="ask">' + esc(o.word === 'Pull out' ? 'Pull out' : 'Break off') + '</button><button type="button" data-d9="on">Fight on</button></div>'
-      : (W.Deploy122 && W.Deploy122.openPlan ? '<button type="button" data-d9="plan" title="Shift+P: the battle waits while you draw new arrows">New orders</button>' : '') + '<button type="button" data-d9="ask">' + esc(o.word) + '</button>');
+      : (D.slack ? '<p>' + esc(slack(g, D)) + '</p>' : '') + (W.Deploy122 && W.Deploy122.openPlan ? '<button type="button" data-d9="plan" title="Shift+P: the battle waits while you draw new arrows">New orders</button>' : '') + '<button type="button" data-d9="ask">' + esc(o.word) + '</button>');
     if (p.d9 !== s) { p.d9 = s; p.innerHTML = s; fitIn(p); }
     p.className = !B && D.f <= DAY.warn || tell ? 'on hot' : 'on';
   }
@@ -789,6 +793,12 @@
     if (over > 0) { u.style.maxHeight = Math.max(56, u.clientHeight - over) + 'px'; u.style.overflowY = 'auto'; }
   }
   function pc(f) { return Math.round(100 * Math.min(1, f == null ? 1 : f)); }
+  /** Nobody has got any further, and he has men to spare: for how long, and who has no orders yet (an arrow that waits for its hour is an order). */
+  function slack(g, D) {
+    var none = idle(g, g.playerTeam).map(function (q) { return q[0]; }), who = idle(g, g.playerTeam, true).map(function (q) { return q[0]; }).filter(function (n) { return none.indexOf(n) >= 0; }), n = who.length, m = Math.floor((D.at - D.slack) / 60);
+    if (n > 3) who = who.slice(0, 2).concat((n - 2) + ' more');
+    return 'Nobody has got any further for ' + (m < 2 ? 'a minute' : m + ' minutes') + '. ' + (who.length ? who.join(', ').replace(/, ([^,]*)$/, ' and $1') + (who.length > 1 ? ' have' : ' has') + ' no orders yet.' : 'New arrows send them on.');
+  }
   /** What the player is told when his side has reached the point where the computer's would stop. */
   function tired(v, D) {
     var m = Math.max(1, Math.floor((D.at - D.gain[v.by]) / 60));
