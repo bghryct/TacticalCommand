@@ -210,11 +210,11 @@
       if (p.plan === 'nave') church(S, p, at, top, quad, tower);
       if (p.name === 'Brickworks, kiln') { var z = p.runs[0], x = p.runs[1], w = at(x + p.runs[2] - 1, z + 1), y = top(x, z, p.f); tower([w[0], y, w[1]], 8, 1.9, -4, 1.15, 26, BRICK); tower([w[0], y, w[1]], 8, 1.35, 26, 1.35, 27.2, STONE); }      // the kiln's chimney: a brickworks had one; how high is a GUESS
     });
-    // A HOUSE ON A SLOPE STANDS ON ITS FOUNDATION: it has one floor, the hill has not. Where the ground falls away outside a wall, hard dark brick goes down from the floor into the earth
-    // (it hung in the air, and from the road one looked under it). A shared wall needs none; a wall that has come down leaves its foot
-    var Md = window.Structures, T = window.game.terrain, GG = GRID, OUT = [[0, -1], [1, 0], [0, 1], [-1, 0]], HARD = [0.215, 0.125, 0.095], hw = TILE / 2, wo = Md.WALL_TH * 0.5 + 0.012, fx, fz, e, feet = 0; HARD.laid = true;
-    for (fz = 1; fz < GG - 1; fz++) for (fx = 1; fx < GG - 1; fx++) { var c0 = fz * GG + fx; if (!S.mask[c0]) continue; for (e = 0; e < 4; e++) { var o = OUT[e], n0 = (fz + o[1]) * GG + fx + o[0]; if (!S.wallM[c0 * 4 + e] || (S.wallK[c0 * 4 + e] & 7) === Md.K_RUBBLE || S.mask[n0]) continue;
-      var y0 = S.baseY[c0], cx = cellCenter(fx) + o[0] * (hw + wo), cz = cellCenter(fz) + o[1] * (hw + wo), tx = o[1], tz = -o[0], w2 = hw + wo, gy = function (k) { return T.heightAt(cx + tx * w2 * k + o[0] * 0.1, cz + tz * w2 * k + o[1] * 0.1); }, ga = gy(-1), gm = gy(0), gb = gy(1); if (Math.min(ga, gm, gb) > y0 - 0.02) continue;
+    // A HOUSE ON A SLOPE STANDS ON ITS FOUNDATION: it has one floor, the hill has not. Where the ground falls away outside a wall, hard dark brick goes down from the floor into the earth (blue under 0.29 of its red: over that the houses' material takes a dark red for painted boards)
+    // (it hung in the air, and from the road one looked under it). A shared wall needs none; a wall that has come down leaves its foot. In a house is a cell with a building's number: `mask` holds the cells round it too
+    var Md = window.Structures, T = window.game.terrain, GG = GRID, OUT = [[0, -1], [1, 0], [0, 1], [-1, 0]], HARD = [0.235, 0.112, 0.062], hw = TILE / 2, wo = Md.WALL_TH * 0.5 + 0.012, fx, fz, e, feet = 0; HARD.laid = true;
+    for (fz = 1; fz < GG - 1; fz++) for (fx = 1; fx < GG - 1; fx++) { var c0 = fz * GG + fx; if (!S.bid[c0]) continue; for (e = 0; e < 4; e++) { var o = OUT[e], n0 = (fz + o[1]) * GG + fx + o[0]; if (!S.wallM[c0 * 4 + e] || (S.wallK[c0 * 4 + e] & 7) === Md.K_RUBBLE || S.bid[n0]) continue;
+      var y0 = S.baseY[c0], cx = cellCenter(fx) + o[0] * (hw + wo), cz = cellCenter(fz) + o[1] * (hw + wo), tx = o[1], tz = -o[0], w2 = hw + wo, gy = function (k) { var x = cx + tx * w2 * k, z = cz + tz * w2 * k; return Math.min(T.heightAt(x, z), T.heightAt(x + o[0] * 0.1, z + o[1] * 0.1)); }, ga = gy(-1), gm = gy(0), gb = gy(1); if (Math.min(ga, gm, gb) > y0 - 0.02) continue;
       quad([cx - tx * w2, Math.min(ga, gm) - 0.12, cz - tz * w2], [cx + tx * w2, Math.min(gb, gm) - 0.12, cz + tz * w2], [cx + tx * w2, y0 + 0.03, cz + tz * w2], [cx - tx * w2, y0 + 0.03, cz - tz * w2], HARD); feet++; } }
     if (CM.live) CM.live.feet122 = feet;
     if (!P.length) return; var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(NN, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Q, 3)); g.setIndex(I); g.computeBoundingSphere();
@@ -234,23 +234,26 @@
     if (big) { f_ = spot(b_ + W - 3.2 / 6); o = [f_[0], ye, f_[1]]; tower(o, 4, 4.7, -he - 0.2, 4.7, 9.5, BRICK, Math.PI / 2); tower(o, 4, 5.0, 9.5, 5.0, 10.2, STONE, Math.PI / 2); tower(o, 8, 3.2, 10.2, 3.0, 13.4, PALE); tower(o, 8, 3.4, 13.4, 0.02, 23.5, SLATE_); }
     else { f_ = spot(a_ + 0.5); o = [f_[0], ye + rise / 4, f_[1]]; tower(o, 4, 1.7, -2.0, 1.7, 2.2, PALE, Math.PI / 2); tower(o, 4, 2.0, 2.2, 0.02, 7.2, SLATE_, Math.PI / 2); }
   }
-  /** THE WATER IN THE DITCHES, along their true lines, two metres wide and lying on the ground's own fold: cut by cells of six metres they were a stair of mud. One mesh; what a man walks through is the cells' */
+  /** THE WATER IN THE DITCHES, along their true lines, two metres wide and lying on the ground's own fold: cut by cells of six metres they were a stair of mud. One mesh; what a man walks through is the cells'.
+   *  No mirror of the sun in it: the canal has none, and with one every ditch lay in the polder like a line of white paint */
   function ditches(S, C, off, at, trash, rw) {
     var T = S.terrain, P = [], Q = [], I = [], half = 1.15 / 4; if (!C.D.ditches || !T || !T.heightAt) return;
     C.D.ditches.forEach(function (d) {
       var p = [], i, k; for (i = 0; i + 3 < d.length; i += 2) { var dx = d[i + 2] - d[i], dz = d[i + 3] - d[i + 1], L = Math.hypot(dx, dz), m = Math.max(1, Math.round(L / 0.5)); for (k = i ? 1 : 0; k <= m; k++) p.push(at(d[i] + dx * k / m, d[i + 1] + dz * k / m)); }
       for (i = 0; i < p.length; i++) {
         var a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], ux = b[0] - a[0], uz = b[1] - a[1], l = Math.hypot(ux, uz) || 1, w = half * (0.86 + 0.28 * hsh(i, d.length, 91)), n = P.length / 3; ux /= l; uz /= l;
-        var y = T.heightAt(p[i][0], p[i][1]); [-1, 1].forEach(function (s) { var x = p[i][0] - uz * w * s, z = p[i][1] + ux * w * s; P.push(x, Math.max(y, T.heightAt(x, z)) + 0.022, z); Q.push(0.050, 0.062, 0.052); });
+        var y = T.heightAt(p[i][0], p[i][1]); [-1, 1].forEach(function (s) { var x = p[i][0] - uz * w * s, z = p[i][1] + ux * w * s; P.push(x, Math.max(y, T.heightAt(x, z)) + 0.022, z); Q.push(0.150, 0.180, 0.178); });
         if (i) I.push(n - 2, n - 1, n, n, n - 1, n + 1);
       }
     });
     if (!P.length) return; var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(Q, 3)); g.setIndex(I); g.computeVertexNormals(); g.computeBoundingSphere();
-    var mt = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 90, specular: 0x9aa4a8, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), M = new THREE.Mesh(g, mt); M.receiveShadow = true; M.castShadow = false; M.matrixAutoUpdate = false; M.updateMatrix(); trash.push(g, mt); rw.add(M);
+    var mt = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 1, specular: 0x000000, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), M = new THREE.Mesh(g, mt); M.receiveShadow = true; M.castShadow = false; M.matrixAutoUpdate = false; M.updateMatrix(); trash.push(g, mt); rw.add(M);
   }
   /** once a load, when the far country is drawn */
   function crowns(S) {
-    var L = S.lod122, g = window.game, C = CM.live && CM.live.C, off = CM.live && CM.live.off; if (!L || !L.rw || L.rw._crowned || !C || !g || !g.terrain || !window.THREE) return; var rw = L.rw; rw._crowned = true;
+    var L = S.lod122, g = window.game, C = CM.live && CM.live.C, off = CM.live && CM.live.off; if (!L || (L.rw && L.rw._crowned) || !C || !g || !g.terrain || !window.THREE) return;
+    if (!L.rw) { var g0 = new THREE.BufferGeometry(); g0.setAttribute('position', new THREE.Float32BufferAttribute([], 3)); g0.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0.01); L.rw = new THREE.Mesh(g0, S.mat); L.rw.matrixAutoUpdate = false; S.group.add(L.rw); }      // no railway here, so the runtime made no such mesh: a peg to hang it all on (without it tower, foundations and ditches were never drawn)
+    var rw = L.rw; rw._crowned = true;
     var trash = [], at = function (gx, gz) { return [cellCenter(0) + (gx + off - 0.5) * TILE, cellCenter(0) + (gz + off - 0.5) * TILE]; }; works(S, C, off, at, S.mat, trash, rw); ditches(S, C, off, at, trash, rw);
     var gone = function () { rw.geometry.removeEventListener('dispose', gone); trash.forEach(function (o) { o.dispose(); }); }; rw.geometry.addEventListener('dispose', gone);
   }

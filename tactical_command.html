@@ -11014,6 +11014,9 @@ const SUPPORT_DRY = 3;
 const SQUAD_TETHER = {
   hold: 20, fire: 22, move: 22, reserve: 20, counter: 30, bound: 34, withdraw: 46, assault: 1e9,
 };
+/** (round 122, `byWay122`) How far ahead of a section the point is that its men are given when it has far to go (u): inside
+ *  the tether of a `move` (22 u round a point 13 u in front of the section); and how long a way is kept, s. */
+const WAY122_REACH = 26, WAY122_KEEP = 45;
 
 
 // ---------------------------------------------------------------------------
@@ -22307,6 +22310,25 @@ const INDOOR_PROPS = new Set(['rubble', 'sandbags', 'sandbagwall', 'barricade', 
     return this.intersectsSphere(scratch);
   };
   proto._objectBoundsBackport = true;
+})();
+/** (round 122, main, `game.boneCull122`) A MAN NOBODY SEES KEEPS LAST FRAME'S BONES. three r128 (`projectObject`) refills the bone texture
+ *  of EVERY skinned man in the scene before it asks whether he is in the picture, and in first person four men in five stand behind
+ *  or beside the rider. Only there (from above nearly all who are drawn are in view), and only outside a sphere wide enough for his
+ *  shadow to fall into the picture. He is brought up to date in the frame he comes into view: the same call, the same frame. */
+(function bonesOfTheSeen() {
+  if (!window.THREE || !THREE.Skeleton || THREE.Skeleton.prototype._seen122) return;
+  const P = THREE.Skeleton.prototype, up = P.update, S = new THREE.Sphere();
+  P._seen122 = true;
+  P.update = function () {
+    const G = window.game, o = this.man122;
+    if (o && this.once122 && G && G.boneCull122 === true && G.fpv && G._fpvFrustum) {
+      const e = o.matrixWorld.elements;
+      S.center.set(e[12], e[13] + 0.2, e[14]); S.radius = 3;
+      if (!G._fpvFrustum.intersectsSphere(S)) return;
+    }
+    this.once122 = true;
+    up.call(this);
+  };
 })();
 
 const PB_ZERO = new THREE.Vector3();
@@ -37671,6 +37693,7 @@ class Unit {
     root.add(skin);
     skin.updateMatrixWorld(true);
     skin.bind(new THREE.Skeleton(bones));
+    skin.skeleton.man122 = skin;                     // (round 122) `boneCull122`
     if (bodyK) { Figures.unbindPose(rig, bindKeep); if (bodyMesh.parent) bodyMesh.parent.remove(bodyMesh); bodyMesh.material.dispose(); }
     // LIFT FIRST. `_liftViewModel` walks each weapon mesh's PARENT CHAIN up to
     // the aim bone, so it has to run while the meshes are still in the
@@ -58351,6 +58374,8 @@ class Game {
     if (rec.issue === false && !opts.force) return;
     const men = opts.men || rec.live;
     if (!men.length) return;
+    const by122 = this.byWay122 === true && !opts.back ? this._wayAim122(rec, x, z) : null;      // (round 122) far to go: by the way that exists, a reach at a time
+    if (by122) { x = by122.x; z = by122.z; opts = Object.assign({}, opts, { len: Math.min(opts.len || AICFG.boundLen, WAY122_REACH) }); }
     const t = rec.sq._task;
     // Slots are recomputed only when the aim has really moved — each one costs
     // a `nearestPassable` search and this runs over every section on the field.
@@ -58399,6 +58424,90 @@ class Game {
       this._boundToward(u, s, opts.len || AICFG.boundLen, mode, opts.urgency, opts.onFail);
       if (opts.back && u._bound) u._bound.back = opts.back;
     });
+  }
+
+  /** (round 122, `byWay122`, OFF) A SECTION WITH FAR TO GO GOES BY THE WAY THAT EXISTS, A REACH AT A TIME.
+   *
+   *  Found at Nijmegen (seed 601): from the twentieth minute to the end of the clock the whole attack stood on the south bank, eleven
+   *  sections "Advancing", the bridge open before them. Two faults, either enough by itself:
+   *    - a leg is cut from the distance to the GOAL (0.45 of it, at most 70 u, and 0.6 of that), while a man may not stand further than the
+   *      tether from a point 13 u in front of his section (`_squadAnchor`), which for a `move` lets him go 35 u. With more than some
+   *      125 u to go the longer and the shorter leg are both refused, in every direction, and nobody of the section gets one;
+   *    - the fan of legs is laid straight at the goal. With a river between them every leg ends in it.
+   *  So what the men are given is a point the tether lets them reach: on the straight line while a man can walk it, otherwise on the way the
+   *  search finds; for vehicles always on the way, a tank does not go through the houses. It is kept until they are there, so that the
+   *  slots do not move under their feet, and the section's anchor leads toward it. */
+  _wayAim122(rec, x, z) {
+    const t = rec.sq && rec.sq._task, now = this.time, cx = rec.cx, cz = rec.cz, gd = hyp(x - cx, z - cz);
+    if (!t) return null;
+    if (gd <= WAY122_REACH) { t.byWay = null; return null; }
+    let w = t.byWay;
+    if (!w || hyp(w.gx - x, w.gz - z) > 12 || !(now - w.t >= 0 && now - w.t < WAY122_KEEP)) {
+      let u = null, bd = 1e9;
+      for (const v of rec.live) {      // the man in the middle asks; in a troop a vehicle
+        if (v.def.towed || v.embarkedIn || v.downed || v.ccState === 'routed') continue;
+        const d = hyp(v.pos.x - cx, v.pos.z - cz) - (v.def.vehicle ? 1e4 : 0);
+        if (d < bd) { bd = d; u = v; }
+      }
+      if (!u) { t.byWay = null; return null; }
+      const old = w && hyp(w.gx - x, w.gz - z) <= 12 ? w : null;
+      w = t.byWay = { gx: x, gz: z, t: now, pts: null, none: false, i: 0, aim: old ? old.aim : null, at: old ? old.at : 0 };
+      if (u.def.vehicle || this._lineShut122(u.pos.x, u.pos.z, x, z)) {
+        const p = this._askWay122(u, x, z);
+        if (p && p.length) { w.pts = [{ x: u.pos.x, z: u.pos.z }]; for (const q of p) w.pts.push({ x: q.x, z: q.z }); } else w.none = true;
+      }
+    }
+    if (w.none) return null;      // no way at all: what was done before
+    if (w.aim) { const d = hyp(w.aim.x - cx, w.aim.z - cz); if (d > 10 && d < WAY122_REACH + 8 && now - w.at < 30) return w.aim; }
+    if (!w.pts) { w.aim = { x: cx + (x - cx) / gd * WAY122_REACH, z: cz + (z - cz) / gd * WAY122_REACH }; w.at = now; return w.aim; }
+    const W = w.pts, n = W.length - 1;
+    let bi = w.i, bx = W[w.i].x, bz = W[w.i].z, bd = 1e9, run = 0;
+    for (let i = w.i; i < n && run < 60; i++) {      // where on the way the section is (never further back, never a loop ahead)
+      const a = W[i], b = W[i + 1], dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz || 1, q = clamp(((cx - a.x) * dx + (cz - a.z) * dz) / L2, 0, 1);
+      const px = a.x + dx * q, pz = a.z + dz * q, d = hyp(px - cx, pz - cz);
+      if (d < bd - 0.01) { bd = d; bi = i; bx = px; bz = pz; }
+      run += Math.sqrt(L2);
+    }
+    if (bd > WAY122_REACH) { w.aim = null; w.t = Math.min(w.t, now - WAY122_KEEP + 5); return null; }      // off it: asked again in five seconds
+    w.i = bi;
+    let left = WAY122_REACH, i = bi;
+    while (i < n) {
+      const b = W[i + 1], L = hyp(b.x - bx, b.z - bz);
+      if (L >= left) { bx += (b.x - bx) / L * left; bz += (b.z - bz) / L * left; break; }
+      left -= L; bx = b.x; bz = b.z; i++;
+    }
+    if (i >= n && hyp(bx - x, bz - z) > 15) w.t = Math.min(w.t, now - WAY122_KEEP + 5);      // the end of a way that was cut short
+    w.aim = { x: bx, z: bz }; w.at = now;
+    return w.aim;
+  }
+  /** Is the straight line shut to a man on foot: water, or anything he cannot stand on, for 18 m and more, or a step he cannot climb? */
+  _lineShut122(x0, z0, x1, z1) {
+    const pf = this.pathfinder, T = this.terrain, n = Math.max(1, Math.ceil(hyp(x1 - x0, z1 - z0) / TILE)), foot = pf.foot;
+    let run = 0, shut = false, h = null;
+    pf.foot = true;
+    for (let i = 0; i <= n && !shut; i++) {
+      const gx = worldToCell(x0 + (x1 - x0) * i / n), gz = worldToCell(z0 + (z1 - z0) * i / n);
+      if (!inGrid(gx, gz)) continue;
+      const y = T.height(gx, gz);
+      if (pf.passable(gx, gz)) run = 0; else if (++run >= 3) shut = true;
+      if (h !== null && Math.abs(y - h) > CLIMB) shut = true;
+      h = y;
+    }
+    pf.foot = foot;
+    return shut;
+  }
+  /** The way `u` would be given to (x, z), asked for without sending him (`Unit._setPathTo` asks the same question). */
+  _askWay122(u, x, z) {
+    const pf = this.pathfinder, v = !!u.def.vehicle, B = window.Bridges120, br = v && this.bridges120 === true && B && B.any;
+    let gx = worldToCell(x), gz = worldToCell(z);
+    if (br) {
+      const dry = !u.def.amphib && !u.def.floats;
+      if (dry && this.terrain.typeAt(gx, gz) === TYPE.water) { const c = pf.nearestPassable(gx, gz, 40); if (c) { gx = c.x; gz = c.z; } }
+      pf._wclsNext120 = B.clsOf(u.def, u.type);
+      if (dry && this.bridgeWet120 === true) pf._noWadeNext120 = true;
+    }
+    if (v && this.hulk122 === true) pf._hulkNext122 = this._hulkGrid122();
+    return pf.find(worldToCell(u.pos.x), worldToCell(u.pos.z), gx, gz, u.def.floats, climbOf(u.def), v ? 0 : u.lvl, 0, u._crushPower(), u.def.amphib);
   }
 
   /** HOW MUCH THE SECTION HAS LEFT TO FIGHT WITH.
@@ -58529,7 +58638,8 @@ class Game {
     if (!sq._anchor) sq._anchor = { x: cx, z: cz };
     if (!sq._centre) sq._centre = { x: cx, z: cz };
     const t = sq._task;
-    if (t && t.kind === 'hold') {
+    const by122 = this.byWay122 === true && t && t.byWay ? t.byWay.aim : null;      // (round 122) on a long way the anchor leads along it, whatever the task
+    if (t && t.kind === 'hold' && !by122) {
       sq._anchor.x = t.x; sq._anchor.z = t.z;
       sq._centre.x = t.x; sq._centre.z = t.z;
       return;
@@ -58563,8 +58673,8 @@ class Game {
     // a full bound forward while still refusing anything sideways or backwards
     // beyond the frontage — which is the shape a section actually advances in.
     let lx = sq._centre.x, lz = sq._centre.z;
-    if (t && (t.kind === 'move' || t.kind === 'bound' || t.kind === 'counter' || t.kind === 'withdraw')) {
-      const dx = t.x - lx, dz = t.z - lz, L = hyp(dx, dz);
+    if (t && (by122 || t.kind === 'move' || t.kind === 'bound' || t.kind === 'counter' || t.kind === 'withdraw')) {
+      const to = by122 || t, dx = to.x - lx, dz = to.z - lz, L = hyp(dx, dz);
       if (L > 1) {
         const lead = Math.min(AICFG.squadSpan * 0.8, L);
         lx += dx / L * lead; lz += dz / L * lead;
@@ -69615,9 +69725,15 @@ class Game {
     const eyeCell = worldToCell(eye.z) * GRID + worldToCell(eye.x);
     const skip = this._fpvSkip || (this._fpvSkip = new Set());
     const out = this._fpvSeen || (this._fpvSeen = new Set());
-    out.clear();
+    // (round 122, main, `fpvSlice122`) each enemy asked every third frame, the others keep the last answer: nobody is hidden in first
+    // person (`_fogShows`), so what hangs on it is the side's knowledge and the bars over their heads, and those can be 50 ms old
+    const SL = this.fpvSlice122 === true && this._fpvSeenOf === f.unit ? 3 : 1, ph = this._fpvSl = ((this._fpvSl | 0) + 1) % 3;
+    this._fpvSeenOf = f.unit;
+    if (SL === 1) out.clear(); else for (const e of out) if (!e.alive || e.embarkedIn) out.delete(e);
     const pt = this.playerTeam;
+    let nth = 0;
     for (const e of this.units) {
+      if (SL > 1) { if (nth++ % SL !== ph) continue; out.delete(e); }
       if (!e.alive || e.embarkedIn || e === f.unit) continue;
       if (e.team === pt || e.team === 0) continue;            // friendlies/neutrals always render
       const dx = e.pos.x - eye.x, dy = e.pos.y - eye.y, dz = e.pos.z - eye.z;
@@ -79917,6 +80033,11 @@ Game.prototype.recon122 = false;     // (round 122, MISSIONS) half of a reconnai
 Game.prototype.startLine122 = false; // (round 122, MISSIONS) an attack begins at most 130 u (520 m) from the defender's front, not where the map's old lists stood (`startLine`)
 Game.prototype.mainEffort122 = false; // (round 122, MISSIONS) an attack goes for the main objective and what lies on the way to it, not for the nearest flag (`nextGround`)
 Game.prototype.pace122 = false;      // (round 122, MISSIONS) a plain walk winds nobody: the run, the climb, the crawl and the water do (`_walkCost122`)
+Game.prototype.byWay122 = false;     // (round 122, MISSIONS) a section with far to go gets legs its tether allows, and goes over the bridge and not at the river (`_wayAim122`)
+Game.prototype.interval122 = false;  // (round 122, main) sections on the march keep fifty metres between them (assets/missions122.js, `keepGap`)
+Game.prototype.openFire122 = false;  // (round 122, main) an arrow's next place is never one that burns (assets/deploy122.js, `openNear`)
+Game.prototype.boneCull122 = false;  // (round 122, main) first person: the bones of the men outside the picture are not filled in again (`bonesOfTheSeen`)
+Game.prototype.fpvSlice122 = false;  // (round 122, main) first person: who can be seen down the sight is asked of a third of the enemies a frame (`_fpvDirectSight`)
 Game.prototype.colHead122 = false;  // (round 122, main, OOSTERBEEK's find) an ambushed column marches in the order it stands in on the road, the furthest ahead first (`doColumn`)
 Game.prototype.burn122 = false;     // (round 122, main) a man burns in one ground fire at a time, gets out of it at a run whoever leads him, and wool does not catch at once (`_updateFires`)
 Game.prototype.clearKeep122 = true;  // (round 122, main) the player's "Clear building" is kept: by men in a stack at an inner door and by men who broke and rallied (`stepSim`, `_pOrdOut`); it never touches a battle nobody plays

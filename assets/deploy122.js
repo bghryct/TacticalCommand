@@ -1071,7 +1071,9 @@
   }
   /** The nearest open ground to a point: out of doors, passable, reachable from the rest of the field (`from`: from where that one stands). */
   function openNear(g, x, z, R, foot, from) {
-    var O = D.openGround(g), S = g.structures, P = g.pathfinder, gx = worldToCell(x), gz = worldToCell(z), was = P.foot, own = from ? pieceAt(O, from.cx, from.cz) : 0, good = function (cx, cz) { return inGrid(cx, cz) && (own ? O.id[cz * GRID + cx] === own : openCell(O, cz * GRID + cx)) && P.passable(cx, cz) && !(S && S.any && S.has(cx, cz) && S.insideAt(cx, cz, 0) > 0.2); };
+    // (`openFire122`, main, CAMPAIGN's find) not where it burns: twelve men of two battalions died one after the other in ONE wreck on the road at Neerpelt, each given the place beside it as his section's next
+    var FB = g.openFire122 === true && g.groundFires && g.groundFires.length && g._burnGrid118 ? g._burnGrid118() : null;
+    var O = D.openGround(g), S = g.structures, P = g.pathfinder, gx = worldToCell(x), gz = worldToCell(z), was = P.foot, own = from ? pieceAt(O, from.cx, from.cz) : 0, good = function (cx, cz) { return inGrid(cx, cz) && !(FB && FB[cz * GRID + cx]) && (own ? O.id[cz * GRID + cx] === own : openCell(O, cz * GRID + cx)) && P.passable(cx, cz) && !(S && S.any && S.has(cx, cz) && S.insideAt(cx, cz, 0) > 0.2); };
     if (foot) P.foot = true;
     try {
       for (var r = 0; r <= R; r++) {

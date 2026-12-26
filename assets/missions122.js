@@ -1877,9 +1877,30 @@
   /** ON FOOT, UPRIGHT, UNTIL THERE IS A REASON NOT TO BE. A man the cover rule has put flat (`Game._hugCoverOne`: any
    *  enemy within 480 m) crawls every leg he is given after it, a third of a walk; an advance guard and a pursuit walk
    *  until they are shot at, and bound after that (`Game._squadRun`, the commander's own drill). */
+  /** (`game.interval122`, main) THE INTERVAL ON THE MARCH. Valkenswaard, 26 Dec: six sections went up one road in one heap, twenty-eight metres by forty-eight, and ONE mortar bomb took
+   *  seventeen men of six sections; two German tubes made 90 of the 123 British dead (1.7 a bomb that hit), while the defence, spread out and dug in, lost nine to 149 bombs. Every manual of
+   *  the war keeps fifty metres and more between sections on the march and a hundred between platoons, for exactly this. So: a section that comes up on another one going the same way halts
+   *  and goes to ground until the gap is open again. Never the one in front; never in contact or under fire (nobody waits in a beaten zone); never close to its goal; and not for ever. */
+  var GAP = { NEAR: 13, OPEN: 18, WAIT: 90, REST: 25, END: 22 };
+  function keepGap(C, r, x, z) {
+    if (C.g.interval122 !== true || r.arm === 'armour') return false;
+    var j = J(r), now = C.g.time, me = hyp(x - r.cx, z - r.cz), lim = j.gapT != null ? GAP.OPEN : GAP.NEAR, f = false;
+    if (me < GAP.END || C.g._directContact(r) || r.supp > 0.14 || (j.gapR != null && now < j.gapR)) { j.gapT = null; return false; }
+    if (j.gapT != null && now - j.gapT > GAP.WAIT) { j.gapT = null; j.gapR = now + GAP.REST; return false; }
+    for (var i = 0; i < C.recs.length && !f; i++) {
+      var q = C.recs[i], t = q.sq._task, d = hyp(q.cx - r.cx, q.cz - r.cz), a;
+      if (q === r || q.arm === 'armour' || !(q.str > 0) || d > lim || !t || !((t.go122 && !t.there) || J(q).gapT != null)) continue;      // only one that is on the march too, or waiting as this one does
+      a = hyp(x - q.cx, z - q.cz);
+      f = a < me - 0.5 || (a <= me + 0.5 && String(q.sq.uid) < String(r.sq.uid));      // it is ahead on the way to where this one goes
+    }
+    if (!f) { j.gapT = null; return false; }
+    if (j.gapT == null) { j.gapT = now; C.m.gapN = (C.m.gapN || 0) + 1; }
+    holdHere(C, r, 'the interval'); return true;
+  }
   function advance(C, r, x, z, o) {
     var hot = C.g._directContact(r) || r.supp > 0.14, ne = nearest(C.K, r.cx, r.cz), d = hyp(x - r.cx, z - r.cz) || 1, leg = 46;
     if (r.arm !== 'armour' && (hot || (ne && ne.d < 42))) return task(C, r, 'bound', x, z);
+    if (keepGap(C, r, x, z)) return null;      // (round 122, main)
     var k = Math.min(1, leg / d);
     if (o && o.via) return go(C, r, x, z, Object.assign({ mode: ne && ne.d < 95 ? 'fast' : 'normal', then: 'go', form: 'loose' }, o));
     return go(C, r, r.cx + (x - r.cx) * k, r.cz + (z - r.cz) * k, Object.assign({ mode: ne && ne.d < 95 ? 'fast' : 'normal', then: 'go', form: r.arm === 'armour' ? 'wedge' : 'loose', label: 'Pressing on' }, o || {}));
@@ -3814,6 +3835,7 @@
       var d = hyp(r.cx - h.x, r.cz - h.z) - h.rad;
       if (s122 && h.foe && d < 34) smoke(C, r, h.x, h.z);      // (round 122)
       if (d < 22 || (C.g._directContact(r) && d < 45)) { task(C, r, 'assault', h.x, h.z, { r: Math.max(6, h.rad) }); return; }
+      if (keepGap(C, r, h.x, h.z)) return;      // (round 122, main)
       go(C, r, h.x + (r.cx - h.x) / (d + h.rad) * (h.rad + 14), h.z + (r.cz - h.z) / (d + h.rad) * (h.rad + 14), { mode: h.foe ? 'fast' : 'normal', then: 'defend', via: true, form: 'loose', label: 'For the next house' });
     });
     var behind = function (x, z, back) { var q = toVp(x, z) || 1; return { x: clamp(x + (x - vp.x) / q * back, -W, W), z: clamp(z + (z - vp.z) / q * back, -W, W) }; };
