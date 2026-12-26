@@ -219,7 +219,12 @@
         // A START GROUND MUST HOLD ITS SECTIONS, ten units apart, with half as much again to spare, in rectangles of thirteen units and more:
         // MISSIONS drops a thinner one. Each is given ONCE: a side is shared out by the root of its rectangles' size, and a block given twice was
         // dealt more sections than it holds. No more than two samples of street in either, or tanks are put there.
-        1: [r(-414, 378, -346, 440), r(-820, 420, -602, 632)],
+        // THE GUNS ON THE QUAY FROM BEGIN: guns were rolled on to the embankment to fire over open sights at what covered the bridge (Shatilov, who commanded
+        // the 150th Division, "Znamya nad reykhstagom", ch. 8), and they fired again before the assault on the Ministry (warhistory.org, "Final Assault on the
+        // Reichstag"). Of the 139 windows that look on to a quarter of the bridge and more the assault guns see 91 to 94 from there, from the station yard
+        // they saw none; the field gun, 60 m behind them, 84. Both stand beside the one lane by which the 8.8 cm on the square sees the quay
+        // (.claude/wip122/berlin/drivers/quay_map.js; the placing by the mission itself: .claude/wip122/berlin/quay/place_off.js).
+        1: [r(-414, 378, -346, 440), r(-820, 420, -602, 632), Object.assign(r(-542, 410, -488, 464), { who: 'ISU-152', face: 0.42 }), Object.assign(r(-584, 470, -530, 524), { who: 'ZiS-3', face: 0.3 })],
         // The Ministry's southern and western rooms: no window there sees the start ground, while from the north-eastern corner an MG 42 hit the
         // first man after a second and a half (what is left of the house lies between the two sides); the Opera and the Zelten; the square up to the
         // Reichstag's own front (a gun in the strip north of that sees the corner quarter); the government quarter and the Gate; the Tiergarten

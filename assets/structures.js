@@ -160,8 +160,14 @@
     { id: 'tile',     name: 'Roof tile', color: 0x3f1a10, hp: 80,  fire: 0.15, cover: 0.30, pen: 0.30, sound: 'stone', ruin: false, rise: 0.78, crush: 30, track: 0.05 },
     { id: 'metal',    name: 'Corrugate', color: 0x5c6663, hp: 110, fire: 0.05, cover: 0.35, pen: 0.25, sound: 'metal', ruin: false, rise: 0.42, crush: 45, track: 0.10 },
     { id: 'glass',    name: 'Glass',     color: 0x9fc4d8, hp: 8,   fire: 0.00, cover: 0.05, pen: 0.95, sound: 'metal', ruin: false, crush: 2,   track: 0.00 },
+    // (round 122) the masonry of a landmark (assets/landmarks122.js, `mats`, finds them here by their names): at fixed numbers, so that a saved map always means the same wall by them. Not in the editor's list
+    { id: 'ashlar',     name: 'Dressed stone',     color: 0x77736a, hp: 2200, fire: 0, cover: 0.86, pen: 0, sound: 'stone', ruin: true, crush: 0, track: 0.42, hidden: true },
+    { id: 'bigstone',   name: 'Cathedral masonry', color: 0x77736a, hp: 4200, fire: 0, cover: 0.9,  pen: 0, sound: 'stone', ruin: true, crush: 0, track: 0.45, hidden: true },
+    { id: 'thickbrick', name: 'Thick brick',       color: 0x5a1c0e, hp: 850,  fire: 0, cover: 0.82, pen: 0, sound: 'stone', ruin: true, crush: 0, track: 0.34, hidden: true },
+    // (round 122, Son) the S-shaped tile of the Low Countries, laid steep over low walls: four and a half metres up in six. Only on a house that asks for it (`roofMat: M_PANTILE`)
+    { id: 'pantile',  name: 'Pantile',   color: 0x54200f, hp: 80,  fire: 0.15, cover: 0.30, pen: 0.30, sound: 'stone', ruin: false, rise: 1.12, crush: 30, track: 0.05 },
   ];
-  var M_WOOD = 1, M_PLANK = 2, M_THATCH = 3, M_BRICK = 4, M_STONE = 5, M_CONCRETE = 6, M_TILE = 7, M_METAL = 8, M_GLASS = 9;
+  var M_WOOD = 1, M_PLANK = 2, M_THATCH = 3, M_BRICK = 4, M_STONE = 5, M_CONCRETE = 6, M_TILE = 7, M_METAL = 8, M_GLASS = 9, M_PANTILE = 13;
 
   function matOf(m) { return MATS[m] || null; }
 
@@ -249,6 +255,17 @@
     }
     this.ni = ii;
     this.n += emitted * 4;
+  };
+
+  /** (round 122) One flat four-cornered face, seen from the side (nx, ny, nz) points to: corners in order round it, whichever way. */
+  Builder.prototype.quad = function (a, b, c, d, nx, ny, nz, r, g, bl) {
+    if (this.n + 4 > this.cap) this._grow();
+    var P = this.pos, N = this.nrm, C = this.col, I = this.idx, k = this.n, v = k * 3, q = [a, b, c, d];
+    var ex = c[0] - a[0], ey = c[1] - a[1], ez = c[2] - a[2], fx = d[0] - b[0], fy = d[1] - b[1], fz = d[2] - b[2];
+    var fl = (ey * fz - ez * fy) * nx + (ez * fx - ex * fz) * ny + (ex * fy - ey * fx) * nz < 0;
+    for (var j = 0; j < 4; j++, v += 3) { P[v] = q[j][0]; P[v + 1] = q[j][1]; P[v + 2] = q[j][2]; N[v] = nx; N[v + 1] = ny; N[v + 2] = nz; C[v] = r; C[v + 1] = g; C[v + 2] = bl; }
+    var i = this.ni; I[i] = k; I[i + 1] = fl ? k + 2 : k + 1; I[i + 2] = fl ? k + 1 : k + 2; I[i + 3] = k; I[i + 4] = fl ? k + 3 : k + 2; I[i + 5] = fl ? k + 2 : k + 3;
+    this.n += 4; this.ni += 6;
   };
 
   /** (round 113) Append a modelled piece — `m` an unpacked compact entry
@@ -783,12 +800,12 @@
   }
   /** (round 122) A big town's flats had no shutters: a city map named in `CityMap122.BARE` is drawn without them, its doors brown and dark green, its window frames white or grey. */
   var CITY_DOOR = [0x3a2a1c, 0x2f3a2c, 0x4a3322, 0x33302b, 0x2c2a28], CITY_FRAME = [0xb9b3a2, 0x9c978a, 0xcdc6b4, 0x6a5a48];
-  function bareFront() { var c = window.CityMap122; return !!(c && c.live && c.BARE && c.BARE[c.live.key]); }
+  function bareFront(bid) { var c = window.CityMap122, q = c && c.live && c.BARE && c.BARE[c.live.key]; return q === true || !!(q && q[bid]); }      // (…or, by their ids, the houses it names)
   /** A house's colours, the same for every window in it: `hseed` is taken
    *  over a block of cells (see the caller), so a house rarely mixes two. */
   function paletteOf(hseed) {
     var j = (hseed * 2654435761) >>> 0;
-    if (bareFront()) return { sh: CITY_DOOR[j % CITY_DOOR.length], fr: CITY_FRAME[(j >>> 8) % CITY_FRAME.length], closed: 0, bare: true };
+    if (bareFront(hseed)) return { sh: CITY_DOOR[j % CITY_DOOR.length], fr: CITY_FRAME[(j >>> 8) % CITY_FRAME.length], closed: 0, bare: true };
     return { sh: SHUTTER[j % SHUTTER.length], fr: FRAME[(j >>> 8) % FRAME.length], closed: ((j >>> 16) % 100) };
   }
   /** `out`: +1 when the outside is across the edge, -1 when it is this side,
@@ -908,6 +925,9 @@
   // (round 113) the clay tiles re-measured with the base tile (see MATS): a
   // brown and a redder firing; the slates and the lichen-grey as they were
   var ROOF_LOOK = [null, 0x33383f, 0x42200f, 0x562412, 0x2c323a, 0x564a3e];
+  var PAN_LOOK = [null, 0x6a2a14, 0x47190c, 0x33302f, 0x5d2612, 0x3d2219];   // (round 122) pantiles: new and orange, old and brown, smothered blue-grey, mossed
+  var REED_LOOK = [0x3b3122, 0x2f281d, 0x46392a, 0x34301f];                   // …and thatch that has lain a while (`mapDef.rake122`): grey-brown, not new straw
+  function raked() { var g = window.game; return !!(g && g.mapDef && g.mapDef.rake122); }
   var _roofMats = {};
   // A HOUSE'S OWN FRONT (round 106). The houses of a block (`_buildBlock`) are
   // told apart by their walls as a street's are — brick of several firings,
@@ -941,8 +961,8 @@
     return _wallMats[mat.id + h] || (_wallMats[mat.id + h] = Object.assign({}, mat, { color: h }));
   }
   function roofLook(mat, bid) {
-    if (!mat || mat.id !== 'tile' || !bid) return mat;
-    var h = ROOF_LOOK[(bid * 2654435761 >>> 7) % ROOF_LOOK.length];
+    if (!mat || (mat.id !== 'tile' && mat.id !== 'pantile' && !(mat.id === 'thatch' && raked())) || !bid) return mat;
+    var LK = mat.id === 'tile' ? ROOF_LOOK : mat.id === 'thatch' ? REED_LOOK : PAN_LOOK, h = LK[(bid * 2654435761 >>> 7) % LK.length];
     if (!h) return mat;
     return _roofMats[h] || (_roofMats[h] = Object.assign({}, mat, { color: h }));
   }
@@ -990,7 +1010,7 @@
   function emitRoof(B, cx, y, cz, mat, shape, rank, dmg, seed) {
     var c = shade(mat, seed, dmg);
     var RISE = riseOf(mat);
-    var ov = (RISE > 1 ? 0.34 : 0.18) * S;     // thatch is laid with deep eaves
+    var ov = (RISE > 1 && mat.id !== 'pantile' ? 0.34 : 0.18) * S;     // thatch is laid with deep eaves
     var base = y + (rank || 0) * RISE;
     if (shape === R_FLAT) {
       B.box(cx, y + 0.12 * S, cz, T + ov, 0.24 * S, T + ov, 0, 0, 0, c.r, c.g, c.b);
@@ -1026,7 +1046,7 @@
     // the eaves (the lowest course, rank 0) a zinc gutter hangs on the slab's
     // end: its top, its front and its underside, six triangles an eave cell.
     // Not on thatch, which has none, nor on a roof that is coming down.
-    if (!(rank > 0) && RISE <= 1 && !(dmg > 0.2) && k117('gutters')) {
+    if (!(rank > 0) && (RISE <= 1 || mat.id === 'pantile') && !(dmg > 0.2) && k117('gutters')) {
       var gcp = T / len, gsp = RISE / len;
       var go = T * 0.5 + ov * 0.5 * gcp + 0.03 * S, gy = base - ov * 0.5 * gsp - 0.05 * S;
       var gc = hexc(0x3c4042, 1);
@@ -1093,7 +1113,7 @@
    * the cell — a crow-stepped gable, which is both what the grid can express
    * and what half of northern Europe actually builds.
    */
-  function emitGable(B, cx, yr, cz, mat, e, shape, rank, dmg, seed, rise) {
+  function emitGable(B, cx, yr, cz, mat, e, shape, rank, dmg, seed, rise, rake) {
     var c = shade(mat, seed, dmg, 0.97);
     var RISE = rise === undefined ? ROOF_RISE : rise;
     var d = EDGE_D[e];
@@ -1104,6 +1124,16 @@
       var sd = shape - 1;                     // the roof descends toward sd
       up = alongZ ? -EDGE_D[sd][1] : -EDGE_D[sd][0];
     }
+    // (round 122, `mapDef.rake122`) A STRAIGHT RAKE: the wall goes up under the tiles in one line, as a village house's does; the steps are a town's
+    if (rake) {
+      var sg = ridge ? [[-0.5, 0, 0, 0.5], [0, 0.5, 0.5, 0]] : [[-0.5, 0.5, up > 0 ? 0 : 1, up > 0 ? 1 : 0]];
+      for (var j = 0; j < sg.length; j++) for (var o2 = -1; o2 <= 1; o2 += 2) {
+        var q = sg[j], w = T * 0.5 + o2 * WALL_TH * 0.5, X = cx + d[0] * w, Z = cz + d[1] * w, y0 = yr + (rank + q[2]) * RISE, y1 = yr + (rank + q[3]) * RISE;
+        var p = function (u, yy) { return alongZ ? [X, yy, cz + u * T] : [cx + u * T, yy, Z]; };
+        B.quad(p(q[0], yr), p(q[1], yr), p(q[1], y1), p(q[0], y0), o2 * d[0], 0, o2 * d[1], c.r, c.g, c.b);
+      }
+      return;
+    }
     var N = 3;
     for (var k = 0; k < N; k++) {
       var f = (k + 0.5) / N;
@@ -1113,6 +1143,24 @@
       var off = (f - 0.5) * T;
       B.box(cx + (alongZ ? d[0] * T * 0.5 : off), yr + h * 0.5, cz + (alongZ ? off : d[1] * T * 0.5),
         alongZ ? WALL_TH : T / N, h, alongZ ? T / N : WALL_TH, 0, 0, 0, c.r, c.g, c.b);
+    }
+  }
+
+  /** (round 122, `mapDef.rake122`) What stands on the ridge of a house two cells deep, whose ridge runs between its cells: the ridge tiles, a stack at one end or at both, and in the gable under it
+   *  the window of the loft. (px, pz) is on the ridge beside the middle of the cell, `ends` the gable edges the roof stops at. */
+  function emitRidge122(B, px, y, yRidge, pz, alongX, ends, wm, rm, pal, seed, stack) {
+    var K = kitPieces(), c = shade(rm, seed + 5, 0, 1.06), hi = yRidge - y;
+    if (K && K.ridge && rm.id === 'pantile') B.mesh(K.ridge[0], px, yRidge + 0.03 * S, pz, alongX, T + 0.18 * S, S, S, c.r, c.g, c.b);
+    else B.box(px, yRidge + 0.06 * S, pz, alongX ? T + 0.18 * S : 0.26 * S, 0.14 * S, alongX ? 0.26 * S : T + 0.18 * S, 0, 0, 0, c.r, c.g, c.b);
+    for (var i = 0; i < ends.length; i++) {
+      var e = ends[i], d = EDGE_D[e], h = ((seed >>> 4) + i * 7) % 10;
+      if (h < 6 && stack && wm.ruin) emitChimney(B, px, yRidge, pz, e, wm, seed + e);
+      if (hi < 1.1 || (seed >>> 9) % 10 < 2) continue;
+      // the loft's window: its frame, its dark panes and the bars, each a face laid on the wall
+      var fr = hexc(pal.fr, 0.95), at = T * 0.5 + WALL_TH * 0.5, W0 = 0.27 * S, H0 = 0.30 * S, ym = y + Math.min(hi * 0.36, 0.62 * S);
+      var f = function (u0, u1, v0, v1, off, r, g, b) { var w = at + off, X = px + d[0] * w, Z = pz + d[1] * w, p = function (u, v) { return d[0] ? [X, ym + v, pz + u] : [px + u, ym + v, Z]; }; B.quad(p(u0, v0), p(u1, v0), p(u1, v1), p(u0, v1), d[0], 0, d[1], r, g, b); };
+      f(-W0, W0, -H0, H0, 0.012, fr.r, fr.g, fr.b); f(-W0 + 0.05 * S, W0 - 0.05 * S, -H0 + 0.05 * S, H0 - 0.05 * S, 0.018, 0.045, 0.052, 0.060);
+      f(-0.018 * S, 0.018 * S, -H0, H0, 0.024, fr.r, fr.g, fr.b); f(-W0, W0, 0.05 * S, 0.085 * S, 0.024, fr.r, fr.g, fr.b);
     }
   }
 
@@ -2761,7 +2809,7 @@
     B.reset(); Gl.reset();
     var x0 = c.cx * CHUNK, z0 = c.cz * CHUNK;
     var x1 = Math.min(G.GRID, x0 + CHUNK), z1 = Math.min(G.GRID, z0 + CHUNK);
-    var pieces = 0;
+    var pieces = 0, rake122 = !!(this.game && this.game.mapDef && this.game.mapDef.rake122);
     for (var gz = z0; gz < z1; gz++) for (var gx = x0; gx < x1; gx++) {
       if (!this.mask[gz * G.GRID + gx]) continue;
       if (this.skip118 && this.skip118[gz * G.GRID + gx]) continue;   // (round 118, `game.bunker118`) a bunker's cell: its model draws it (assets/bunker118.js)
@@ -2849,14 +2897,27 @@
             var ends = slopeX ? [0, 2] : [1, 3];
             for (var q = 0; q < 2; q++) {
               var ge = ends[q], gd = EDGE_D[ge];
-              if (this.roofMat(gx + gd[0], gz + gd[1], L)) continue;
+              if (this.roofMat(gx + gd[0], gz + gd[1], L)) {
+                // (round 122) …unless the roof there lies otherwise: between two unlike cells stood an open triangle one looked into the house through
+                if (rake122 && this.roofK[this.li(gx + gd[0], gz + gd[1], L)] !== this.roofK[i]) emitGable(B, cx, y + FLOOR_H, cz, roofLook(MATS[this.roofM[i]], this.bid[gz * G.GRID + gx]), ge, rsh, rrk, rdm, seed0 + ge * 7, riseOf(MATS[this.roofM[i]]), true);
+                continue;
+              }
               var gm = this.wallM[i * 4 + ge] || this.roofM[i];
-              emitGable(B, cx, y + FLOOR_H, cz, MATS[gm], ge, rsh, rrk, rdm, seed0 + ge * 7, riseOf(MATS[this.roofM[i]]));
+              emitGable(B, cx, y + FLOOR_H, cz, rake122 ? wallLook(MATS[gm], this.look[gz * G.GRID + gx]) : MATS[gm], ge, rsh, rrk, rdm, seed0 + ge * 7, riseOf(MATS[this.roofM[i]]), rake122);
               pieces++;
               // the chimney stack at one gable end of a masonry house's ridge
               if ((rsh === R_RIDGE_X || rsh === R_RIDGE_Z) && MATS[gm].ruin && rdm < 0.35
                   && ((((gx >> 3) * 31 + (gz >> 3) * 17) & 1) === q)) {
                 emitChimney(B, cx, y + FLOOR_H + (rrk + 0.5) * riseOf(MATS[this.roofM[i]]), cz, ge, MATS[gm], seed0 + ge);
+              }
+            }
+            // (round 122) two slopes that meet between two cells: one of the pair draws what stands on their ridge
+            if (rake122 && (rsh === R_SLOPE_N || rsh === R_SLOPE_E) && rdm < 0.35) {
+              var ud = EDGE_D[(rsh + 1) % 4], ux = gx + ud[0], uz = gz + ud[1], ui = this.inb(ux, uz, L) ? this.li(ux, uz, L) : -1;
+              if (ui >= 0 && this.roofM[ui] && (this.roofK[ui] & 7) === (rsh + 1) % 4 + 1 && this.roofK[ui] >> 3 === rrk) {
+                var re = [], rx = !slopeX, wq = 0;
+                for (q = 0; q < 2; q++) { gd = EDGE_D[ends[q]]; if (this.roofMat(gx + gd[0], gz + gd[1], L)) continue; re.push(ends[q]); wq = wq || this.wallM[i * 4 + ends[q]]; }
+                emitRidge122(B, cx + ud[0] * T * 0.5, y + FLOOR_H, y + FLOOR_H + (rrk + 1) * riseOf(MATS[this.roofM[i]]), cz + ud[1] * T * 0.5, rx, re, wallLook(MATS[wq || M_BRICK], this.look[gz * G.GRID + gx]), roofLook(MATS[this.roofM[i]], this.bid[gz * G.GRID + gx]), paletteOf(this.bid[gz * G.GRID + gx] || 1), (seed0 ^ (seed0 >>> 13)) >>> 0, L < 2);
               }
             }
           }
@@ -3996,7 +4057,7 @@
     F_STAIR: F_STAIR, F_RAMP: F_RAMP, F_LADDER: F_LADDER,
     P_SINGLE: P_SINGLE, P_LOW: P_LOW, P_HIGH: P_HIGH,
     M_WOOD: M_WOOD, M_PLANK: M_PLANK, M_THATCH: M_THATCH, M_BRICK: M_BRICK,
-    M_STONE: M_STONE, M_CONCRETE: M_CONCRETE, M_TILE: M_TILE, M_METAL: M_METAL, M_GLASS: M_GLASS,
+    M_STONE: M_STONE, M_CONCRETE: M_CONCRETE, M_TILE: M_TILE, M_METAL: M_METAL, M_GLASS: M_GLASS, M_PANTILE: M_PANTILE,
 
     /** Hand the module the game's internals. Idempotent. */
     install: function (deps) {

@@ -1417,7 +1417,7 @@
       else if (!S.id && run.t - S.t > X.LOOK_MAX) S = run.look = null;
       if (!S && !still) return null;
     }
-    if (!S) { var h = B && B.nextHouse ? B.nextHouse(g, a.team, e.x, e.z, e.r, q.cx, q.cz) : null; S = run.look = { uid: q.sq.uid, id: h ? h.id : 0, x: h ? h.cx : e.x, z: h ? h.cz : e.z, r: h ? Math.max(4, Math.max(h.w, h.d) * TILE / 2) : X.IN_R, t: run.t, inT: null }; g._looks122 = (g._looks122 || 0) + 1; }
+    if (!S) { var h = B && B.nextHouse ? B.nextHouse(g, a.team, e.x, e.z, e.r, q.cx, q.cz) : null; S = run.look = { uid: q.sq.uid, id: h ? h.id : 0, x: h ? h.cx : e.x, z: h ? h.cz : e.z, r: h ? Math.max(4, Math.max(h.w, h.d) * TILE / 2) : X.IN_R, t: run.t, inT: null }; g._goesIn122 = (g._goesIn122 || 0) + 1; }
     return { q: q, x: S.x, z: S.z, r: S.r, cover: still };
   }
   function able(r) { return !planted(r) && r.live.length > 2 && r.supp < 0.5 && !r.pinned && r.sq.state !== 'broken' && r.live.some(function (u) { return !u.def.vehicle; }); }
@@ -2401,23 +2401,34 @@
 
   // ---- drawing: the zone, the ghosts, the handles -------------------------------------------------------------------
   var ZFS = [
-    'varying vec3 vW; uniform vec4 uR[8]; uniform float uP[8]; uniform int uN; uniform vec3 uC; uniform float uPr; uniform float uOut;',
+    'varying vec3 vW; uniform vec4 uR[8]; uniform float uP[8]; uniform int uN; uniform vec3 uC; uniform float uPr; uniform float uOut; uniform vec2 uF; uniform float uIn;',
     'float box(vec2 p, vec4 r) { vec2 c = (r.xy + r.zw) * 0.5, h = (r.zw - r.xy) * 0.5, d = abs(p - c) - h; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }',
     'void main() { float d = 1e6, pr = 1e6; for (int i = 0; i < 8; i++) { if (i >= uN) break; float b = box(vW.xz, uR[i]); d = min(d, b); if (uP[i] > 0.5) pr = min(pr, b); }',
     '  float w = max(fwidth(vW.x) + fwidth(vW.z), 1e-5) * 0.7 * uPr; float edge = 1.0 - smoothstep(1.1, 2.4, abs(d) / w);',
-    '  float outA = 0.44 * smoothstep(0.0, 5.0, d) + 0.10 * step(0.0, d);',
+    '  float rim = max(abs(vW.x), abs(vW.z)), own = uIn < 0.0 ? 1.0 : smoothstep(uIn - max(fwidth(rim), 1e-5), uIn, rim);',      // (the strips past the edge lie over one another by a row of cells: each darkens its own ground only, and a pixel's width into the last, or the seam shows as a bright thread)
+    '  float outA = (0.44 * smoothstep(0.0, 5.0, d) + 0.10 * step(0.0, d)) * own * (1.0 - smoothstep(0.0, uF.y, rim - uF.x));',      // (past the edge of the sheet it thins out to nothing)
     '  float glow = d < 0.0 ? 0.20 * exp(d / 2.6) : 0.0;',
     '  float hat = pr < 0.0 ? 0.075 * smoothstep(0.42, 0.5, abs(fract((vW.x + vW.z) / 5.0) - 0.5)) : 0.0;',
     '  if (d > 0.0) gl_FragColor = vec4(mix(vec3(0.02, 0.03, 0.035), uC * 1.25, edge), max(outA * uOut, edge * 0.95));',
     '  else gl_FragColor = vec4(uC * 1.2, max(edge * 0.95, 0.055 + glow + hat)); }',
   ].join('\n');
+  /** (CITY-B, 25 Dec) ON THE WATER, NOT UNDER IT: the ground of a river is its bed, and the bed drawn over the water at a flat angle came through it in every other pixel, a net over the whole Rhine. So what lies under the
+   *  water is lifted to a hand over its waves. And where a map has country past its edge (`CityMap122.past`) the dark goes on over it and thins out, or it ends at the old edge like a table top. */
   function zoneMesh(g, rects) {
-    var u = { uR: { value: [] }, uP: { value: [] }, uN: { value: Math.min(8, rects.length) }, uC: { value: new THREE.Color(g.teamColorHex(V.T)) }, uPr: { value: g.renderer.getPixelRatio() }, uOut: { value: D.stencil(g) ? 0 : 1 } };
+    var tr = g.terrain, half = cellCenter(0), past = g.structures && g.structures.lod122 && g.structures.lod122.edge;
+    var u = { uR: { value: [] }, uP: { value: [] }, uN: { value: Math.min(8, rects.length) }, uC: { value: new THREE.Color(g.teamColorHex(V.T)) }, uPr: { value: g.renderer.getPixelRatio() }, uOut: { value: D.stencil(g) ? 0 : 1 }, uW: { value: tr._hasWater ? tr.waterY + 0.07 : -1e9 }, uF: { value: new THREE.Vector2(-half, 33) }, uIn: { value: -1 } };
     for (var i = 0; i < 8; i++) { var r = rects[i]; u.uR.value.push(r ? new THREE.Vector4(r.x0, r.z0, r.x1, r.z1) : new THREE.Vector4(0, 0, 0, 0)); u.uP.value.push(r && r.prep ? 1 : 0); }
     var m = new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, extensions: { derivatives: true }, fragmentShader: ZFS,
-      vertexShader: 'varying vec3 vW; void main() { vW = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }' });
+      vertexShader: 'varying vec3 vW; uniform float uW; void main() { vW = (modelMatrix * vec4(position, 1.0)).xyz; vW.y = max(vW.y, uW); gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0); }' });
     m.toneMapped = false;
-    var q = new THREE.Mesh(g.terrain.mesh.geometry, m); q.position.copy(g.terrain.mesh.position); q.frustumCulled = false; q.renderOrder = 1; q.name = 'zone122'; return q;
+    var q = new THREE.Mesh(g.terrain.mesh.geometry, m); q.position.copy(g.terrain.mesh.position); q.frustumCulled = false; q.renderOrder = 1; q.name = 'zone122';
+    if (past && past.on) {
+      var strips = past.on.children.filter(function (o) { return o.name === 'near' || o.name === 'plain'; }), out = -half;      // how far out the near strip reaches: there the plain one begins
+      strips.forEach(function (o) { if (o.name !== 'near') return; if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); var b = o.geometry.boundingBox; out = Math.max(out, -b.min.x, b.max.x, -b.min.z, b.max.z); });
+      var own = function (from) { var c = m.clone(); c.uniforms = Object.assign({}, u, { uIn: { value: from } }); c.toneMapped = false; return c; }, mats = { near: own(-half), plain: own(out) };      // (the same uniforms, but for where each begins)
+      strips.forEach(function (o) { var p = new THREE.Mesh(o.geometry, mats[o.name]); p.position.copy(q.position).negate(); p.renderOrder = 1; p.name = 'zone122 past'; q.add(p); });
+    }
+    return q;
   }
   D.noStencil = true;          // (19:30 UTC 24 Dec) NOT YET SEEN IN A PAGE: the ground pass alone shades until the captures are judged; false = the volume
   /** Has the canvas a stencil to count in? */
@@ -2544,7 +2555,7 @@
     var v = V; if (!v) return;
     V = null; v.off.forEach(function (f) { f(); });
     if (v.shade) { v.g.scene.remove(v.shade); v.shade.children.forEach(function (o) { o.geometry.dispose(); o.material.dispose(); }); }
-    if (v.zone) { v.g.scene.remove(v.zone); v.zone.material.dispose(); }   // (its geometry is the terrain's own: never disposed here)
+    if (v.zone) { v.g.scene.remove(v.zone); v.zone.material.dispose(); v.zone.children.forEach(function (o) { o.material.dispose(); }); }   // (its geometry is the terrain's own: never disposed here)
     if (GB) { GB.a.hide(); GB.b.hide(); }
     if (v.mode === 'phase') { v.g.losEnabled = v.losWas; D.counters(v.g, D.countersWanted() !== false && (begun === true || v.tacWas)); }
     v.box.innerHTML = ''; v.marksBox.innerHTML = ''; v.tip.style.display = 'none';

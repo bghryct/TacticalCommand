@@ -165,6 +165,12 @@
     });
     return n;
   }
+  /** WHAT LIES IN HIS OWN START ZONES IS THE ATTACKER'S FROM THE FIRST MINUTE. The maps leave it to nobody, and on the landing ground at Groesbeek an attack that
+   *  never left its start line had three objectives of seven, which was a foothold. `a`: who attacks, or 0; `near` as above. */
+  function his(F, Z, a, near) {
+    if (a) F.forEach(function (o) { if (!o.own && (Z[a] || []).some(function (r) { return o.x >= r.x0 - near && o.x <= r.x1 + near && o.z >= r.z0 - near && o.z <= r.z1 + near; })) o.own = a; });
+    return F.map(function (o) { return o.own; });
+  }
   /** THE GROUND BEFORE ANYBODY IS ON IT, for the briefing's plan: { n: cells across, city, name, F: [{tag, name, x, z, own}], Z: { 1: [rect],
    *  2: [rect] } or null }, in cells of the map. The start zones are known here only for the battle the map was made for (`hist122`); in any other
    *  the mission works them out on the ground, and the plan leaves them off and says so. Null without a map. */
@@ -193,6 +199,7 @@
       var far = function (rs, o) { var m = 1e9; rs.forEach(function (r) { var dx = Math.max(r.x0 - o.x, 0, o.x - r.x1), dz = Math.max(r.z0 - o.z, 0, o.z - r.z1); m = Math.min(m, Math.sqrt(dx * dx + dz * dz) * 1.5); }); return m; };
       if (type !== 'ambush') F.forEach(function (o) { var dd = far(Z[d], o), da = far(Z[a], o); o.own = type === 'laststand' ? (dd < 4 ? d : a) : dd < 1 || dd < da * 0.8 ? d : 0; });      // as `Missions122` has it
       if (share(b, F, Z, type)) yields(F, Z, 1);
+      his(F, Z, type === 'ambush' ? 0 : a, 1);
     } else if (a) F.forEach(function (o) { o.own = d; });
     return { n: n, city: M.city122, name: M.name, F: F, Z: Z, rule: a ? ruleOf(kindOf(b, H), F, d) : null };
   }
@@ -216,10 +223,12 @@
   function lines(g, b) {
     var m = g.mission122; if (!m) return;
     var F = m.objectives.filter(function (o) { return o.kind === 'flag'; }), was = F.map(function (o) { return o.own; }), d = share(b, F, m.zones, m.type), left;
-    if (!F.some(function (o, i) { return o.own !== was[i]; })) return;
-    yields(F, m.zones, 1.5);
-    left = F.filter(function (o) { return o.own === d; });
-    if (d && m.rules.kind === 'take') m.rules.need = Math.max(1, Math.min(left.length, Math.ceil(left.length * (m.rules.share || 0.6))));
+    if (F.some(function (o, i) { return o.own !== was[i]; })) {
+      yields(F, m.zones, 1.5);
+      left = F.filter(function (o) { return o.own === d; });
+      if (d && m.rules.kind === 'take') m.rules.need = Math.max(1, Math.min(left.length, Math.ceil(left.length * (m.rules.share || 0.6))));
+    }
+    his(F, m.zones, m.type === 'ambush' ? 0 : b.att, 1.5);
   }
 
   /** The armies' own guns (`Op122.GUNS`) stand in the game's table only while one of these battles lasts: the panel, the computer's fire
@@ -685,7 +694,7 @@
   /** What the player can do about it: { word, ask, by }, or null when there is nowhere to go. */
   function offer(st, b, g) {
     var me = st.player, N = A().get(st.op).N, low = A().placeOf(st, b).name.replace(/^The /, 'the '), w, n = (groundOf(g) || [0, 0])[me - 1];
-    if (b.att === me) return { word: 'Break off the attack', how: 'broken off', ask: n >= A().FOOT ? 'The attack stops where it stands. The ' + n + ' objectives we hold stay ours, and the fight goes on tomorrow.' : 'The attack stops. We hold too little to stay, and go back to where we started.' };
+    if (b.att === me) return { word: 'Break off the attack', how: 'broken off', ask: n >= A().FOOT ? 'The attack stops where it stands. The ' + n + ' objectives we hold stay ours, and the fight goes on tomorrow.' : 'The attack stops. We have taken too little to stay, and go back to where we started.' };
     w = A().way(st, b.node, me);
     if (!w) return null;
     return { word: 'Pull out', how: 'pulled out', ask: 'We leave ' + low + ' to them and fall back to ' + N[w.to].name.replace(/^The /, 'the ') + (w.boats ? ', over the river, without our vehicles and guns.' : '.') };
@@ -735,10 +744,10 @@
   /** `r.by` ends it, by `r.how`. The words are for the report. */
   function over(g, r) {
     var q = L.on, st = q.st, b = A().battle(st, q.id), m = g.mission122 || {}, ms = m.st || {}, M = W.Missions122, s = r.by, e = s === 1 ? 2 : 1, mine = s === st.player, out = r.how === 'pulled out' || r.how === 'gave in',
-      team = out ? e : r.got >= A().FOOT ? 0 : e, place = A().placeOf(st, b).name.replace(/^The /, 'the '), got = r.got === 1 ? 'one objective' : r.got + ' of its ' + A().OBJ + ' objectives', who = mine ? 'We' : 'They', why;
+      team = out ? e : r.got >= A().FOOT ? 0 : e, place = A().placeOf(st, b).name.replace(/^The /, 'the '), got = r.got === 1 ? 'one objective' : r.got + ' of its ' + A().OBJ + ' objectives', who = mine ? 'We' : 'They', took = team && !b.g0[s - 1] ? ' have taken ' : ' hold ', why;
     why = r.how === 'pulled out' ? (mine ? 'We have pulled out of ' + place + '.' : 'They have had enough, and are pulling out of ' + place + '.')
       : r.how === 'gave in' ? 'With no way out and hardly a man left, they have laid down their arms.'
-      : (r.how === 'run down' ? 'Their attack has run down: it has not come on for eight minutes.' : who + ' have broken off the attack' + (r.back && r.back.to === 'start' && r.back.end !== 'let go' ? ' and gone back to where they started.' : '.')) + (r.got ? ' ' + who + ' hold ' + got + (team ? ', too little to stay on.' : ' tonight.') : ' It took nothing.');
+      : (r.how === 'run down' ? 'Their attack has run down: it has not come on for eight minutes.' : who + ' have broken off the attack' + (r.back && r.back.to === 'start' && r.back.end !== 'let go' ? ' and gone back to where they started.' : '.')) + (r.got ? ' ' + who + took + got + (team ? ', too little to stay on.' : ' tonight.') : ' It took nothing.');
     g.battleOver = true;
     g.battleResult = { team: team, how: r.how, by: s, gone: out ? s : 0, why: why, mission: m.type, clock: g.battleClock || 0, score: Object.assign({}, g.vpScore), str: M && M.power ? { 1: M.power(g, 1), 2: M.power(g, 2) } : null, str0: ms.str0, back: r.back ? { t: r.back.t, end: r.back.end, to: r.back.to, up: r.back.up } : null };
     if (m.log) m.log.push({ t: +(g.battleClock || 0).toFixed(1), ev: 'day ends', by: s, how: r.how, got: r.got, end: r.back ? r.back.end : 'at once' });
@@ -805,12 +814,15 @@
 
   /** THE GROUND NOW, in the campaign's seven objectives: [ours, theirs]. A map gives the attacker some of its flags from the start (his side of the
    *  line), so what counts is what he has taken of the rest since, or lost of his own. What nobody holds is still the defender's. Null without flags. */
+  /** …and what he started with is no foothold: on the first day it takes two that were not his in the morning (`FOOT`). Then he holds what has his colour on the
+   *  field; before that only what he has taken. */
   function groundOf(g) {
-    var q = L.on, b = A().battle(q.st, q.id), O = A().OBJ, a = b.att || b.first, n = { 0: 0, 1: 0, 2: 0 }, all, x, a0 = b.g0[a - 1], k;
+    var q = L.on, b = A().battle(q.st, q.id), O = A().OBJ, a = b.att || b.first, n = { 0: 0, 1: 0, 2: 0 }, all, x, a0 = b.g0[a - 1], k, took;
     (g.victoryPoints || []).forEach(function (v) { n[v.owner === 1 || v.owner === 2 ? v.owner : 0]++; });
     all = n[0] + n[1] + n[2]; x = n[a];
     if (!all) return null;
-    k = !b.att || q.n0 == null ? O * x / all : x >= q.n0 ? a0 + (O - a0) * (x - q.n0) / Math.max(1, all - q.n0) : a0 * x / q.n0;
+    took = O * (x - (q.n0 || 0)) / all;
+    k = !b.att || q.n0 == null ? O * x / all : !a0 ? (Math.round(took) >= A().FOOT ? O * x / all : Math.max(0, took)) : x >= q.n0 ? a0 + (O - a0) * (x - q.n0) / Math.max(1, all - q.n0) : a0 * x / q.n0;
     k = Math.round(k);
     return a === 1 ? [k, O - k] : [O - k, k];
   }
@@ -947,5 +959,5 @@
     return true;
   }
 
-  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, quit: quit, again: again, leaveOff: leaveOff, ends: ends, parted: parted, rims: rims, letOut: letOut, pieces: pieces, ruleOf: ruleOf, kindOf: kindOf, indoors: indoors, wings: wings, attack: attack, gridN: gridN, cell: function (i) { return L.G.cellCenter(i); }, backward: backward, DAY: DAY, asTheyAre: asTheyAre, LOAD: LOAD, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, bridge: bridge, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
+  W.OpLive122 = { install: install, open: open, resume: resume, load: load, save: save, fight: fight, result: result, verdict: verdict, after: after, quit: quit, again: again, leaveOff: leaveOff, ends: ends, parted: parted, rims: rims, letOut: letOut, pieces: pieces, ruleOf: ruleOf, kindOf: kindOf, his: his, indoors: indoors, wings: wings, attack: attack, gridN: gridN, cell: function (i) { return L.G.cellCenter(i); }, backward: backward, DAY: DAY, asTheyAre: asTheyAre, LOAD: LOAD, tally: tally, plan: plan, share: share, deploy: deploy, groupsFor: groupsFor, mapFor: mapFor, bridge: bridge, row: row, pick: pick, button: button, on: on, get state() { return L.on; }, get maps() { return L.G ? L.G.MAPS : []; } };
 })();

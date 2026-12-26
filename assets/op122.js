@@ -842,7 +842,7 @@
     // THE GROUND
     if (falls) {
       var B = null; for (var k in X.B) if (X.B[k].guard === n) lose(st, k, d, r, out);
-      b.sides[d].forEach(function (gid) { if (here(st, gid)) retreat(st, gid, n, out); });
+      b.sides[d].forEach(function (gid) { if (here(st, gid) && st.groups[gid].at === n) retreat(st, gid, n, out); });   // (whoever came to a meeting from elsewhere is still there)
       enter(st, b, a);
       take(st, n, a, 0);
       out.head = cap(people(X.D, a)) + ' took ' + low(placeOf(st, b).name) + '.'; tell(st, 'field', a, n, out.head); out.text.unshift(out.head);
@@ -868,7 +868,7 @@
       var gone = cap(X.B[k3].name) + ' went up in the fighting.'; tell(st, 'blown', d, n, gone, { bridge: k3 }); out.text.push(gone);
     }
     b.sides[1].concat(b.sides[2]).forEach(function (gid) { bury(st, gid); if (here(st, gid) && !squadsOf(st.groups[gid].force).length) dissolve(st, gid, 'destroyed'); });
-    st.battles.forEach(function (q) { anew(st, q); });          // the other fights of the day feel it at once, and their pages show it
+    st.battles.slice().forEach(function (q) { var off = missing(st, q); if (off) out.text.push(off); else anew(st, q); });          // the other fights of the day feel it at once, and their pages show it
     return out;
   }
   function adj(D, s) { return D.sides[s].label || D.sides[s].name; }
@@ -882,10 +882,27 @@
     var n = nationOf(D, G, q.t), N = (D.names || {})[n] || {}, rank = String(q.lead || '').split(' ')[0], officer = [].concat(N.company || [], N.platoon || [], N.troop || []).indexOf(rank) >= 0;
     return ((D.medals || {})[n] || []).map(function (m) { return typeof m === 'string' ? m : m[officer ? 1 : 0]; });
   }
-  /** The attackers move up: the lead, and whatever is on wheels. The rest go back to the start line. */
+  /** Two fights on one day: a battlegroup that goes out to attack may have to hold its own ground too. Is `gid` still wanted where it stands? */
+  function wanted(st, gid) { var n = st.groups[gid].at; return st.battles.some(function (q) { return !q.done && q.node === n && (q.sides[1].indexOf(gid) >= 0 || q.sides[2].indexOf(gid) >= 0); }); }
+  /** Who can no longer come to a fight that is still to be fought: he is no more, or he has been thrown out of the ground he was to attack from. With no attacker
+   *  left the attack is off, and the battle with it (the sentence that says so). */
+  function missing(st, b) {
+    if (b.done || !b.att) return '';
+    var a = b.att, n = b.node, say, was = b.sides[a].length + b.sides[foe(a)].length, on = b.sides[a].filter(function (id) { var g = st.groups[id]; return here(st, id) && (g.at === n || !b.from[id] || g.at === b.from[id]); }), def = b.sides[foe(a)].filter(function (id) { return here(st, id); });
+    if (!on.length) {
+      st.battles.splice(st.battles.indexOf(b), 1);
+      say = cap(people(of(st).D, a)) + ' called off the attack on ' + low(placeOf(st, b).name) + ': the ground it was to start from is lost.'; tell(st, 'off', a, n, say);
+      return say;
+    }
+    if (!def.length) def = b.sides[foe(a)];
+    if (on.length + def.length === was) return '';
+    b.sides[a] = on; b.sides[foe(a)] = def; b.lead = { 1: b.sides[1][0], 2: b.sides[2][0] }; b.odds = weigh(st, b);
+    return '';
+  }
+  /** The attackers move up: the lead, and whatever is on wheels. The rest go back to the start line, and so does whoever has his own ground to hold today. */
   function enter(st, b, a) {
-    var X = of(st);
-    b.sides[a].forEach(function (gid, i) { var g = st.groups[gid]; if (!here(st, gid) || g.at === b.node) return; if (i === 0 || (i < ACTIVE && X.G[gid].motor && !b.boats)) { g.came = g.at; g.at = b.node; g.dug = 0; if (b.done.falls && X.G[gid].motor) g.on = true; } });
+    var X = of(st), go = b.sides[a].filter(function (gid) { return here(st, gid) && !(st.groups[gid].at !== b.node && wanted(st, gid)); });
+    go.forEach(function (gid) { var g = st.groups[gid], i = gid === go[0] ? 0 : b.sides[a].indexOf(gid); if (g.at === b.node) return; if (i === 0 || (i < ACTIVE && X.G[gid].motor && !b.boats)) { g.came = g.at; g.at = b.node; g.dug = 0; if (b.done.falls && X.G[gid].motor) g.on = true; } });
     b.sides[a].forEach(function (gid) { if (b.done.falls && here(st, gid) && st.groups[gid].at === b.node && (X.G[gid].motor || X.G[gid].dash)) st.groups[gid].on = true; });
   }
   /** THE CHARGES on a bridge that side `s` holds: true or false is the order (and the answer), without `want` it only asks. 'ban': his own command
@@ -932,8 +949,9 @@
     men -= menIn(f); guns -= hullsIn(f);
     lost = [men > 0 ? men + (men === 1 ? ' man' : ' men') : '', guns > 0 ? guns + (guns === 1 ? ' vehicle or gun' : ' vehicles and guns') : ''].filter(Boolean).join(' and ');
     g.came = n; g.at = w.to; g.dug = 0; g.on = false; bury(st, gid);
-    tell(st, 'back', G.side, w.to, cap(un(G)) + ' fell back to ' + low(X.N[w.to].name) + (lost ? ', leaving ' + lost + ' behind.' : '.'), { group: gid });
-    if (out) out.text.push(cap(un(G)) + ' fell back to ' + low(X.N[w.to].name) + '.');
+    lost = cap(un(G)) + ' fell back to ' + low(X.N[w.to].name) + (lost ? ', leaving ' + lost + ' behind.' : '.');   // the evening's report and the morning's news say the same
+    tell(st, 'back', G.side, w.to, lost, { group: gid });
+    if (out) out.text.push(lost);
   }
   function dissolve(st, gid, how, out) {
     var X = of(st), g = st.groups[gid], n = g.at;

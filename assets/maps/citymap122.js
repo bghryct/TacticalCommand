@@ -532,7 +532,7 @@
   // changes level. The mesh carries position, normal and colour, and wears the buildings' own material.
   var WL = { brick: [0, 0x6a2412, 0x521a0e, 0x5e2a16, 0xd9cdb2, 0xcfb58a, 0xd6cfc0, 0xbdb3a0, 0xd2a593], stone: [0, 0xc9bd9c, 0xa9a394, 0xb9ad93, 0xd7cfb9, 0x8f8a7e],
              wood: [0, 0x75583a, 0x5f4a33, 0xcdbf9f], plank: [0, 0x5f4a2e, 0x4e3c25, 0x6a5537] };
-  var RL = [0, 0x33383f, 0x42200f, 0x562412, 0x2c323a, 0x564a3e];
+  var RL = [0, 0x33383f, 0x42200f, 0x562412, 0x2c323a, 0x564a3e], PL = [0, 0x6a2a14, 0x47190c, 0x33302f, 0x5d2612, 0x3d2219], TL = [0x3b3122, 0x2f281d, 0x46392a, 0x34301f];      // (PL: `PAN_LOOK`, TL: `REED_LOOK`)
   function FB() { this.cap = 4096; this.p = new Float32Array(this.cap * 3); this.q = new Float32Array(this.cap * 3); this.c = new Float32Array(this.cap * 3); this.w = new Uint8Array(this.cap * 4); this.ix = new Uint32Array(this.cap * 2); this.n = 0; this.ni = 0; }
   FB.prototype.need = function (k) {
     if (this.n + k <= this.cap) return; while (this.n + k > this.cap) this.cap *= 2;
@@ -767,7 +767,8 @@
   };
   CM._farRoof = function (S, B, gx, gz, i, L, X, Z, y, wM) {
     var M = window.Structures, G = GRID, T2 = TILE * 0.5, mt = M.MATS[S.roofM[i]], sh = S.roofK[i] & 7, rk = S.roofK[i] >> 3, dm = 1 - S.roofH[i] / 255, RI = mt.rise === undefined ? M.ROOF_RISE : mt.rise, h = mt.color, bid = S.bid[gz * G + gx], b = y + rk * RI;
-    if (mt.id === 'tile' && bid) { var z = RL[(bid * 2654435761 >>> 7) % RL.length]; if (z) h = z; }
+    if ((mt.id === 'tile' || mt.id === 'pantile') && bid) { var LK = mt.id === 'tile' ? RL : PL, z = LK[(bid * 2654435761 >>> 7) % LK.length]; if (z) h = z; }
+    else if (mt.id === 'thatch' && bid && window.game && window.game.mapDef && window.game.mapDef.rake122) h = TL[(bid * 2654435761 >>> 7) % TL.length];
     var c = hx(h, 1 - dm * 0.55), r = c[0], g = c[1], bl = c[2], x0 = X - T2, x1 = X + T2, z0 = Z - T2, z1 = Z + T2, t = b + RI, nl = Math.hypot(1, RI / TILE), ny = 1 / nl, ns = RI / TILE / nl;
     if (sh === M.R_FLAT) { B.flat(x0, z0, x1, z1, y + 0.24 * M.S, r * 0.5, g * 0.5, bl * 0.5); return; }
     if (sh === 1) B.quad(x0, t, z1, x1, t, z1, x1, b, z0, x0, b, z0, 0, ny, -ns, r, g, bl);

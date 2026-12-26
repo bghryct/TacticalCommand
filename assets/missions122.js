@@ -955,7 +955,52 @@
       .replace(/\{ops\}/g, WORDS[m.objectives.filter(function (o) { return o.kind === 'op'; }).length] || 'Several')
       .replace(/\{lines\}/g, WORDS[(m.lines || []).length] || 'Three').replace(/\{target\}/g, tgt).replace(/\{Target\}/g, tgt.charAt(0).toUpperCase() + tgt.slice(1));
   }
-  /** The orders for side T: two or three lines, then how it wins. */
+  /** WHO HAS THE HARDER TASK, and why: `who` 'att', 'def' or '' (neither). Said on the setup screen and in the orders (main, 25 Dec: "the briefing must say plainly who has the
+   *  harder task and what counts as winning for each side"). The ratios are the planning ones (3 to 1 against a prepared position, 2.5 to 1 against a hasty one, even numbers for a
+   *  counter-attack that goes in at once); the rest is what 239 recorded battles gave (ACCEPTANCE.md, "Engagements"). */
+  var HARDER = {
+    meeting: { who: '', why: 'Neither is dug in. Whoever has the key ground first makes the other come at him over open ground.' },
+    assault: { who: 'att', why: 'Men dug in are worth three in the open: it takes three to one where the attack goes in.' },
+    hasty: { who: 'att', why: 'It takes two and a half to one where the attack goes in, and more with every minute the others dig.' },
+    recon: { who: 'att', why: 'Whoever is seen first is shot at first, and what was seen has to be carried home.' },
+    delay: { who: 'def', why: 'Holding is easy for a while. Breaking off under fire is what costs men.' },
+    counter: { who: '', why: 'For the first ten minutes even numbers are enough for the attack. After that the men on the position have dug in.' },
+    breakthrough: { who: 'att', why: 'It takes three to one on the narrow front, and something left to go through the hole.' },
+    ambush: { who: 'def', why: 'The first minute belongs to the ambush. Getting away afterwards does not.' },
+    relief: { who: 'att', why: 'The ring expects it, and it has to be broken against the clock.' },
+    breakout: { who: 'att', why: 'Every way out is watched, and nobody brings up more men.' },
+    crossing: { who: 'att', why: 'It takes three to one, and nobody has cover on the water.' },
+    urban: { who: 'att', why: 'Nothing is harder to take than houses: three to one at the least where the attack goes in, and it takes time.' },
+    laststand: { who: 'def', why: 'The garrison has nowhere to go and nobody is coming before the time is up.' },
+    raid: { who: 'att', why: 'A few men go in against a whole position, and they have to come out again.' },
+    armour: { who: 'att', even: 'Neither waits for the other. Whoever sees first and shoots from cover has it.', why: 'The tanks that come on are seen first. The others wait hull-down.' },
+  };
+  function harder(type, mine, sym) {      // `mine`: this side has the move
+    var h = HARDER[type], who = h && (sym ? '' : h.who);
+    return !h ? null : { yours: who ? (who === 'att') === !!mine : null, why: sym && h.even ? h.even : h.why };
+  }
+  /** How the OTHER side wins, as side T is told it. */
+  function theirLine(T) {
+    var m = M();
+    if (!m) return '';
+    var r = m.rules, a = T === m.at, k = placeName(m.objectives[0]), c = mins(m.clock), hm = Math.round((r.holdS || 0) / 60 * 10) / 10;
+    switch (r.kind) {
+      case 'seconds': case 'armour': return 'They win the same way.';
+      case 'take': {
+        var th = m.objectives.filter(function (o) { return o.own === m.dt; }).length || m.objectives.length;
+        return a ? 'They win if you have not done it when the ' + c + ' are up.' : 'They win by holding ' + (r.key ? (r.need > 1 ? k + ' and ' + (r.need - 1) + ' more of the ' : k + ', of the ') : r.need + ' of the ') + th + ' at once for ' + hm + ' minutes.';
+      }
+      case 'keep': return a ? 'They win if ' + k + ' is still theirs when the ' + c + ' are up.' : 'They win by taking ' + k + ' and holding it for ' + r.holdS + ' seconds.';
+      case 'exit': return a ? 'They win if fewer get away.' : 'They win by getting ' + Math.round(r.frac * 100) + '% of their force off the ' + dirName(m, m.at) + ' edge.';
+      case 'column': return a ? 'They win by stopping more than half of it' + (r.stay ? '.' : ' and getting away themselves.') : 'They win by getting half the column off the ' + dirName(m, m.at) + ' edge.';
+      case 'delay': return a ? 'They win if you have not, and half their force is still in being.' : 'They win by reaching your last position before that, or by catching half your force.';
+      case 'recon': return a ? 'They win if you go home without it, or do not go home.' : 'They win by finding two fifths of your position and getting home with it.';
+      case 'link': return a ? 'They win if the pocket is still shut, or finished, by then.' : 'They win when the relief has stood with the pocket for a minute.';
+      case 'raid': return a ? 'They win if it still stands by then, or if you do not get home.' : 'They win by destroying it and getting half their party home.';
+    }
+    return '';
+  }
+  /** The orders for side T: two or three lines, who has the harder task, then how each side wins. */
   function briefing(T) {
     var m = M();
     if (!m || !m.roles[T]) return [];
@@ -963,7 +1008,8 @@
     var md = A.game.mapDef, b = md && md.brief;
     // on the map's own battle its own orders come first, for the side they were written to
     if (m.hist && b && b.mission && (b.player || 1) === T) l.unshift(b.mission);
-    return l.slice(0, 3).concat([winLine(T)]);
+    var hd = harder(m.type, T === m.at, m.at === 0 || !m.attacker);
+    return l.slice(0, 2).concat([(hd.yours == null ? 'Neither side has the harder task. ' : hd.yours ? 'You have the harder task. ' : 'They have the harder task. ') + hd.why, winLine(T) + ' ' + theirLine(T)]);
   }
   /** How side T wins, in a sentence. */
   function winLine(T) {
@@ -1044,7 +1090,9 @@
       var k = ASKS[t.id], me = c.attacker && c.attacker !== pt ? 1 : 0, fs = st.sides && st.sides[pt === 1 ? 2 : 1];
       // (a computer's attack is brought up to its odds, `echelon`, unless its force was chosen here)
       var more = me === 1 && ODDS[t.id] > 1 && !(fs && fs.mode && fs.mode !== 'map');
-      h += '<div class="m122-k">' + (k.length < 2 ? '<u>Both sides</u><span>' + esc(k[0]) + '</span>' : '<u>You</u><span>' + esc(k[me]) + '</span><u>They</u><span>' + esc(k[1 - me]) + (more ? ' <em>They may come in more men than are listed below.</em>' : '') + '</span>') + '</div>';
+      h += '<div class="m122-k">' + (k.length < 2 ? '<u>Both sides</u><span>' + esc(k[0]) + '</span>' : '<u>You</u><span>' + esc(k[me]) + '</span><u>They</u><span>' + esc(k[1 - me]) + (more ? ' <em>They may come in more men than are listed below.</em>' : '') + '</span>');
+      var hd = harder(t.id, !me, k.length < 2 && !c.attacker);
+      h += '<u>Harder</u><span>' + (hd.yours == null ? 'For neither. ' : hd.yours ? '<b>For you.</b> ' : '<b>For them.</b> ') + esc(hd.why) + '</span></div>';
     } else h += '<div class="m122-s"><b>Standard battle</b><span>No orders: both sides fight for the objectives on the clock, as always. Choose a kind of battle and who attacks, and each side gets a task, its own ground to deploy on and its own way to win.' + (own ? ' <em>Underlined: what happened here (' + esc(own.name.toLowerCase()) + ').</em>' : '') + '</span></div>';
     return h + '</div>';
   }
@@ -1080,7 +1128,7 @@
       '.m122-s span{flex:1 1 320px;min-width:0}',
       '.m122 i.std{margin-right:7px}',
       '.m122-k{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 10px;margin-top:6px;font-size:12px;line-height:1.4;color:#b9c7d3}',
-      '.m122-k u{text-decoration:none;color:#c8a060}',
+      '.m122-k u{text-decoration:none;color:#c8a060}.m122-k b{font-weight:600;color:#e8dcc4}',
       '.m122-k em,.m122-s span em{font:inherit;font-style:normal;color:#c8a060;margin-left:0;letter-spacing:0}',
       'body.ui117.u7m #bsetup .m122 .m122-t i{padding:5px 6px}body.ui117.u7m #bsetup .m122 .m122-t i.his{box-shadow:inset 0 -3px 0 var(--u7-khaki)}',
       'body.ui117.u7m #bsetup .m122-s span em,body.ui117.u7m #bsetup .m122-k em{font:inherit;color:var(--u7-khaki)}',
@@ -1365,6 +1413,19 @@
     }
     return '';
   }
+  /** (`meetEnd122`) A MEETING IS OVER WHEN ONE SIDE HAS HAD ENOUGH. The general rules count who holds the field to the end of the clock, and both sides have orders to attack: at Village (seed 401, 25 Dec) one of them was
+   *  down to two fifths after eight minutes, and the battle went on for thirty-two more with nobody left to fight it. A computer's side under two fifths of what it came with, against half as much again, and not on the
+   *  key ground, has lost the encounter: it goes back the way it came (`doMeet`), and after a minute with nothing in its hands, or four with something, it is over. The player's own side goes on as long as he likes. */
+  function meetOver(game, m, st, now) {
+    var k = m.objectives[0], kv = k && k.kind === 'flag' && game.victoryPoints[k.i], r = null, sp = st.beat || (st.beat = { 1: 0, 2: 0 });
+    [1, 2].forEach(function (T) {
+      var F = T === 1 ? 2 : 1, p = power(game, T), own = m.objectives.filter(function (o) { var v = o.kind === 'flag' && game.victoryPoints[o.i]; return v && v.owner === T; }).length;
+      if (T === game.playerTeam || !(st.str0[T] > 0) || p >= 0.4 * st.str0[T] || power(game, F) < 1.5 * p || (kv && kv.owner === T)) { sp[T] = 0; return; }
+      if (!sp[T]) { sp[T] = now || 0.01; note(m, game, 'side beaten', { team: T, str: p, held: own }); }
+      if (!r && now - sp[T] > (own ? 240 : 60)) r = { team: F, how: 'broken off', text: 'They have had enough, and are going back the way they came. The field is ours.' };
+    });
+    return r;
+  }
   /** `Game._checkVictory`, every half second while a mission is set. True: this is the mission's to decide, and the
    *  general rules are not asked. */
   function judge(game, sub) {
@@ -1378,8 +1439,9 @@
     // every objective that changes hands, for the after-action (and the probes)
     if (!st.own) st.own = {};
     m.objectives.forEach(function (o) { if (o.kind !== 'flag') return; var v = game.victoryPoints[o.i], w = v ? v.owner || 0 : 0; if (st.own[o.i] == null) st.own[o.i] = w; else if (st.own[o.i] !== w) { note(m, game, 'flag', { name: o.name, key: !!o.key, from: st.own[o.i], to: w }); st.own[o.i] = w; } });
-    if (kind === 'seconds' || !JUDGE[kind] || (kind === 'armour' && (st.veh0[1] < 2 || st.veh0[2] < 2))) return false;
-    var r = JUDGE[kind](game, m, st, dt);
+    var over = kind === 'seconds' && m.type === 'meeting' && game.meetEnd122 === true ? meetOver(game, m, st, now) : null;
+    if (!over && (kind === 'seconds' || !JUDGE[kind] || (kind === 'armour' && (st.veh0[1] < 2 || st.veh0[2] < 2)))) return false;
+    var r = over || JUDGE[kind](game, m, st, dt);
     // A SPENT ATTACK IS OVER (Stalingrad: 149 men down to 24, nothing taken, and forty-five empty minutes to come). Below two
     // fifths of what it started with, a computer's attack stops and digs in where it is (`doctrine`); with nothing taken it breaks
     // off after a minute, with something taken it is judged after four. It is not spent while it holds the key or most of what it was sent
@@ -2238,6 +2300,10 @@
   function doMeet(C) {
     var g = C.g, m = C.m, key = m.objectives[0], K = C.K, S0 = (m.st && m.st.str0 && m.st.str0[C.T]) || 1;
     if (!key) return false;
+    if (g.meetEnd122 === true && m.st && m.st.beat && m.st.beat[C.T]) {      // it has had enough: off the field, each section by the way it came, the tubes and the guns too
+      var zb = (m.zones[C.T] || [])[0];
+      if (zb) { C.recs.forEach(function (r) { if (!givesGround(C, r)) go(C, r, clamp(r.cx, zb.x0 + 6, zb.x1 - 6), clamp(r.cz, zb.z0 + 6, zb.z1 - 6), { label: 'Breaking off' }); }); return true; }
+    }
     var A0 = m.ag || (m.ag = {}), ag = A0[C.T];
     if (!ag) {
       // THE ADVANCE GUARD: the scouts, the quickest vehicles, a platoon — a quarter to a third of the force
@@ -3690,7 +3756,7 @@
     // What the setup screen opens with: the standard battle, no mission; a map drawn to scale (25 Dec, CITY-A) opens with its OWN battle, the one its briefing tells
     // of and the one every judged battle on it was. What the player last fought there goes first either way (`firstMission`, battlesetup.js).
     defaultFor: function (md) { var h = md && md.city122 && md.hist122; return h && BY_ID[h.type] ? { type: h.type, attacker: h.attacker | 0 } : null; },
-    ownOf: ownOf, ASKS: ASKS, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
+    ownOf: ownOf, ASKS: ASKS, HARDER: HARDER, theirLine: theirLine, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
     prepare: prepare, briefing: briefing, winLine: winLine, renderRow: renderRow, onSetupClick: onSetupClick, autoDeploy: autoDeploy, echelon: echelon, buildIntel: buildIntel,
     // the commander's hooks and the verdicts (tactical_command.html calls these only while a mission is set)
     shell: shell, LIVE: LIVE, judge: judge, status: status, holds: holds, heldHouse: heldHouse, windowFor: windowFor, spots: spots, going: going, drives: drives, run: run, doctrine: doctrine, objectivesFor: objectivesFor, noDetach: noDetach, noFire: noFire,

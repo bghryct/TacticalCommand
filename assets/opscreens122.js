@@ -197,11 +197,17 @@
   }
   function lat(X, f) { var s = 0; f.chain.forEach(function (n) { s += X.N[n].at[1]; }); return s / f.chain.length; }
   function linkOf(X, a, b) { var r = null; X.adj[a].forEach(function (e) { if (e.to === b) r = e.l; }); return r; }
-  function flags(X, ids, side, me) { return ids.map(function (id) { return arm(X.G[id], side === me ? 'own' : 'foe'); }).join(''); }
+  /** The battlegroups at a place, a symbol each; `few`: one symbol a kind with its number, or the name beside them has no room. */
+  function flags(X, ids, side, me, few) {
+    var c = side === me ? 'own' : 'foe', kinds = [], seen = {};
+    if (!few) return ids.map(function (id) { return arm(X.G[id], c); }).join('');
+    ids.forEach(function (id) { var G = X.G[id], k = G.arm + (G.motor ? 1 : 0); if (!seen[k]) kinds.push(seen[k] = { G: G, n: 0 }); seen[k].n++; });
+    return kinds.map(function (q) { return arm(q.G, c) + (q.n > 1 ? '<b class="' + c + '">' + q.n + '</b>' : ''); }).join('');
+  }
   function rung(st, X, r, ui, flank) {
-    var me = st.player, theirs = r.theirs.filter(function (id) { return Op().known(st, id); }), fight = st.phase === 'battles' ? st.battles.some(function (b) { return b.node === r.node && !b.done; }) : r.battle || r.contested;
+    var me = st.player, theirs = r.theirs.filter(function (id) { return Op().known(st, id); }), few = r.mine.length + theirs.length > 4, fight = st.phase === 'battles' ? st.battles.some(function (b) { return b.node === r.node && !b.done; }) : r.battle || r.contested;
     return '<li class="rg' + (flank ? ' flank' : '') + (r.contested ? ' con' : '') + (ui.node === r.node ? ' sel' : '') + '"><button type="button" data-do="node" data-v="' + r.node + '" title="' + esc(X.N[r.node].about || '') + '">' + ring(r.g, r.side, me) +
-      '<span class="rg-n">' + esc(place(X.N[r.node])) + '</span><span class="rg-f">' + flags(X, r.mine, me, me) + flags(X, theirs, 0, me) + '</span>' + (fight ? '<em>fighting</em>' : '') + '</button></li>';
+      '<span class="rg-n">' + esc(place(X.N[r.node])) + '</span><span class="rg-f">' + flags(X, r.mine, me, me, few) + flags(X, theirs, 0, me, few) + '</span>' + (fight ? '<em>fighting</em>' : '') + '</button></li>';
   }
 
   /** The situation in the morning. */
@@ -226,7 +232,7 @@
     if (br) o += '<h3>The bridges</h3><ul class="brs">' + br + '</ul>';
     var news = st.news.filter(function (n) { return n.day >= st.day - 1 && (n.side === me || !n.group || A.known(st, n.group)); });
     // (red: bad for us; blue: good for us, our own reinforcements too; grey: somebody moved. A long day drops the moves, never the rest)
-    var LOSS = { gone: 1, back: 1, late: 1 }, GAIN = { field: 1, bridge: 1, take: 1, held: 1, blown: 1, foot: 1 }, MOVE = { come: 1, on: 1, march: 1, work: 1 };
+    var LOSS = { gone: 1, back: 1, late: 1, off: 1 }, GAIN = { field: 1, bridge: 1, take: 1, held: 1, blown: 1, foot: 1 }, MOVE = { come: 1, on: 1, march: 1, work: 1 };
     var weight = function (n) { var bad = n.side === me ? LOSS[n.kind] : GAIN[n.kind]; return bad ? (n.kind === 'field' ? 0 : n.kind === 'bridge' || n.kind === 'blown' ? 1 : n.kind === 'gone' ? 2 : n.kind === 'late' ? 4 : 3) : MOVE[n.kind] && !(n.kind === 'come' && n.side === me) ? 9 : 5; };
     news = news.filter(function (n, i) { return !n.group || !news.some(function (m, j) { return j > i && m.group === n.group && m.kind === n.kind; }); }).map(function (n, i) { return { n: n, i: i, w: weight(n) }; }).sort(function (a, b) { return a.w - b.w || a.i - b.i; }).filter(function (q, i) { return i < 14 || q.w < 9; }).map(function (q) { return { text: q.n.text, c: q.w < 5 ? 'foe' : q.w > 5 ? '' : 'own' }; });
     o += '<h3>' + (st.day ? 'Since yesterday' : 'This morning') + '</h3>' + (news.length ? '<ul class="nws">' + news.map(function (n) { return '<li class="' + n.c + '">' + esc(n.text) + '</li>'; }).join('') + '</ul>' : '<p class="dim">' + esc(D.blurb || '') + '</p>');
@@ -412,8 +418,8 @@
    *  what a part of it is worth, and when either side has had enough (`DAY` in oplive122.js: a third of an attack, four in ten of a defence). */
   function decided(N, b, me, P) {
     var R = P && P.rule, at = b.att === me, here = esc(named(N)), k = R && R.key, key = k ? '<b>' + esc(k.tag) + '</b>, ' + esc(k.name) : '', o = '',
-      time = { 90: 'a minute and a half', 120: 'two minutes', 150: 'two and a half minutes', 180: 'three minutes' }[R && R.hold] || 'some minutes', foot = at ? 'If it comes to less, a foothold counts: with two or three objectives in our hands at the end, the fight goes on from there tomorrow. With fewer we are back where we started.'
-        : 'If they still hold two or three objectives at the end, the fight goes on from there tomorrow. With fewer they are thrown back.';
+      time = { 90: 'a minute and a half', 120: 'two minutes', 150: 'two and a half minutes', 180: 'three minutes' }[R && R.hold] || 'some minutes', first = !(b.g0 || [0, 0])[(b.att || 1) - 1], foot = at ? 'If it comes to less, a foothold counts: with two objectives ' + (first ? 'more than we start with' : 'in our hands at the end') + ', the fight goes on from there tomorrow. With fewer we are back where we started.'
+        : 'If they ' + (first ? 'end with two objectives more than they start with' : 'still hold two objectives at the end') + ', the fight goes on from there tomorrow. With fewer they are thrown back.';
     if (!b.att) o = 'Both of us want ' + here + ', and nobody has it yet. Whoever holds most of the objectives has it tonight.';
     else if (!R) o = (at ? 'Take most of the objectives and ' + here + ' is ours. ' : 'Hold most of the objectives and ' + here + ' stays ours. ') + foot;
     else if (R.kind === 'column') o = at ? 'We drive through in one column, and at least half of it has to come out at the far end. When less than half can go on, it has failed.' : 'They come along the road in one column. Let it drive in between us, then stop it: when less than half of it can go on, it has failed and ' + here + ' stays ours.';
@@ -430,8 +436,8 @@
   function shape(st, X, id) {
     var g = st.groups[id], n, h; if (!g || !g.force) return '';
     if (g.st === 'gone') { n = g.end && g.end.how === 'captured' ? g.end.men : 0; return X.G[id].name + (X.G[id].many ? ' are' : ' is') + ' gone' + (n > 1 ? ': the ' + n + ' men who were left are prisoners.' : n ? ': the last man is a prisoner.' : '.'); }
-    n = Op().menIn(g.force); h = Op().health(g.force);
-    return X.G[id].name + ': ' + (n ? many(n, 'man', 'men') : 'nobody') + ' fit to fight. ' + (h > 0.75 ? 'Ready for another day.' : h > 0.45 ? 'Worn down: it can hold, but an attack would be hard.' : h > 0.15 ? 'Weak: rest it, or bring it up to strength.' : 'Finished, until replacements come.');
+    n = Op().menIn(g.force); h = Op().health(g.force); var v = Op().hullsIn(g.force), pl = X.G[id].many, them = pl ? 'them' : 'it';   // (a troop of tanks has no men to count)
+    return X.G[id].name + ': ' + (n ? many(n, 'man', 'men') : v ? many(v, 'vehicle', 'vehicles') : 'nobody') + ' fit to fight. ' + (h > 0.75 ? 'Ready for another day.' : h > 0.45 ? 'Worn down: ' + (pl ? 'they' : 'it') + ' can hold, but an attack would be hard.' : h > 0.15 ? 'Weak: rest ' + them + ', or bring ' + them + ' up to strength.' : 'Finished, until replacements come.');
   }
   /** Before the battle: what is asked, who is there, what helps us, and who goes. */
   function battlePage(st, X, b, ui) {
@@ -792,7 +798,7 @@
       '.op-l{grid-area:left;overflow:auto;padding:10px 8px;border-right:1px solid var(--line);background:var(--pan);scrollbar-width:thin;scrollbar-color:var(--line2) transparent}',
       '.fr{padding:4px 0 10px}.fr+.fr{border-top:1px solid var(--line);padding-top:10px}#ops122 .fr-h{display:block;width:100%;padding:3px 8px 6px;border-radius:3px}.fr-h b{display:block;font-size:13px;font-weight:600}.fr-h span{color:var(--dim);font-size:11px;line-height:1.3;display:block}.fr-h:hover b,.fr.on .fr-h b{color:var(--khaki)}',
       '.rg button{display:grid!important;grid-template-columns:24px 1fr auto;align-items:center;gap:0 7px;width:100%;padding:2px 6px!important;border-radius:3px;min-height:27px}.rg button:hover{background:var(--raise)}.rg.sel button{background:var(--raise2)}.rg-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rg.flank{padding-left:17px}.rg.flank .rg-n{color:var(--dim)}',
-      '.rg-f{display:flex;gap:2px}.rg em{grid-column:2/4;font-style:normal;font-size:11px;color:var(--warn);line-height:1.2;padding-bottom:3px}.lk{height:9px;margin-left:17px;border-left:3px solid #4a4a3e;position:relative}.lk.open{border-color:var(--khaki)}.lk.br{height:15px}.lk .span{position:absolute;left:-10.5px;top:1.5px;background:var(--pan)}',
+      '.rg-f{display:flex;gap:2px;align-items:center}.rg-f b{font-size:11px;font-weight:600;line-height:1;margin:0 3px 0 0;color:var(--own)}.rg-f b.foe{color:var(--foe)}.rg em{grid-column:2/4;font-style:normal;font-size:11px;color:var(--warn);line-height:1.2;padding-bottom:3px}.lk{height:9px;margin-left:17px;border-left:3px solid #4a4a3e;position:relative}.lk.open{border-color:var(--khaki)}.lk.br{height:15px}.lk .span{position:absolute;left:-10.5px;top:1.5px;background:var(--pan)}',
       '.ring{width:24px;height:24px;fill:none;stroke-width:2.6;display:block}.r-own{stroke:var(--own)}.r-foe{stroke:var(--foe)}.r-nob{stroke:#575c4e}.r-in{stroke:none}.r-in.own{fill:var(--own)}.r-in.foe{fill:var(--foe)}.r-in.nob{fill:#575c4e}',
       '.arm{width:18px;height:14px;fill:none;stroke-width:1.3;stroke-linejoin:round;flex:none;overflow:visible}.arm .a-b{fill:rgba(var(--owna),.18)}.arm.own{stroke:var(--own)}.arm.foe{stroke:var(--foe)}.arm.foe .a-b{fill:rgba(var(--foea),.18)}.arm .a-w{stroke-width:2.6;stroke-linecap:round}',
       '.span{width:18px;height:12px;fill:none;stroke:var(--text);stroke-width:1.5;flex:none}.span.b-blown{stroke:var(--faint)}.span .x{stroke:var(--bad);stroke-width:1.8}.span.b-bailey{stroke:var(--khaki)}.span.b-bailey path+path{stroke-width:1}',

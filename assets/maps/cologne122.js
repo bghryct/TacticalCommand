@@ -34,14 +34,16 @@
         // Kaiser-Wilhelm-Ring by the Christophstrasse (the 3rd Armored's sector; the Rudolfplatz was the 104th Division's). The
         // garrison's front is one or two blocks inside, 160 to 220 m off, and it stands in depth from there; posts of its own hold the
         // station and the cathedral square, the Neumarkt and the Eigelstein Gate. All seven objectives are its own at the start.
-        // AN OUTPOST (main, 25 Dec; before it the first shot fell after three minutes): the machine-gun group in the house on the north side of the
-        // Friesenstrasse, a hundred metres in front of the line and 136 m outside the American start area, of which none of its windows sees
-        // anything; they look along the street, from thirty metres past the start line on. That there were such posts, snipers and roadblocks in the ruins in front
-        // of a thin line, is the source's; this house is ours. Who (`who`), where (the middle of the zone), which way it looks (`face`, radians). It holds the house (`stay`): no covered way leads
-        // out of its back, so it leaves only when the enemy is in the house or it burns (three battles of three, .claude/wip122/cityb/NOTES.md).
-        1: [r(-1010, -200, -860, 120), r(-1010, 120, -720, 520)],
+        // AN OUTPOST (main, 25 Dec; before it the first shot fell after three minutes): the machine-gun group in the one house of 82 along the
+        // Friesenstrasse with windows that look down it (`house`; the one it had before, a hundred metres farther out, has none on the street, and never fired first), sixteen
+        // metres in front of the line and 186 m outside the American start area. That there were such posts, snipers and roadblocks in the ruins in front
+        // of a thin line, is the source's; this house is ours. Who (`who`), where (the zone), which way it looks (`face`, radians). It holds the house (`stay`): it leaves
+        // only when the enemy is in it or it burns.
+        // NOBODY STARTS IN ITS SIGHT WITHOUT HAVING CHOSEN TO (main): the Friesenplatz and the mouth of the street, 36 m from north to south, are no part of
+        // the start area, which lies on both sides of them; from no window of that house is a cell of it seen (tools/test_round122_cologne.js).
+        1: [r(-1010, -70, -860, 120), r(-1010, -200, -860, -106), r(-1010, 120, -720, 520)],
         2: [r(-556, -220, 700, 330, true), r(-640, -220, -556, -40, true),
-          Object.assign(r(-740, -110, -691, -46, true, 'outpost'), { who: 'MG-Gruppe', face: -0.785, stay: true }), r(140, -80, 420, 170, true, 'flank'), r(-480, -720, -280, -560, true, 'flank'), r(180, 700, 340, 855, true, 'flank')],
+          Object.assign(r(-690, -116, -641, -67, true, 'outpost'), { who: 'MG-Gruppe', face: -1.571, stay: true, house: r(-674, -100, -656, -82) }), r(140, -80, 420, 170, true, 'flank'), r(-480, -720, -280, -560, true, 'flank'), r(180, 700, 340, 855, true, 'flank')],
       },
       // WHO FOUGHT HERE: 135 men and 8 tanks against 58, a PaK and a Panther (main, 25 Dec: two to three attackers for a defender of a held town; it was
       // 62 against 94, and the attack took nothing in eleven battles). The sources give the garrison as about two weak regiments in the whole
@@ -85,9 +87,9 @@
       // they are: a multiple of the section and less than half of one more, or a single one. fallback: .claude/wip122/cityb/forces/fallback.js)
       var men = function (t, n) { for (var o = []; n-- > 0;) o.push(t); return o; }, sq1 = ['usofficer', 'sniper', 'bazooka'].concat(men('usrifle', 8)), lmg = ['us30cal', 'us30cal'].concat(men('usrifle', 9)),
         two = ['bazooka', 'bazooka', 'us60mm'].concat(men('usrifle', 26));                      // two rifle squads and the mortar squad
-      d(20, 196, 1, sq1.concat(lmg));                                                           // 1st Platoon, at the Friesenplatz
-      d(22, 206, 1, two);
-      d(17, 192, 1, men('sherman', 4));                                                         // F Company, 32nd Armored
+      d(20, 185, 1, sq1.concat(lmg));                                                           // 1st Platoon, on both sides of the Friesenplatz, not on it: the outpost looks down the street
+      d(22, 208, 1, two);
+      d(17, 187, 1, men('sherman', 4));                                                         // F Company, 32nd Armored
       d(47, 122, 1, sq1.concat(lmg, men('usengineer', 4), men('usrifle', 8)));                  // 2nd Platoon with the engineers, by the Christophstrasse
       d(40, 108, 1, two);
       d(42, 126, 1, ['pershing'].concat(men('sherman', 3)));                                    // E Company and the Pershing
@@ -99,7 +101,7 @@
       d(108, 192, 2, ['germp40', 'germp40', 'gersani', 'mg34', 'panzerfaust', 'panzerfaust'].concat(men('gervolks', 7)));
       d(216, 178, 2, men('gervolks', 10));
       d(240, 175, 2, ['panther']);                                                              // by the station bridge in the Trankgasse
-      d(51, 194, 2, ['germp40', 'mg34', 'panzerfaust', 'panzerfaust']);
+      d(59, 196, 2, ['germp40', 'mg34', 'panzerfaust', 'panzerfaust']);                         // the outpost, in its house (`hist122.zones`)
       d(212, 48, 2, ['germp40', 'mg34', 'panzerfaust', 'panzerfaust']);
     },
     objectives: function (o) {

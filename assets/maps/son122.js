@@ -105,15 +105,30 @@
     }
   }
 
-  // ---- a house of the town or a farm on the lanes: brick, now and then whitewashed, one or two storeys under a tiled roof ---------------------
+  // ---- a house of the village: low brick walls, now and then whitewashed, under a steep roof of pantiles; a long farm with the byre under the same roof, thatched here and there; a tarred barn behind ------------
+  // How many storeys a house had and what it was roofed with no source says house by house: the kind is Brabant's of the time, which house has which is a GUESS (NOTES.md)
   var HOUSE = null;                                                               // the pipeline's own, for a burnt one
   function look(h, x, z) { var u = hsh(x, z, 31), v = hsh(x, z, 32), a = h.m === 1 ? (u < 0.5 ? 4 : u < 0.8 ? 6 : 7) : (u < 0.52 ? 1 : u < 0.72 ? 3 : u < 0.92 ? 2 : 4); return a + 9 * (2 + ((v * 97) | 0) % 24); }
   function house(S, h, off, r_) {
     if (h.st) return HOUSE(S, h, off, r_);
-    var M = window.Structures, x = h.x + off, z = h.z + off, mill = MILL && Math.abs(h.x - MILL[0]) < 2 && Math.abs(h.z - MILL[1]) < 2;
-    S.build({ gx: x, gz: z, w: h.w, d: h.d, preset: 'townhouse', mat: M.M_BRICK, floorMat: M.M_WOOD, stairMat: M.M_WOOD, floors: mill ? 2 : h.f, seed: (h.s * 7919 + x * 104729 + z * 1299709) >>> 0, _part: true, _noFlush: true, flatten: false, rooms: 0,
-      roof: mill ? 'flat' : 'gable', ridge: ((h.e & 1) === 0) !== !!h.g ? 'x' : 'z', doorEdge: h.e, backDoor: true, winEvery: 1, winCorners: true, ruin: 0, look: look(h, x, z) });
+    var M = window.Structures, x = h.x + off, z = h.z + off, mill = MILL && Math.abs(h.x - MILL[0]) < 2 && Math.abs(h.z - MILL[1]) < 2, long = h.w !== h.d, u = hsh(x, z, 33), v = hsh(x, z, 34);
+    var vill = Math.hypot(h.x + h.w / 2 - gx_(40), h.z + h.d / 2 - gz_(330)) < 60, farm = !mill && long && h.f === 1 && !vill, barn = !mill && !long && h.f === 1 && !vill && u < 0.24;
+    var ridge = long ? (h.w > h.d ? 'x' : 'z') : ((h.e & 1) === 0) !== (h.g && v < 0.5) ? 'x' : 'z';                                                  // along a long house; a square one with its side to the street, one in four with its gable
+    S.build({ gx: x, gz: z, w: h.w, d: h.d, preset: 'townhouse', mat: barn ? M.M_PLANK : M.M_BRICK, floorMat: M.M_WOOD, stairMat: M.M_WOOD, roofMat: mill || !M.M_PANTILE ? M.M_TILE : farm && v < 0.42 || barn && v < 0.25 ? M.M_THATCH : M.M_PANTILE, floors: mill ? 2 : h.f,
+      seed: (h.s * 7919 + x * 104729 + z * 1299709) >>> 0, _part: true, _noFlush: true, flatten: false, rooms: 0, roof: mill ? 'flat' : 'gable', ridge: ridge, doorEdge: h.e, backDoor: true, winEvery: 1, winCorners: true, ruin: 0, look: look(h, x, z) });
     if (h.f > 1 && S._ensureUpward) S._ensureUpward(x, z, x + h.w - 1, z + h.d - 1, h.f, {});
+  }
+  /** The large roofs. The pipeline lets four cells in a hundred fall in even where nothing has been hit: not here, it is the first day; and its hips leave slots where two slopes meet. Here every large house has one ridge
+   *  along its longer side, each strip of it from its own eaves to its own ridge, and the church the high slate roof of its nave, from the tower to the choir */
+  var SLATE = (function () { for (var b = 1; b < 256; b++) if ((b * 2654435761 >>> 7) % 6 === 3) return b; return 1; })();
+  function roof(S, cells, on, f, style, gone, r_) {
+    var M = window.Structures, G = GRID, x0 = 1e9, x1 = -1, z0 = 1e9, z1 = -1, i, a, b, church = f === 3 && !!M.M_PANTILE;
+    var bare = CM.BARE && (CM.BARE[KEY] || (CM.BARE[KEY] = {})); if (bare) bare[church ? SLATE : S.bid[cells[1] * G + cells[0]]] = 1;            // no shutters on a church, a school, a dairy (structures.js, `bareFront`)
+    for (i = 0; i < cells.length; i += 2) { x0 = Math.min(x0, cells[i]); x1 = Math.max(x1, cells[i]); z0 = Math.min(z0, cells[i + 1]); z1 = Math.max(z1, cells[i + 1]); }
+    for (i = 0; i < cells.length; i += 2) {
+      a = cells[i]; b = cells[i + 1]; var k = b * G + a, u = x1 - x0 >= z1 - z0 ? G : 1, p = 0, q = 0; while (on[k - (p + 1) * u]) p++; while (on[k + (q + 1) * u]) q++;
+      if (church) S.bid[k] = SLATE; S.setRoof(a, b, f - 1, church ? M.M_PANTILE : M.M_TILE, p === q ? (u === G ? M.R_RIDGE_X : M.R_RIDGE_Z) : u === G ? (p < q ? 1 : 3) : (p < q ? 4 : 2), Math.min(4, p, q));
+    }
   }
   var MILL = null;
   // ---- trees where the sheet has them, its hedges a cell at a time, orchards, the wood on the Aa, slit trenches --------------------------------
@@ -155,86 +170,27 @@
     sow(c, C, off);
   }
 
-  // ---- the country past the edge of the sheet ----------------------------------------------------------------------------------------
-  /** As GROESBEEK and OOSTERBEEK have it (after STALINGRAD's `beyond`): the margin of the map laid on once more behind the edge, mirrored: the ground at its own heights in the terrain's
-   *  material, the trees as their far pictures, the houses' far level, going over into the haze. Drawing only: nobody walks there and no dice of the battle are thrown. */
-  var DEEP = 56, WOODS = 34, FAR = [56, 49, 43, 37, 32, 27, 23, 19, 16, 13, 10, 8, 6, 4, 3, 2, 1];
-  function beyond(S) {
-    var L = S.lod122, T = S.terrain, m = T && T.mesh, A = m && m.geometry && m.geometry.attributes; if (!L || (L.rw && L.rw._beyond) || !window.THREE || !A || !A.color || !T.backdrop) return;
-    if (!L.rw) { var g0 = new THREE.BufferGeometry(); g0.setAttribute('position', new THREE.Float32BufferAttribute([], 3)); g0.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0.01); L.rw = new THREE.Mesh(g0, S.mat); L.rw.matrixAutoUpdate = false; S.group.add(L.rw); }      // no railway here: a peg to hang it on
-    var rw = L.rw, G = GRID, e = G - 1, trash = [], low = FAR.map(function (d) { return -d; }).concat([1]), high = [e - 1].concat(FAR.slice().reverse().map(function (d) { return e + d; })), mid = [], i; for (i = 1; i < e - 1; i += 2) mid.push(i); mid.push(e - 1);
-    var back = function (g) { return g < 0 ? -g : g > e ? 2 * e - g : g; }, out = function (g) { return g < 0 ? -g : g > e ? g - e : 0; }, hs = function (gx, gz) { return A.position.array[(back(gz) * G + back(gx)) * 3 + 1]; };
-    var wm = T.backdrop.material.clone(); wm.color.setRGB(0.047, 0.066, 0.047); trash.push(wm);
-    var hm = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }); trash.push(hm);          // the horizon's own colour, what the fog mixes toward and nothing else
-    hm.onBeforeCompile = function (sh) { sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', THREE.ShaderChunk.fog_fragment.replace(/float fogFactor = [^;]+;/g, 'float fogFactor = 1.0;')); }; hm.customProgramCacheKey = function () { return 'haze122'; };
-    var hang = function (g, mat, shade, order) { g.computeBoundingSphere(); var M = new THREE.Mesh(g, mat); M.receiveShadow = !!shade; M.castShadow = false; M.matrixAutoUpdate = false; M.updateMatrix(); if (order) M.renderOrder = order; trash.push(g); rw.add(M); return M; };
-    var plain = function (P, I, col) { var g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P.map(function (v, q) { return q % 3 === 1 ? 1 : 0; }), 3)); if (col) g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(I); return g; };
-    var full = low.concat(mid.slice(1), high.slice(1)), side = [[full, low], [full, high], [low, mid], [high, mid]];             // north, south, west, east
-    side.forEach(function (q, k) {
-      var X = q[0], Z = q[1], nx = X.length, nz = Z.length, n = nx * nz, I = [], WI = [], HI = [], j, v, w, a, g = new THREE.BufferGeometry(), src = new Int32Array(n), HP = [], HC = [];
-      for (j = 0; j < nz; j++) for (i = 0; i < nx; i++) src[j * nx + i] = back(Z[j]) * G + back(X[i]);
-      for (j = 0; j < nz; j++) for (i = 0; i < nx; i++) { var o = Math.max(out(X[i]), out(Z[j])), u = Math.max(0, Math.min(1, (o - 22) / (DEEP - 24))); HP.push(cellCenter(X[i]), Math.max(T.waterY, hs(X[i], Z[j])) + 0.5, cellCenter(Z[j])); HC.push(1, 1, 1, u * u * (3 - 2 * u)); }
-      for (j = 0; j + 1 < nz; j++) for (i = 0; i + 1 < nx; i++) { a = j * nx + i; var b = a + 1, d = a + nx, c = d + 1; I.push(a, d, b, b, d, c); if (Math.min(hs(X[i], Z[j]), hs(X[i + 1], Z[j]), hs(X[i], Z[j + 1]), hs(X[i + 1], Z[j + 1])) < T.waterY) WI.push(a, d, b, b, d, c); if (HC[a * 4 + 3] || HC[b * 4 + 3] || HC[c * 4 + 3] || HC[d * 4 + 3]) HI.push(a, d, b, b, d, c); }
-      Object.keys(A).forEach(function (name) {
-        var s = A[name], z = s.itemSize, o = new s.array.constructor(n * z); for (v = 0; v < n; v++) for (w = 0; w < z; w++) o[v * z + w] = s.array[src[v] * z + w];
-        if (name === 'position') for (v = 0; v < n; v++) { var gx = X[v % nx], gz = Z[(v / nx) | 0]; o[v * 3] = cellCenter(gx); o[v * 3 + 2] = cellCenter(gz); if (!out(gx) && !out(gz)) o[v * 3 + 1] -= 0.06; }
-        if (name === 'normal') for (v = 0; v < n; v++) { if (out(X[v % nx])) o[v * z] *= -1; if (out(Z[(v / nx) | 0])) o[v * z + 2] *= -1; }
-        g.setAttribute(name, new THREE.BufferAttribute(o, z, s.normalized));
-      });
-      g.setIndex(I); var M = hang(g, m.material, true); Object.defineProperty(M, 'material', { get: function () { return m.material; }, set: function () { } });      // the terrain's, whatever it wears
-      M.onBeforeRender = function () { if (!rw._woods && window.cosmeticScope) window.cosmeticScope(function () { woods(rw, trash, ground_); }); };
-      if (WI.length) hang(plain(HP.map(function (y, r) { return r % 3 === 1 ? T.waterY - 0.02 : y; }), WI), wm, false);
-      hang(plain(HP, HI, HC), hm, false, 1);
-    });
-    /** the height of what is drawn out there: between the corners of the coarse grid */
-    function ground_(gx, gz) { var f = function (g) { var F_ = g < 0 ? low : g > e ? high : mid, r = 0; while (r + 2 < F_.length && F_[r + 1] < g) r++; return [F_[r], F_[r + 1], (g - F_[r]) / (F_[r + 1] - F_[r])]; }, a = f(gx), b = f(gz);
-      return (hs(a[0], b[0]) * (1 - a[2]) + hs(a[1], b[0]) * a[2]) * (1 - b[2]) + (hs(a[0], b[1]) * (1 - a[2]) + hs(a[1], b[1]) * a[2]) * b[2]; }
-    rw._beyond = true; woods(rw, trash, ground_);
-    var gone = function () { rw.geometry.removeEventListener('dispose', gone); trash.forEach(function (q) { q.dispose(); }); }; rw.geometry.addEventListener('dispose', gone);
-  }
-  /** the trees of the margin once more behind the edge: the trees' far pictures (assets/trees120.js), thinner the farther out */
-  function woods(rw, trash, yAt) {
-    var g = window.game, B = g && g.obstacles && g.obstacles.batcher, T1 = window.Trees120, I = B && B._t120Imp, e = GRID - 1; if (rw._woods || !I || !T1 || !I.geometry || !I.geometry.attributes.t120v) return; rw._woods = true;
-    var a0 = cellCenter(0), a1 = cellCenter(e), H = [[], [], [], []], cell = function (w) { return (w - a0) / TILE; };
-    B.batches.forEach(function (im) {
-      var C = im.userData && im.userData.cull, L = C && C.t120; if (!L || !(L.slot >= 0) || !C.all) return;
-      for (var i = 0; i < C.n; i++) { if (C.sph[i * 4 + 3] < 0) continue; var x = C.all[i * 16 + 12], z = C.all[i * 16 + 14], gx = cell(x), gz = cell(z);
-        for (var u = -1; u <= 1; u++) for (var v = -1; v <= 1; v++) { if (!u && !v) continue; var X = u < 0 ? -gx : u > 0 ? 2 * e - gx : gx, Z = v < 0 ? -gz : v > 0 ? 2 * e - gz : gz, d = Math.max(X < 0 ? -X : X > e ? X - e : 0, Z < 0 ? -Z : Z > e ? Z - e : 0);
-          if (d < 1.2 || d > WOODS || (d > 12 && hsh(Math.round(X), Math.round(Z), 91) < (d - 12) / 30)) continue; H[v < 0 ? 0 : v > 0 ? 1 : u < 0 ? 2 : 3].push([C.all, i, a0 + X * TILE, a0 + Z * TILE, C.all[i * 16 + 13] - g.terrain.heightAt(x, z) + yAt(X, Z), L.slot]); } }
-    });
-    H.forEach(function (Q) {
-      if (!Q.length) return; var im = T1.Imp.mesh(Q.length), M = im.instanceMatrix.array, V = im.geometry.attributes.t120v.array, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
-      Q.forEach(function (q, j) { for (var k = 0; k < 16; k++) M[j * 16 + k] = q[0][q[1] * 16 + k]; M[j * 16 + 12] = q[2]; M[j * 16 + 13] = q[4]; M[j * 16 + 14] = q[3]; V[j] = q[5]; [q[2], q[4], q[3]].forEach(function (w, k) { lo[k] = Math.min(lo[k], w); hi[k] = Math.max(hi[k], w); }); });
-      im.userData = {}; im.castShadow = im.receiveShadow = false; im.count = Q.length; im.frustumCulled = true; im.matrixAutoUpdate = false; im.updateMatrix();
-      im.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2), Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2 + 8);
-      trash.push({ dispose: function () { im.geometry.dispose(); if (im.dispose) im.dispose(); } }); rw.add(im);
-    });
-  }
-  /** the houses along the edges once more behind them, mirrored with their ground: the far level's own tiles */
-  function mirror(S, t, c) {
-    if (!t.mesh || !t.full || !CM.live || CM.live.key !== KEY) return; var LOD = CM.lod, n = Math.ceil(S.NC / LOD.TILE), a = (c.cx / LOD.TILE) | 0, b = (c.cz / LOD.TILE) | 0, lo = cellCenter(0) * 2, hi = cellCenter(GRID - 1) * 2, E = [];
-    if (a === 0) E.push([0, lo]); if (a === n - 1) E.push([0, hi]); if (b === 0) E.push([2, lo]); if (b === n - 1) E.push([2, hi]); if (!E.length || !t.ni) return;
-    t.mir = E.map(function (q) {
-      var A = t.mesh.geometry.attributes, g = new THREE.BufferGeometry(), nv = t.vn, w = q[0];
-      ['position', 'normal', 'color', 'cw'].forEach(function (k) { var s = A[k], o = s.array.slice(0, nv * s.itemSize), v; if (k === 'position') for (v = w; v < o.length; v += 3) o[v] = q[1] - o[v]; if (k === 'normal') for (v = w; v < o.length; v += s.itemSize) o[v] = o[v] === -128 ? 127 : -o[v]; g.setAttribute(k, new THREE.BufferAttribute(o, s.itemSize, s.normalized)); });
-      var f = t.full.slice(0, t.ni); for (var v = 0; v < f.length; v += 3) { var h = f[v + 1]; f[v + 1] = f[v + 2]; f[v + 2] = h; } g.setIndex(new THREE.BufferAttribute(f, 1)); g.computeBoundingSphere();
-      var M = new THREE.Mesh(g, t.mesh.material); M.receiveShadow = true; M.matrixAutoUpdate = false; M.updateMatrix(); S.group.add(M); return M; });
-  }
+  // ---- the country past the edge of the sheet: the pipeline's own (`edge`, CM.past), so the canal and the Dommel run on out there in the game's water ----------------------
   var quietly = function (f) { if (window.cosmeticScope) window.cosmeticScope(f); else f(); };
-  if (CM.lod && CM.lod.buildTile && window.document) {
-    var build_ = CM.lod.buildTile, drop_ = CM.lod.dropTile;
-    CM.lod.dropTile = function (S, t) { if (t.mir) { t.mir.forEach(function (M) { S.group.remove(M); M.geometry.dispose(); }); t.mir = null; } return drop_.call(CM.lod, S, t); };
-    CM.lod.buildTile = function (S, t, c) { var r_ = build_.call(CM.lod, S, t, c); if (CM.live && CM.live.key === KEY) quietly(function () { mirror(S, t, c); }); return r_; };
-    var tracks_ = CM.railway; CM.railway = function (S) { tracks_.call(CM, S); if (CM.live && CM.live.key === KEY && S.lod122) quietly(function () { var T = S.terrain; if (T.heightsDirty || T.colorsDirty) T.flush(); beyond(S); crowns(S); }); };
+  if (CM.lod && window.document) {
+    var tracks_ = CM.railway; CM.railway = function (S) {
+      tracks_.call(CM, S); var L = S.lod122; if (!CM.live || CM.live.key !== KEY || !L || !window.THREE) return;
+      quietly(function () {
+        if (!L.rw) { var g0 = new THREE.BufferGeometry(); g0.setAttribute('position', new THREE.Float32BufferAttribute([], 3)); g0.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 0.01); L.rw = new THREE.Mesh(g0, S.mat); L.rw.matrixAutoUpdate = false; S.group.add(L.rw); }      // no railway here: a peg for the tower, the mill and the bridge
+        crowns(S);
+      });
+    };
   }
 
   // ---- drawn over the houses of the plan: the mill's upper works, the old tower of the church ------------------------------------------------------
-  var tar = [0.075, 0.066, 0.056], wood = [0.215, 0.180, 0.130], pale = [0.42, 0.41, 0.38], slate = [0.085, 0.092, 0.105], brick = [0.215, 0.105, 0.070], iron = [0.066, 0.078, 0.072], stone = [0.26, 0.245, 0.22];
+  // (the house material's own colours: the first ones were half as light and went with a bare material that has no sky in it, so the tower and the mill stood there black)
+  var tar = [0.150, 0.132, 0.112], wood = [0.36, 0.30, 0.22], pale = [0.80, 0.78, 0.72], slate = [0.200, 0.215, 0.240], brick = [0.353, 0.157, 0.078], iron = [0.150, 0.170, 0.160], stone = [0.52, 0.49, 0.44], dark = [0.050, 0.048, 0.046]; brick.laid = true;
   /** a bag of quads with flat colours: one mesh */
   function bag() {
     var P = [], NN = [], Q = [], I = [], B = {};
     B.quad = function (A, D, E, F, c) { var e = [E[0] - A[0], E[1] - A[1], E[2] - A[2]], g = [F[0] - D[0], F[1] - D[1], F[2] - D[2]], n = [e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]], l = Math.hypot(n[0], n[1], n[2]) || 1, k = P.length / 3;
-      [A, D, E, F].forEach(function (p) { P.push(p[0], p[1], p[2]); NN.push(n[0] / l, n[1] / l, n[2] / l); Q.push(c[0], c[1], c[2]); }); I.push(k, k + 1, k + 2, k, k + 2, k + 3); };
+      l *= c.laid ? 1 : 1.43; [A, D, E, F].forEach(function (p) { P.push(p[0], p[1], p[2]); NN.push(n[0] / l, n[1] / l, n[2] / l); Q.push(c[0], c[1], c[2]); }); I.push(k, k + 1, k + 2, k, k + 2, k + 3); };
+    // (a short normal is the house material's word for a plain face: only the brick is laid in courses)
     /** a tower of `n` sides from radius r0 at y0 to r1 at y1, metres from `o` (world units) */
     B.tower = function (o, n, r0, y0, r1, y1, c, t) { for (var k = 0; k < n; k++) { var a = (k + 0.5) / n * 6.2832 + (t || 0), b = (k + 1.5) / n * 6.2832 + (t || 0), p = function (r, y, w) { return [o[0] + Math.cos(w) * r / 4, o[1] + y / 4, o[2] - Math.sin(w) * r / 4]; }; B.quad(p(r0, y0, a), p(r0, y0, b), p(r1, y1, b), p(r1, y1, a), c); } };
     /** a box from its middle: half sizes u, v, w (metres) along x, y, z, turned `yaw` about the upright and `tip` about its own cross axis */
@@ -253,7 +209,7 @@
   function works(S, C, off, at, mat, trash, rw) {
     var B = bag(), top = function (gx, gz, f) { var y = S.floorY(gx + off, gz + off, 0); return y + f * (S.floorY(gx + off, gz + off, 1) - y); }, m = C.D.mill, q;
     if (m && S.mask[(m[1] + off) * GRID + m[0] + off]) {
-      var w = at(m[0] + 1, m[1] + 1), y = top(m[0], m[1], 2), o = [w[0], y, w[1]]; B.tower(o, 8, 4.7, 0, 4.5, 1.1, pale); B.tower(o, 8, 4.5, 1.1, 2.75, 10.2, tar); B.tower(o, 8, 3.1, 10.2, 3.0, 11.2, pale); B.tower(o, 8, 3.0, 11.2, 1.5, 13.3, tar); B.tower(o, 8, 1.5, 13.3, 0.02, 13.9, tar);
+      var mh = C.houses.filter(function (h) { return Math.abs(h.x - m[0]) < 2 && Math.abs(h.z - m[1]) < 2; })[0] || { x: m[0], z: m[1], w: 2, d: 2 }, w = at(mh.x + mh.w / 2, mh.z + mh.d / 2), y = top(m[0], m[1], 2), o = [w[0], y, w[1]]; B.tower(o, 8, 4.7, 0, 4.5, 1.1, pale); B.tower(o, 8, 4.5, 1.1, 2.75, 10.2, tar); B.tower(o, 8, 3.1, 10.2, 3.0, 11.2, pale); B.tower(o, 8, 3.0, 11.2, 1.5, 13.3, tar); B.tower(o, 8, 1.5, 13.3, 0.02, 13.9, tar);
       var hub = [w[0], y + 12.1 / 4, w[1]]; B.bar(hub, 0, -0.35, 0.35, -0.35, 0.35, 0, 4.6, wood);
       for (var k = 0; k < 4; k++) { var a = Math.PI / 4 + k * Math.PI / 2; B.bar(hub, a, 0, 11.8, -0.17, 0.17, 4.1, 4.4, wood); B.bar(hub, a, 2.4, 11.8, -0.62, -0.17, 4.2, 4.26, pale); B.bar(hub, a, 2.4, 11.8, 1.86, 1.98, 4.2, 4.3, wood); B.bar(hub, a, 2.4, 11.8, 0.98, 1.08, 4.2, 4.3, wood); for (var j = 0; j < 9; j++) B.bar(hub, a, 2.4 + j * 1.165, 2.52 + j * 1.165, 0.17, 1.98, 4.2, 4.3, wood); }
     }
@@ -262,14 +218,15 @@
       var w = at(x0 + 0.9, (z0 + z1 + 1) / 2), y = top(x0, z0, p.f), o = [w[0], y, w[1]];
       B.tower(o, 4, 6.6, -9, 6.4, 16, brick, Math.PI / 2); B.tower(o, 4, 6.8, 16, 6.8, 16.7, pale, Math.PI / 2); B.tower(o, 4, 6.2, 16.7, 2.6, 21.5, slate, Math.PI / 2); B.tower(o, 8, 2.6, 21.5, 0.02, 34, slate);
       for (q = 0; q < 4; q++) { var a_ = Math.PI / 4 + q * Math.PI / 2, c_ = [o[0] + Math.cos(a_) * 1.62, y, o[2] - Math.sin(a_) * 1.62]; B.tower(c_, 4, 1.3, -9, 0.9, 13, brick, Math.PI / 2); }
-      w = at((x0 + x1 + 1) / 2 + 1, (z0 + z1 + 1) / 2); B.tower([w[0], y, w[1]], 8, 1.1, 2.5, 1.0, 6.5, slate); B.tower([w[0], y, w[1]], 8, 1.15, 6.5, 0.02, 13, slate);
+      for (q = 0; q < 8; q++) { var t_ = (q >> 1) * Math.PI / 2, e_ = q & 1 ? 1.45 : -1.45, c1 = Math.cos(t_), s1 = Math.sin(t_); B.box([o[0] + (c1 * 4.54 + s1 * e_) / 4, y + 11.6 / 4, o[2] + (-s1 * 4.54 + c1 * e_) / 4], 0.10, 1.9, 0.72, t_, 0, dark); }      // the openings of the bell chamber
+      w = at((x0 + x1 + 1) / 2 + 1, (z0 + z1 + 1) / 2); B.tower([w[0], y + 11.2 / 4, w[1]], 8, 1.1, -0.5, 1.0, 2.6, slate); B.tower([w[0], y + 11.2 / 4, w[1]], 8, 1.15, 2.6, 0.02, 8.5, slate);
     });
     var M = B.mesh(mat, trash); if (M) rw.add(M);
   }
   /** once a load, when the far country is drawn (src_beyond.js): not a part of the fight */
   function crowns(S) {
     var L = S.lod122, g = window.game, C = CM.live && CM.live.C, off = CM.live && CM.live.off; if (!L || !L.rw || L.rw._crowned || !C || !g || !g.terrain || !window.THREE) return; var rw = L.rw; rw._crowned = true;
-    var trash = [], mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }); trash.push(mat);
+    var trash = [], mat = S.mat;                                                            // the houses' own: sky in the shade, courses on the brick
     var at = function (gx, gz) { return [cellCenter(0) + (gx + off - 0.5) * TILE, cellCenter(0) + (gz + off - 0.5) * TILE]; };
     works(S, C, off, at, mat, trash, rw); wrecked.at(C, off, at, mat, rw);
     var gone = function () { rw.geometry.removeEventListener('dispose', gone); trash.forEach(function (o) { o.dispose(); }); }; rw.geometry.addEventListener('dispose', gone);
@@ -350,13 +307,13 @@
     draw: function () {
       var L = LIVE, A = this.a, self = this; if (!L || !A || !window.THREE) return; var f = function () {
         if (self.M) { A.rw.remove(self.M); self.M.geometry.dispose(); self.M = null; }
-        var B = bag(), q = L.q, w = A.at((q.x0 + q.x1 + 1) / 2, (q.z0 + q.z1 + 1) / 2), yw = L.water * HSCALE, o = [w[0], yw, w[1]], top = (L.h - L.water) * 3 - 0.9, down = L.st === 'blown', H = Math.PI / 2, k, s;
-        B.tower(o, 14, 3.1, -3, 2.9, down ? 0.9 : top, stone); B.tower(o, 14, 3.15, down ? 0.3 : top - 0.5, 3.15, down ? 0.9 : top, pale); B.tower(o, 14, 3.1, down ? 0.9 : top, 0.02, down ? 1.0 : top + 0.05, stone);
+        var B = bag(), q = L.q, w = A.at((q.x0 + q.x1 + 1) / 2, (q.z0 + q.z1 + 1) / 2), yw = L.water * HSCALE, o = [w[0], yw, w[1]], top = (L.h - L.water) * 3 - 0.9, down = L.st === 'blown', H = Math.PI / 2, cap = [0.30, 0.285, 0.25], burnt = [0.125, 0.10, 0.075], k, s;
+        B.tower(o, 14, 3.1, -3, 2.9, down ? 0.9 : top, stone); B.tower(o, 14, 3.15, down ? 0.3 : top - 0.5, 3.15, down ? 0.9 : top, cap); B.tower(o, 14, 3.1, down ? 0.9 : top, 0.02, down ? 1.0 : top + 0.05, stone);
         if (down) for (s = -1; s <= 1; s += 2) {                                   // each half hangs from the pier into the water, twisted, one girder deeper than the other
           var yaw = H + s * 0.09, p = function (u, v, y) { return [w[0] + (Math.cos(yaw) * u + Math.sin(yaw) * v) / 4, yw + y / 4, w[1] + (-Math.sin(yaw) * u + Math.cos(yaw) * v) / 4]; };
           for (k = -1; k <= 1; k += 2) { B.box(p(s * 7.6, k * 2.5, 0.05 + k * s * 0.35), 5.9, 0.55, 0.10, yaw, -s * (0.17 + k * 0.05), iron); B.box(p(s * 7.6, k * 2.5, 0.60 + k * s * 0.35), 5.9, 0.05, 0.22, yaw, -s * (0.17 + k * 0.05), iron); }
           for (k = 0; k < 7; k++) B.box(p(s * (3.2 + k * 1.45), 0, 0.72 - k * 0.25), 0.16, 0.10, 2.6, yaw + (k % 3 - 1) * 0.05, 0, iron);
-          for (k = 0; k < 9; k++) if (k % 4 !== 2) B.box(p(s * (3.4 + k * 0.62), (k % 3 - 1) * 0.5, 1.0 - k * 0.11), 0.24, 0.05, 1.7 + (k % 2) * 0.6, yaw + (k % 5 - 2) * 0.09, (k % 2) * 0.08, wood);
+          for (k = 0; k < 9; k++) if (k % 4 !== 2) B.box(p(s * (3.4 + k * 0.62), (k % 3 - 1) * 0.5, 1.0 - k * 0.11), 0.24, 0.05, 1.7 + (k % 2) * 0.6, yaw + (k % 5 - 2) * 0.09, (k % 2) * 0.08, burnt);
         }
         self.M = B.mesh(A.mat, null); if (self.M) A.rw.add(self.M);
       };
@@ -367,8 +324,8 @@
   function lay(c) {
     var C = open(); if (!C) { console.warn('Son: no data (assets/maps/son122.data.js, built by tools/citymap122/son)'); return; }
     C.main = C.main0 || (C.main0 = C.main); MILL = C.D.mill; var REG = window.Landmarks122 && Landmarks122.REG || {}; if (!C.D.marks0) C.D.marks0 = C.D.landmarks || []; C.D.landmarks = C.D.marks0.filter(function (q) { return REG[q.id]; });
-    var was = { ground: CM.ground, house: CM.house, dress: CM.dress, line: CM.line }; HOUSE = CM.house; CM.ground = ground; CM.house = house; CM.dress = dress; CM.line = function () { return 0; };                  // no closed street fronts here
-    try { CM.lay(c, KEY); } finally { for (var k in was) CM[k] = was[k]; }
+    var was = { ground: CM.ground, house: CM.house, dress: CM.dress, line: CM.line, _roof: CM._roof }; HOUSE = CM.house; CM._roof = roof; CM.ground = ground; CM.house = house; CM.dress = dress; CM.line = function () { return 0; };                  // no closed street fronts here
+    try { CM.lay(c, KEY, { edge: true }); } finally { for (var k in was) CM[k] = was[k]; }
     var off_ = CM.live && CM.live.off || 0; decks(c, C, off_);
     if (window.document) paint(c, C, off_);
     if (window.document && window.Lanes122 && C.D.lanes) { var x0_ = cellCenter(0) + (off_ - 0.5) * TILE; Lanes122.lay(c.T, { lanes: C.D.lanes, x0: x0_, z0: x0_, cell: TILE, n: N }); }
@@ -377,7 +334,7 @@
   function put_(o) { var deploy = o.deploy, gx = o.gx; return function (x, y, t, l) { deploy(gx(gx_(x) / N), gx(gz_(y) / N), t, l); }; }
   /** for the tests and the probes: how the bridge stands, and blow it now */
   window.Son122 = {
-    state: function () { return LIVE; }, stands: stands, blow: function () { if (LIVE && LIVE.st === 'up') blow(LIVE); return LIVE && LIVE.st; },
+    state: function () { return LIVE; }, stands: stands, crowns: crowns, blow: function () { if (LIVE && LIVE.st === 'up') blow(LIVE); return LIVE && LIVE.st; },
     /** lay the ten cells anew in one of the three states: the tests, the probes and the pictures, never a battle */
     set: function (st) { var L = LIVE; if (!L) return null; L.st = st; L.done = true; wipe(L); lie(L); register(L); if (L.T._touch) for (var z = L.q.z0 - 1; z <= L.q.z1 + 1; z++) for (var x = L.q.x0 - 1; x <= L.q.x1 + 1; x++) L.T._touch(x + L.off, z + L.off, 2); L.T.heightsDirty = L.T.colorsDirty = true; wrecked.draw(); return st; },
   };
@@ -390,9 +347,10 @@
   var post = function (who, x, y, face) { return Object.assign(r(x - 26, y - 26, x + 26, y + 26, true, 'outpost'), { who: who, face: face, stay: true }); };
   var P5 = ['uspara', 'uspara', 'uspara', 'uspara', 'uspara'], V6 = ['gervolks', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'gervolks'], G7 = ['gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren', 'gergren'];
   var base = {
-    name: 'Son 1944 — to scale', era: 'Market Garden', seed: 17944, relief: 0, fold: 0, grid: N, city122: KEY, fixedSize: true, air122: 0.36, damp122: true, ready: false,
+    name: 'Son 1944 — to scale', era: 'Market Garden', seed: 17944, relief: 0, fold: 0, grid: N, city122: KEY, fixedSize: true, air122: 0.36, damp122: true, rake122: true, ready: false,
     serves122: ['market122:son'],                                                 // two battles on one ground: the campaign takes the one whose attacker is the day's
     wrecks122: [], tick122: tick,
+    support122: { 1: { fs_mortar81: 2 }, 2: {} },                                 // the first afternoon: a battalion's own mortars, no howitzer had landed yet; and flak gunners have no battery behind them
     credits: 'Laid on the survey sheet of 1940 (Kadaster, by way of Esri Nederland) · heights: AHN (CC0) · © OpenStreetMap contributors (ODbL) · the fighting: U.S. Army official history',
     brief: {
       op: 'MARKET GARDEN', date: '17 September 1944', hour: 15 * 60 + 30, clock: 50,
@@ -426,14 +384,14 @@
       d(-760, 460, 1, ['usofficer', 'usmedic', 'ussmg'].concat(P5, ['uspara', 'usbar', 'bazooka'])); d(-700, 420, 1, ['ussmg'].concat(P5, ['uspara', 'usbar', 'us30cal'])); d(-740, 380, 1, ['ussmg'].concat(P5, ['uspara', 'usbar']));
       // one 88 on the street before the school (its place there a GUESS), a light gun in the field west of the bridge, machine guns by the water; some fifty men: BALANCE
       d(-20, 236, 2, ['flak88']); d(-60, 214, 2, ['gerofficer', 'germp40'].concat(V6, ['mg34'])); d(90, 480, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'mg42']); d(-150, -104, 2, ['flak38']);
-      d(-80, -96, 2, ['gerofficer', 'gersani', 'germp40'].concat(V6, ['mg42'])); d(-90, -226, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'mg42', 'panzerfaust']); d(6, -300, 2, ['germortar', 'gervolks', 'gervolks']); d(-150, 100, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'mg34']);
+      d(-80, -96, 2, ['gerofficer', 'gersani', 'germp40'].concat(V6, ['mg42'])); d(-90, -226, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'mg42', 'panzerfaust']); d(6, -300, 2, ['germp40', 'gervolks', 'gervolks']); d(-150, 100, 2, ['germp40', 'gervolks', 'gervolks', 'gervolks', 'gervolks', 'mg34']);
     },
   };
   (window.CITY_MAPS122 = window.CITY_MAPS122 || []).push(base);
 
   // ---- the second: Tuesday the 19th, a quarter past five. Panthers along the canal ---------------------------------------------------------------
   window.CITY_MAPS122.push(Object.assign({}, base, {
-    name: 'Son 1944 — tanks on the dike', seed: 19944,
+    name: 'Son 1944 — tanks on the dike', seed: 19944, support122: undefined,
     brief: {
       op: 'MARKET GARDEN', date: '19 September 1944', hour: 17 * 60 + 15, clock: 45,
       place: 'Son · the Bailey bridge and the road south of it',
