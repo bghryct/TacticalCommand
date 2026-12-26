@@ -29,6 +29,7 @@
     BOUND: 10, SHOOT: 5, GIVE: 240,                              // move on: s a half moves, s a man fires before he may go on, s he waits for the fire to slacken
     SPREAD: 3,                                                   // scatter: u from man to man
     SHIFT: 7,                                                    // fire at a man: cells he goes for a sight of him
+    TUBE: 40,                                                    // a mortar told to fire at a man nobody reports any more: s it goes on at the place
   };
   var hy = function (a, b) { return Math.sqrt(a * a + b * b); };
   var cx = function (u) { return worldToCell(u.pos.x); }, cz = function (u) { return worldToCell(u.pos.z); };
@@ -179,7 +180,7 @@
     if (u.path.length) u.explicit = true; return u.path.length > 0;
   };
   /** Something else has been ordered (`Game._markPlayerOrder`): the work, the falling back, the looking for a line are off. */
-  O.drop = function (u) { u._job122 = null; u._mvFree122 = 0; u._fall122 = null; u._look122 = null; u._ran122 = null; u._dig122 = 0; };
+  O.drop = function (u) { u._job122 = null; u._tube122 = null; u._mvFree122 = 0; u._fall122 = null; u._look122 = null; u._ran122 = null; u._dig122 = 0; };
   /** …before the new one runs: whoever is selected (`playerOrdersInstall`). Another leg of the same march (Shift) does not end the wait for the first. */
   O.fresh = function (g, name, args) { var leg = name === 'commandMove' && args && args[2]; g.selection.forEach(function (u) { O.drop(u); if (!leg) u._wait122 = null; }); };
 
@@ -195,7 +196,8 @@
   };
   /** One section, or one gun or vehicle. Returns how far it goes, 0: nowhere to go. */
   O.fall = function (g, M) {
-    var c = mid(M), L = g._foesKnown119(M[0].team, c.x, c.z, O.FOES, O.FOES_S, 24), p = O.rear(g, M, c, L); if (!p) return 0;
+    var c = mid(M), L = g._foesKnown119(M[0].team, c.x, c.z, O.FOES, O.FOES_S, 24); if (!L.length) L = g._foesKnown119(M[0].team, c.x, c.z, 600, 900, 6);      // nobody near: away from whoever was seen last
+    var p = O.rear(g, M, c, L); if (!p) return 0;
     var F = L.length ? { x: 0, z: 0 } : { x: c.x + (c.x - p.x), z: c.z + (c.z - p.z) }; if (L.length) L.forEach(function (f) { F.x += f.x / L.length; F.z += f.z / L.length; });
     var ang = Math.atan2(p.x - c.x, p.z - c.z), look = Math.atan2(F.x - p.x, F.z - p.z), S = M.length > 1 ? p.nest.slice() : [{ x: p.x, z: p.z }], one = M.length < 4 || M[0].def.vehicle;
     // who is firing, or carries the machine gun, or stands nearest to the enemy, goes last
@@ -309,6 +311,21 @@
 
   // ---- fire at a man he cannot see from here -----------------------------------------------
   /** After `commandAttack`: who cannot see the man goes where he can. Returns how many. */
+  /** A mortar (or a howitzer on the field) told to fire at a man. Its own rule lets go of a man whom nobody on the side reports, which is so from two hundred metres or so on: told "Fire" at 400 m it said nothing and
+   *  fired nothing (.claude/wip122/main/od, od4). The player sees where he is: it fires at the place, at the man himself while he is reported, and TUBE seconds longer when he drops out of sight. True: the order is given. */
+  O.tube = function (g, u, foe) {
+    u._tube122 = { foe: foe, x: foe.pos.x, z: foe.pos.z, t: g.time }; if ((g._tubes122 = g._tubes122 || []).indexOf(u) < 0) g._tubes122.push(u);
+    if (u._teamSeesMortarTarget(foe)) return false; u.orderAttackGround(foe.pos.x, foe.pos.z); if (!u.groundAtk) u._tube122 = null; return true;      // refused (own troops there): said, and that is that
+  };
+  O.tubes = function (g) {
+    var now = g.time; g._tubes122 = g._tubes122.filter(function (u) {
+      var q = u._tube122; if (!q || !up(u)) return false; var f = q.foe, at = u.groundAtk && hy(u.groundAtk.x - q.x, u.groundAtk.z - q.z) < 0.5, end = function () { if (at) { u.groundAtk = null; u.state = 'idle'; } u.explicit = false; u._tube122 = null; return false; };
+      if (!f.alive || f.downed || f.surrendered) return end();
+      if (u._teamSeesMortarTarget(f)) { q.x = f.pos.x; q.z = f.pos.z; q.t = now; if (u.target !== f) u.orderAttack(f, true); return true; }
+      if (now - q.t > O.TUBE) { g.ui.toast(name([u]) + ': nobody to be seen there any more, ceases fire'); return end(); }
+      if (!at && u.target && u.target !== f) return end(); if (!at && !u._friendlyNearPoint(q.x, q.z, u._dangerClose())) u.orderAttackGround(q.x, q.z); return true;      // our men there now: it waits, and says it once
+    });
+  };
   O.seek = function (g, foe) {
     var n = 0, taken = {}; g._liveSel().forEach(function (u) {
       if (!foot(u) || u.def.kind === 'mortar' || u._inRoom && u._inRoom() || u.target !== foe || hy(u.pos.x - foe.pos.x, u.pos.z - foe.pos.z) > (u.def.rng || 0) * 1.05 || g.hasLOS(u, foe)) return;
@@ -332,6 +349,7 @@
   // ---- twice a second -------------------------------------------------------------------
   O.tick = function (g) {
     var now = g.time, was; if (O._t !== undefined && now - O._t < 0.5 && now >= O._t) return; O._t = now;
+    if (g._tubes122 && g._tubes122.length) O.tubes(g);      // mortars told to fire at a man
     // the second half of a section falling back
     if (g._falls122 && g._falls122.length) g._falls122 = g._falls122.filter(function (r) {
       if (r.map !== g.mapDef || !r.B.some(function (u) { return up(u) && u._fall122 === r; })) return false;

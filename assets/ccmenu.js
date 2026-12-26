@@ -88,6 +88,7 @@
   var BAND_CSS = { eff: '#62e05a', reduced: '#ffd23a', none: '#000' };
   var ODDS_NAME = ['good', 'fair', 'poor', 'hopeless'];
 
+  var O_MORTAR = 0.2;      // (round 122) an 81 mm mortar's minute at a man standing 400 m off (od5: 2 of 12 down; at 200 m 6 of 12, at 720 m none; lying a quarter of that)
   function oddsBand(p) { return p >= 0.6 ? 0 : p >= 0.3 ? 1 : p >= 0.1 ? 2 : 3; }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -477,13 +478,11 @@
       return d <= max * ef ? 'eff' : 'reduced';
     };
 
-    /** The chance ONE order's worth of fire from `u` — a shot, a burst, a
-     *  round — puts `foe` out of the fight. An estimate made from the same
-     *  terms the fire code uses (dispersion with range and suppression and
-     *  weather, the target's presented size and cover, damage against what is
-     *  left of him, penetration against the plate he shows), with every
-     *  random factor at its mean. It is the colour of a circle, so it needs to
-     *  be right about the band, not the second decimal; it reads no dice. */
+    /** The chance that TEN SECONDS of fire from `u` put `foe` out of the fight (a mortar: a minute). It was one shot's, at the old
+     *  giants' scale, and called most of what works "hopeless" (round 122). The form is the fire code's (dispersion with range,
+     *  suppression and weather, the wall in front of him, penetration against the plate he shows), the figures are counted in the
+     *  running game: tools/test_round122_aim.js. It is the colour of a circle, so it needs to be right about the band, not the
+     *  second decimal; it reads no dice. */
     P.ccShot = function (u, foe, sight) {
       var d = Math.hypot(foe.pos.x - u.pos.x, foe.pos.z - u.pos.z);
       var band = this.ccBand(u, d), def = u.def, k = def.kind;
@@ -494,37 +493,31 @@
       var C = A.COMBAT, wacc = (this.weather && this.weather.accuracy) || 1;
       var sup = u.suppression || 0, p = 0;
       if (foe.def.vehicle) {
-        p = this._ccVsArmour(u, foe, d, wacc, sup);
-      } else if (indirect || (def.aoe && !def.mg && (k === 'tank' || k === 'atgun'))) {
+        p = this._ccVsArmour(u, foe, d, wacc, sup); if (sight && sight.state === 'obscured') p *= 0.85;
+        r.p = clamp(p, 0, 1); return r;
+      } else if (indirect || k === 'atgun' || k === 'tank') {
         // HE: the burst against a man. The bigger the burst against the
         // dispersion, the better; a man down or dug in is most of the way out
         // of it.
-        var disp = indirect ? 1.2 + d * 0.035 : (0.55 + d * 0.011) * A.rangeSpread(def, d);
-        disp *= (1 + sup * 1.4) * (2 - wacc);
-        var aoe = def.aoe || 2;
-        p = clamp((aoe * aoe) / (disp * disp + aoe * aoe), 0, 1) * 0.55;
-        if (foe.dugin > 0) p *= 0.3;
-        else if (foe.posture === 'prone') p *= 0.6;
-        if (indirect && sight && sight.state === 'blocked') p *= 0.6;   // unobserved: no correction
-        p *= Math.max(1, (def.burst || 1) * 0.6);
-        p = Math.min(p, 0.98);
+        // (round 122) counted, like the rest (od4): a tank with its machine guns and its shells, ten seconds; an anti-tank gun with shells alone; a mortar in a MINUTE,
+        // seven or eight bombs, of which one man lying down is hit by few. How much of him shows weighs as it does for a rifle.
+        var sh = (foe._presentedFrac ? foe._presentedFrac() : 1) * (1 - 0.7 * (foe._coverValue ? foe._coverValue() : 0)), m = d * A.WORLD_M / 400;
+        var l2 = indirect ? O_MORTAR * Math.pow((def.aoe || 8) / 10.45, 3) * Math.min(1, 7.5 / Math.max(7.5, def.atkTime || 0)) * (def.salvo ? 3 : 1) * Math.pow(Math.max(0.3, m), -1.8) : k === 'tank' && def.mg ? Math.min(3, 1.5 * Math.pow(m, -2.5)) * (sight && sight.state === 'obscured' ? 0.85 : 1) : 0.8 * Math.min(1, Math.pow(m, -1));
+        l2 *= Math.pow(Math.max(0.03, sh) / (indirect ? 1 : 0.33), indirect ? 1.2 : 0.25) * (foe.dugin > 0 ? 0.5 : 1) / ((1 + sup * 1.4) * (2 - wacc));
+        r.p = clamp(1 - Math.exp(-l2), 0, 1); return r;
       } else {
-        // Small arms: the error box `Projectiles.fireBullet` draws, at its
-        // mean, against the man as he presents himself.
-        var spread = k === 'hmg' ? 0.035 : k === 'sniper' ? 0.005 : 0.018;
-        var err = d * spread * C.accuracyMul * 0.9 * (1 + sup * 1.6) * (2 - wacc)
-          * A.rangeSpread(def, d) * (u._aimSteady ? u._aimSteady() : 1);
-        err = Math.max(err, 0.05);
-        var size = foe.def.size || 1;
-        var pres = foe._presentedFrac ? foe._presentedFrac() : 1;
-        var pLat = Math.min(1, size * 0.62 / (2 * err));
-        var pVert = Math.min(1, size * 1.5 * pres / (0.9 * err));
-        var cover = foe._coverValue ? foe._coverValue() : 0;
-        var hit = pLat * pVert * (1 - cover * 0.7);
-        var dmg = (def.dmg || 0) * (u.dmgMult ? u.dmgMult() : 1) * (C.lethality || 1);
-        var kill = Math.min(1, dmg / Math.max(1, foe.hp || foe.maxHp || 100));
-        var shots = k === 'hmg' ? 6 : (def.burst && def.burst > 1 ? Math.min(def.burst, 5) : 1);
-        p = 1 - Math.pow(1 - hit * kill, shots);
+        // Small arms (round 122): what TEN SECONDS of his fire do to this man. It was one shot's chance, and a section was called "hopeless" where
+        // it had him down in ten seconds two times in three. Counted over 1,015 men fired at with the player's own Fire order (.claude/wip122/main/od):
+        // a section, a machine gun team, a sniper pair; at men standing, lying, at windows of three storeys; 40 to 350 m. Said 0.19, was 0.20; 0.42, 0.44; 0.86, 0.84.
+        // The wall in front of him counts, lying down hardly does: in ten seconds somebody has the range.
+        var x = Math.max(d * A.WORLD_M, 20) / 100 * (1 + sup * 1.6) * (2 - wacc) * (u._aimSteady ? u._aimSteady() : 1) / 0.94;
+        var open = (1 - 0.7 * (foe._coverValue ? foe._coverValue() : 0)) / 0.84;
+        var dmg = (def.dmg || 0) * (u.dmgMult ? u.dmgMult() : 1) * (C.lethality || 1), hp = Math.max(1, foe.hp || foe.maxHp || 100);
+        if (k === 'flame' || k === 'flametank') { r.p = 0.85; return r; }
+        var lam = k === 'sniper' ? 0.42 * Math.pow(x, -0.56) : k === 'hmg' || k === 'apc' || k === 'tank' ? 0.49 * Math.pow(x, -1.64) * Math.pow(open, 3.1) : 0.23 * Math.pow(x, -1.65) * Math.pow(open, 2.5);
+        lam *= dmg > 0 ? Math.min(1, dmg / hp) / Math.min(1, dmg / 95) : 0;      // a man already hurt goes down sooner
+        if (sight && sight.state === 'obscured') lam *= 0.6;
+        r.p = clamp(1 - Math.exp(-lam), 0, 1); return r;
       }
       if (!indirect && sight && sight.state === 'obscured') p *= 0.35;   // fire into the smoke on spec
       r.p = clamp(p, 0, 1);
@@ -541,13 +534,15 @@
         if (fd.openTop || !fd.plates) return (def.dmg || 0) > 0 ? (fd.plates ? 0.05 : 0.25) : 0;
         return 0;
       }
-      var heat = k === 'rocket';
-      var disp = (0.55 + d * 0.011) * A.rangeSpread(def, d) * (1 + sup * 1.4) * (2 - wacc);
+      // (round 122) TEN SECONDS of it, not one round: the rounds it gets off, each one's hit (a gun's group is half as high as it is wide), and what the plate lets through.
+      // Set against 440 counted duels (.claude/wip122/main/od: Sherman, 57 mm gun, bazooka; Panzer IV front and side, Tiger, half-track; 40 to 720 m).
+      var heat = k === 'rocket', n = heat ? Math.max(1, 10 / Math.max(1, def.atkTime || 4)) : 10 / Math.max(1, def.atkTime || 4) / 1.12;
+      var disp = (0.55 + d * 0.011) * A.rangeSpread(def, d) * (1 + sup * 1.4) * (2 - wacc) * (A.K_VEH || 1 / 3);      // `Projectiles.fireShell`'s own, life size
       var size = fd.size || 2;
-      var hit = Math.min(1, size / (2 * disp)) * Math.min(1, size * 0.8 / (2 * disp));
-      var pen = heat ? pen0 : pen0 * (1 - 0.5 * Math.min(1, d / A.BALLISTICS.penRange));
+      var hit = Math.min(1, size / (2 * disp)) * Math.min(1, size * 0.8 / disp);
+      var pen = heat ? pen0 : pen0 * (1 - 0.5 * Math.min(1, d / A.BALLISTICS.penRange)), soft = 1;
       var pl = fd.plates;
-      if (!pl) return hit * 0.8;
+      if (!pl) return 1 - Math.exp(-n * hit * 0.3);
       // Which face he shows: the bearing from him to the gun against the way
       // his hull points.
       var bear = Math.atan2(u.pos.x - foe.pos.x, u.pos.z - foe.pos.z);
@@ -557,10 +552,10 @@
       else if (off > Math.PI * 3 / 4) { T = pl.rear; slope = 0; }
       else { T = pl.side; slope = pl.sideSlope || 0; }
       var teff = (T || 1) / Math.max(0.05, Math.cos(slope * Math.PI / 180)) * (1 + A.SLOPE_BONUS * Math.pow(slope / 90, 2));
-      var ratio = pen / teff;
-      // `Unit.takeDamage`'s own table: a clean penetration, a glance, nothing.
-      var pk = ratio >= 1 ? clamp(0.45 + 0.55 * (ratio - 1), 0.45, 1) : ratio >= 0.85 ? 0.15 : 0.02;
-      return hit * pk;
+      var ratio = pen / teff, sp = def.sub && u.subAmmo > 0 && ratio < 1.05 ? def.sub.pen * Math.exp(-d * A.WORLD_M / (def.sub.D || 3000)) / teff : 0;
+      if (sp > ratio) { ratio = sp; soft = 0.25; }      // the tungsten round, kept for the plate the other cannot open; its small core does less inside
+      var pk = ratio >= 4 ? 0.22 : ratio >= 1 ? (0.25 + 0.12 * Math.min(1.2, ratio - 1)) * soft : ratio >= 0.85 ? 0.015 : 0.002;      // through and through a thin side does little
+      return 1 - Math.exp(-n * hit * pk);
     };
 
     /** The whole selection's chance against one man: one or more of them
@@ -1158,7 +1153,8 @@
         m.aim = { odds: odds, rows: rows };
         m.aimKey = key; m.aimT = now;
       }
-      var A2 = m.aim, ty = T.heightAt(tx, tz), px2 = this._ccPx(tx, ty, tz);
+      // (round 122) the lines end at the man, on the floor he stands on: they ended 3.6 m above the ground under him, wherever he was
+      var A2 = m.aim, gy = T.heightAt(tx, tz), ty = foe ? Math.max(gy, foe.pos.y) : gy, end = ty + (!foe ? 0.1 : foe.def.vehicle ? 0.45 : foe.posture === 'prone' ? 0.1 : 0.3), px2 = this._ccPx(tx, ty, tz);
       // the lines, one per man (p. 17: line of sight is every soldier's own)
       // The number is the range from the middle of the selection — Close
       // Combat's team was a few men standing together — and the obstruction
@@ -1174,7 +1170,7 @@
         var lc = ind ? (r.s.state === 'blocked' ? COL.indBlind : COL.indSee)
           : r.s.state === 'clear' ? COL.clear : r.s.state === 'obscured' ? COL.obsc : COL.block;
         var gp = u._gunPos ? u._gunPos() : { x: u.pos.x, y: u.pos.y + 1, z: u.pos.z };
-        this._ccLine(gp.x, gp.y, gp.z, tx, ty + 0.9, tz, Math.max(0.05, 1.1 * this._ccPx(gp.x, gp.y, gp.z)), lc,
+        this._ccLine(gp.x, gp.y, gp.z, tx, end, tz, Math.max(0.05, 1.1 * this._ccPx(gp.x, gp.y, gp.z)), lc,
           ind ? 3 : r.s.state === 'clear' ? 0 : r.s.state === 'obscured' ? 2 : 1);   // (round 120) the sight state in the shape too
         if (rank[r.band] > rank[bestBand]) bestBand = r.band;
         var dm = Math.hypot(u.pos.x - mx, u.pos.z - mz);
@@ -1183,19 +1179,19 @@
       // the circle: white over nobody, the kill-chance colour over a man
       var rad = Math.max(foe ? (foe.def.size || 1) * 0.9 + 0.5 : 1.1, 13 * px2);
       var cc = foe && A2.odds ? COL.odds[oddsBand(A2.odds.p)] : COL.white;
-      this._ccArc(tx, tz, rad, 0, Math.PI * 2, Math.max(foe ? 0.12 : 0.05, (foe ? 2.2 : 1.1) * px2), cc, 0.36);
-      var sc2 = this._ccToScreen(tx, ty + 0.8, tz);
+      this._ccArc(tx, tz, rad, 0, Math.PI * 2, Math.max(foe ? 0.12 : 0.05, (foe ? 2.2 : 1.1) * px2), cc, ty - gy > 0.4 ? ty - gy + 0.08 : 0.36);
+      var sc2 = this._ccToScreen(tx, end + 0.2, tz);
       if (!sc2 || !lead) return null;
       var text = Math.round(Math.hypot(tx - mx, tz - mz) * A.WORLD_M) + ' m';
       if (foe && A2.odds) text += '  ' + ODDS_NAME[oddsBand(A2.odds.p)];
       // where the lead man's line is obscured, and where it is stopped
       var obs = [];
       if (lead.s.obsc != null && lead.s.state !== 'clear') {
-        var o1 = this._ccAlong(lead.u, tx, ty + 0.9, tz, lead.s.obsc / Math.max(lead.s.d, 0.01));
+        var o1 = this._ccAlong(lead.u, tx, end, tz, lead.s.obsc / Math.max(lead.s.d, 0.01));
         if (o1) obs.push({ x: o1.x, y: o1.y, text: Math.round(lead.s.obsc * A.WORLD_M) + '' });
       }
       if (lead.s.block != null) {
-        var o2 = this._ccAlong(lead.u, tx, ty + 0.9, tz, lead.s.block / Math.max(lead.s.d, 0.01));
+        var o2 = this._ccAlong(lead.u, tx, end, tz, lead.s.block / Math.max(lead.s.d, 0.01));
         if (o2) obs.push({ x: o2.x, y: o2.y, text: Math.round(lead.s.block * A.WORLD_M) + '' });
       }
       return { lbl: { x: sc2.x, y: sc2.y, text: text, band: bestBand }, obs: obs };
@@ -1238,7 +1234,7 @@
       for (i = 0; i < who.length && i < 16; i++) {
         u = who[i];
         var gp = u._gunPos ? u._gunPos() : { x: u.pos.x, y: u.pos.y + 1, z: u.pos.z };
-        this._ccLine(gp.x, gp.y, gp.z, p.x, ty + 0.9, p.z, Math.max(0.05, 1.1 * this._ccPx(gp.x, gp.y, gp.z)), c, inReach.length ? 0 : 1);
+        this._ccLine(gp.x, gp.y, gp.z, p.x, ty + 0.1, p.z, Math.max(0.05, 1.1 * this._ccPx(gp.x, gp.y, gp.z)), c, inReach.length ? 0 : 1);
       }
       this._ccArc(p.x, p.z, Math.max(2.2, 15 * px), 0, Math.PI * 2, Math.max(0.08, 1.6 * px), this._ccm.ol ? c : inReach.length ? COL.white : COL.block, 0.36);
       var sc = this._ccToScreen(p.x, ty + 0.8, p.z);

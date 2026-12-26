@@ -1860,7 +1860,7 @@
     var dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
     var len = Math.hypot(dx, dz);
     var steps = Math.max(1, Math.ceil(len / (T * 0.34)));
-    var pgx = G.worldToCell(x0), pgz = G.worldToCell(z0), py = y0, FL = !!this.game && this.game.floorLos122 === true;
+    var pgx = G.worldToCell(x0), pgz = G.worldToCell(z0), py = y0, FL = this._ex122 === true || (!!this.game && this.game.floorLos122 === true);
     for (var s = 1; s <= steps; s++) {
       var t = s / steps;
       var x = x0 + dx * t, y = y0 + dy * t, z = z0 + dz * t;
@@ -2091,10 +2091,10 @@
     }
     return false;
   };
-  /** What something that stopped at (x, y, z) lies on: the highest floor at or under it, or the roof over the top storey; null, the ground. */
-  Structures.prototype.floorUnder122 = function (x, y, z) {
+  /** What something that stopped at (x, y, z) lies on: the highest floor at or under it, or the roof over the top storey; null, the ground. `side`: boards at that height stopped it, 1 from above, it lies on them, -1 from below, it falls back to the next. */
+  Structures.prototype.floorUnder122 = function (x, y, z, side) {
     var gx = G.worldToCell(x), gz = G.worldToCell(z); if (!this.has(gx, gz)) return null;
-    for (var k = Math.min(LEVELS, Math.floor((y + 0.05 * S - this.base(gx, gz)) / FLOOR_H)); k > 0; k--) if ((k < LEVELS && this.floorMat(gx, gz, k)) || this.roofMat(gx, gz, k - 1)) return this.floorY(gx, gz, k);
+    for (var k = Math.min(LEVELS, Math.floor((y + (side || 0) * 1e-3 - this.base(gx, gz)) / FLOOR_H)); k > 0; k--) if ((k < LEVELS && this.floorMat(gx, gz, k)) || this.roofMat(gx, gz, k - 1)) return this.floorY(gx, gz, k);
     return null;
   };
   /**
@@ -2108,6 +2108,10 @@
     var id = this.bid[bz * N + bx]; if (!id || (!hand && (!this.has(ax, az) || this.bid[az * N + ax] !== id))) return null;
     var L = this._storey122(bx, bz, sy); var y = L > 0 ? this.floorY(bx, bz, L) : null; return { y: y, fl: L > 0 && this.floorMat(bx, bz, L) ? y : null, top: this.base(bx, bz) + (L + 1) * FLOOR_H };
   };
+  /** `raySegment` with every floor asked for where the step crosses it (`_rayFloor122`), whatever `floorLos122` says: the player's own throw (`game.throwFloor122`). */
+  Structures.prototype.rayExact122 = function (x0, y0, z0, x1, y1, z1) { this._ex122 = true; try { return this.raySegment(x0, y0, z0, x1, y1, z1); } finally { this._ex122 = false; } };
+  /** The boards a short step meets, a floor, a ceiling or a roof; null for a wall or nothing (`Game._nadeSolve118`, the first moment of his throw). */
+  Structures.prototype.boards122 = function (x0, y0, z0, x1, y1, z1) { var h = this.rayExact122(x0, y0, z0, x1, y1, z1); return h && h.kind !== 'wall' ? h : null; };
   /** The first wall on a man's OWN storey `L` along his bearing (ux, uz) from (px, pz), as `raySegment` names a wall, or null within `reach`. */
   Structures.prototype.wallToward122 = function (gx, gz, L, px, pz, ux, uz, reach) {
     for (var i = 0; i < 4; i++) {

@@ -308,7 +308,7 @@
       var L = LIVE, A = this.a, self = this; if (!L || !A || !window.THREE) return; var f = function () {
         if (self.M) { A.rw.remove(self.M); self.M.geometry.dispose(); self.M = null; }
         var B = bag(), q = L.q, w = A.at((q.x0 + q.x1 + 1) / 2, (q.z0 + q.z1 + 1) / 2), yw = L.water * HSCALE, o = [w[0], yw, w[1]], top = (L.h - L.water) * 3 - 0.9, down = L.st === 'blown', H = Math.PI / 2, cap = [0.30, 0.285, 0.25], burnt = [0.125, 0.10, 0.075], k, s;
-        B.tower(o, 14, 3.1, -3, 2.9, down ? 0.9 : top, stone); B.tower(o, 14, 3.15, down ? 0.3 : top - 0.5, 3.15, down ? 0.9 : top, cap); B.tower(o, 14, 3.1, down ? 0.9 : top, 0.02, down ? 1.0 : top + 0.05, stone);
+        B.tower(o, 14, 3.1, -3, 2.9, down ? 0.9 : top, stone); B.tower(o, 14, 3.15, down ? 0.3 : top - 0.5, 3.15, down ? 0.9 : top, cap); B.tower(o, 14, 3.1, down ? 0.9 : top, 0.02, down ? 1.0 : top + 0.05, [0.17, 0.16, 0.14]);
         if (down) for (s = -1; s <= 1; s += 2) {                                   // each half hangs from the pier into the water, twisted, one girder deeper than the other
           var yaw = H + s * 0.09, p = function (u, v, y) { return [w[0] + (Math.cos(yaw) * u + Math.sin(yaw) * v) / 4, yw + y / 4, w[1] + (-Math.sin(yaw) * u + Math.cos(yaw) * v) / 4]; };
           for (k = -1; k <= 1; k += 2) { B.box(p(s * 7.6, k * 2.5, 0.05 + k * s * 0.35), 5.9, 0.55, 0.10, yaw, -s * (0.17 + k * 0.05), iron); B.box(p(s * 7.6, k * 2.5, 0.60 + k * s * 0.35), 5.9, 0.05, 0.22, yaw, -s * (0.17 + k * 0.05), iron); }

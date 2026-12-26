@@ -750,6 +750,8 @@
   }
   /** No mission: the battle clock goes back to what it was. */
   function clear(game) {
+    if (game) game._chosen122 = null;      // (`waves122`) what was picked by hand is written down again by the setup screen, after this
+    if (game && game.mission122) reserveRow(game, game.mission122, null, 0);
     if (!game || !game.mission122) { if (game) game.mission122 = null; return; }
     var s = game.mission122.saved;
     if (s && game.battleDuration === game.mission122.clock * 60) game.battleDuration = s.battleDuration;
@@ -1009,7 +1011,7 @@
     // on the map's own battle its own orders come first, for the side they were written to
     if (m.hist && b && b.mission && (b.player || 1) === T) l.unshift(b.mission);
     var hd = harder(m.type, T === m.at, m.at === 0 || !m.attacker);
-    return l.slice(0, 2).concat([(hd.yours == null ? 'Neither side has the harder task. ' : hd.yours ? 'You have the harder task. ' : 'They have the harder task. ') + hd.why, winLine(T) + ' ' + theirLine(T)]);
+    return l.slice(0, 2).concat([(hd.yours == null ? 'Neither side has the harder task. ' : hd.yours ? 'You have the harder task. ' : 'They have the harder task. ') + hd.why + (A.game.waves122 === true && !A.game.campaign ? ' ' + oddsLine(m.type, m.attacker ? m.at : 0, T, onField(A.game), A.game._forceScale) : ''), winLine(T) + ' ' + theirLine(T)]);
   }
   /** How side T wins, in a sentence. */
   function winLine(T) {
@@ -1021,7 +1023,7 @@
       case 'take': {
         var th = m.objectives.filter(function (o) { return o.own === m.dt; }).length || m.objectives.length;
         var what = r.key ? (r.need > 1 ? k + ' and ' + (r.need - 1) + ' more of the ' : k + ', of the ') : r.need + ' of the ';
-        return a ? 'You win by holding ' + what + th + ' objectives they hold now, all at once, for ' + hm + ' minutes inside ' + c + '.'
+        return a ? 'You win by holding ' + what + th + ' objectives they hold now, all at once, for ' + hm + ' minutes inside ' + c + '.' + (graded(A.game) ? ' Short of that, most of them at the end is a small victory, and a foothold is nobody’s battle.' : '')
           : 'You win if they never have ' + what + th + ' objectives you hold now, all at once, for ' + hm + ' minutes before ' + c + ' are up.';
       }
       case 'keep': return a ? 'You win by taking ' + k + ' and holding it for ' + r.holdS + ' seconds inside ' + c + '.' : 'You win if ' + k + ' is still yours when ' + c + ' are up.';
@@ -1090,9 +1092,11 @@
       var k = ASKS[t.id], me = c.attacker && c.attacker !== pt ? 1 : 0, fs = st.sides && st.sides[pt === 1 ? 2 : 1];
       // (a computer's attack is brought up to its odds, `echelon`, unless its force was chosen here)
       var more = me === 1 && ODDS[t.id] > 1 && !(fs && fs.mode && fs.mode !== 'map');
-      h += '<div class="m122-k">' + (k.length < 2 ? '<u>Both sides</u><span>' + esc(k[0]) + '</span>' : '<u>You</u><span>' + esc(k[me]) + '</span><u>They</u><span>' + esc(k[1 - me]) + (more ? ' <em>They may come in more men than are listed below.</em>' : '') + '</span>');
+      h += '<div class="m122-k">' + (k.length < 2 ? '<u>Both sides</u><span>' + esc(k[0]) + '</span>' : '<u>You</u><span>' + esc(k[me]) + '</span><u>They</u><span>' + esc(k[1 - me]) + (more && !(game.waves122 === true && waveRatio(t.id)) ? ' <em>They may come in more men than are listed below.</em>' : '') + '</span>');
       var hd = harder(t.id, !me, k.length < 2 && !c.attacker);
-      h += '<u>Harder</u><span>' + (hd.yours == null ? 'For neither. ' : hd.yours ? '<b>For you.</b> ' : '<b>For them.</b> ') + esc(hd.why) + '</span></div>';
+      h += '<u>Harder</u><span>' + (hd.yours == null ? 'For neither. ' : hd.yours ? '<b>For you.</b> ' : '<b>For them.</b> ') + esc(hd.why) + '</span>';
+      var od = game && game.waves122 === true ? oddsLine(t.id, c.attacker || 0, pt, onScreen(st, game), game._forceScale) : '';
+      h += (od ? '<u>Odds</u><span>' + esc(od) + '</span>' : '') + '</div>';
     } else h += '<div class="m122-s"><b>Standard battle</b><span>No orders: both sides fight for the objectives on the clock, as always. Choose a kind of battle and who attacks, and each side gets a task, its own ground to deploy on and its own way to win.' + (own ? ' <em>Underlined: what happened here (' + esc(own.name.toLowerCase()) + ').</em>' : '') + '</span></div>';
     return h + '</div>';
   }
@@ -1127,6 +1131,9 @@
       '.m122-s em{font:9.5px/1 ui-monospace,Menlo,monospace;font-style:normal;color:#c8a060;letter-spacing:.6px;margin-left:8px}',
       '.m122-s span{flex:1 1 320px;min-width:0}',
       '.m122 i.std{margin-right:7px}',
+      '#m122Res{position:sticky;bottom:0;background:#0e141b;border-top:1px solid #223040}#sqPanel.sq-fold #m122Res{display:none!important}',
+      '.m122-r{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:2px 8px 6px;font-size:10.5px;line-height:1.35;color:#9fb3c4}.m122-r b{color:#e8dcc4}',
+      '.m122-r i{font-style:normal;flex:none;padding:3px 8px;border:1px solid #c8a060;border-radius:3px;color:#e2c088;cursor:pointer}.m122-r i:hover{background:rgba(200,160,96,.18)}',
       '.m122-k{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:3px 10px;margin-top:6px;font-size:12px;line-height:1.4;color:#b9c7d3}',
       '.m122-k u{text-decoration:none;color:#c8a060}.m122-k b{font-weight:600;color:#e8dcc4}',
       '.m122-k em,.m122-s span em{font:inherit;font-style:normal;color:#c8a060;margin-left:0;letter-spacing:0}',
@@ -1193,6 +1200,158 @@
   function note(m, game, ev, o) { (m.log || (m.log = [])).push(Object.assign({ t: +(game.battleClock || 0).toFixed(1), ev: ev }, o || {})); }
   function say(game, T, text) { if (game.playerTeam === T && game.ui && game.ui.toast) game.ui.toast(text); }
 
+  /** (`waves122`) AN ATTACK HAS SOMETHING BEHIND IT (main, 26 Dec: "the ratio at the point ... the attacker's second echelon arriving in waves, never more than about 140 men on the big side at one time"). With what the maps give
+   *  him, 0.8 to 1.9 to one, the attacker won 5 of 73 recorded battles of these seven kinds: that is not a battle, it is a lesson. The manuals ask for three to one where a prepared position or a town is attacked, two to one where it
+   *  is a hasty one or a ring with its back turned; the men come up by the company, not all at once (FM 7-20: the reserve; Gefechtsgliederung in der Tiefe). So whoever attacks, player or computer, is brought up to RATIO times what
+   *  the defender began with, in up to three or four waves out of the sections he began with: the first at FIRST, each EVERY seconds after the last, at the back of his own ground and out of sight, as long as there are no more than
+   *  FIELD men of his on the field. No more than MOST times his own first strength, none after END of the clock, none for a force somebody picked by hand (`_chosen122`, battlesetup.js: "no more and no less"), none in a campaign, whose
+   *  men are counted. It is not a reinforcement of the computer's: it is the attack the orders tell of, and what the setup screen used to put on the field in the first minute. THE PLAYER'S WAVES ARE HIS: announced a minute ahead with the
+   *  place, in the roll as his reserve (`reserveRow`), and if he holds them back they wait at the edge until he orders them (`holdBack`). */
+  var WAVE = { RATIO: { assault: 3, urban: 3, crossing: 3, breakthrough: 3, hasty: 2, relief: 2, breakout: 2 }, FIELD: 140, FIRST: 180, EVERY: 180, MIN: 24, MAX: 60, MOST: 2, END: 0.6, SAY: 60 };
+  function waveRatio(type) { return WAVE.RATIO[type] || 0; }
+  /** What follows an attack of strength `a` on one of `d` (a man 1, a vehicle 4): { all, n, size }, or null. */
+  function wavesFor(type, a, d, big) {
+    var k = waveRatio(type), want = Math.round(Math.min(d * k, a * (1 + WAVE.MOST)) - a), sc = big || 1;
+    if (!k || !(a > 0) || !(d > 0) || want < 8) return null;
+    var n = Math.max(1, Math.round(want / clamp(want / 3, WAVE.MIN * sc, WAVE.MAX * sc)));
+    return { all: want, n: n, size: want / n };
+  }
+  function coming(game, st, now) { return !!(st.wave && st.wave.left >= 4 && now < (game.battleDuration || 1800) * WAVE.END); }
+  function nth(n) { return n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'); }
+  function whereOf(p) { return 'at the ' + CARDINAL[((Math.round(Math.atan2(p.z, p.x) / (Math.PI / 4)) % 8) + 8) % 8] + ' edge'; }      // (north is -z)
+  function waveOrder(game, m, T) {      // two rifle sections, a troop, a section of heavy weapons, and round again: what the attack is made of
+    var R = [], V = [], O = [], out = [];
+    squadsOf(game, T).forEach(function (sq) {
+      var L = sq.members.filter(function (u) { return u.alive; }), k = kindOf(sq);
+      if (!L.length || L.some(function (u) { return u.def.towed || u.def.kind === 'atgun' || u.def.kind === 'artillery' || u.def.kind === 'mortar'; }) || (L.length <= 6 && L.some(function (u) { return u.def.kind === 'officer'; }) && k !== 'armour')) return;
+      if (L.some(function (u) { return u.def.vehicle; })) { if (m.type === 'crossing') return; V.push(sq); } else if (k === 'mg' || k === 'gun' || L.length < 5) O.push(sq); else R.push(sq);
+    });
+    if (!R.length) R = O.splice(0, O.length);
+    var pack = function (sq) { var L = sq.members.filter(function (u) { return u.alive; }); return { make: sq.constructor, types: L.map(function (u) { return u.type; }), str: sqPower(sq), group: sq.group, vet: sq.vet, name: sq.name, of: sq.formationName || null, arm: sq.arm122 }; };
+    for (var i = 0, v = 0, o = 0; i < R.length; i += 2) { out.push(pack(R[i])); if (R[i + 1]) out.push(pack(R[i + 1])); if (v < V.length) out.push(pack(V[v++])); if (o < O.length) out.push(pack(O[o++])); }
+    if (!R.length) V.concat(O).forEach(function (sq) { out.push(pack(sq)); });
+    return out;
+  }
+  /** Where a wave comes on: at the back of its own ground, out of his sight, behind the main effort. */
+  function comesOn(game, m, T) {
+    var best = null, bs = -1e9, k = m.objectives[0], kt = k ? clamp(tOf(m, k), -half() * 0.6, half() * 0.6) : 0, sg = T === m.at ? 1 : -1, foe = game.units.filter(function (u) { return u.alive && u.team !== T; });
+    (m.zones[T] || []).forEach(function (r) {
+      if (r.part === 'pocket') return;
+      for (var a = 0; a < 6; a++) for (var b = 0; b < 6; b++) {
+        var x = r.x0 + (r.x1 - r.x0) * (a + 0.5) / 6, z = r.z0 + (r.z1 - r.z0) * (b + 0.5) / 6, near9 = 1e9;
+        if (!passable(game, wc(x), wc(z))) continue;
+        foe.forEach(function (u) { near9 = Math.min(near9, hyp(u.pos.x - x, u.pos.z - z)); });
+        var s9 = hidden(game, m, T, x, z) * 2 - (near9 < 60 ? 4 : 0) - sg * sOf(m, { x: x, z: z }) * 0.012 - Math.abs(tOf(m, { x: x, z: z }) - kt) * 0.006;
+        if (s9 > bs) { bs = s9; best = { x: x, z: z }; }
+      }
+    });
+    return best;
+  }
+  function bringUp(game, m, st, now) {
+    var a = m.at, W = st.wave, sc = game._forceScale || 1, mine = a === game.playerTeam;
+    if (W === null || !a || game.campaign) return;
+    if (!W) {
+      st.wave = null;
+      var p = game._chosen122 && game._chosen122[a] ? null : wavesFor(m.type, st.str0[a], st.str0[m.dt], sc), src = p ? waveOrder(game, m, a) : [];
+      if (!src.length) return;
+      st.wave = Object.assign(p, { left: p.all, up: 0, sent: 0, next: WAVE.FIRST, src: src, i: 0, goal: 0, part: 0, men: 0, veh: 0, k: 0, at: null, ring: null, mine: [] });
+      note(m, game, 'second echelon', { str: p.all, waves: p.n, began: st.str0[a], against: st.str0[m.dt] });
+      return;
+    }
+    if (mine) reserveRow(game, m, st, now);
+    if (!coming(game, st, now)) { if (!W.over && W.left >= 4) { W.over = 1; note(m, game, 'no more waves', { left: Math.round(W.left) }); } return; }
+    if (!W.at && now >= W.next - WAVE.SAY) {
+      W.at = comesOn(game, m, a);
+      if (!W.at) { W.left = 0; return; }
+      W.ring = { x: W.at.x, z: W.at.z, n: W.up + 2, t: now };
+      say(game, a, '⏱ Your ' + nth(W.up + 2) + ' wave is up in a minute, ' + whereOf(W.at) + ' (ring on the map)');
+    }
+    if (now < W.next || st.hold) return;
+    // a section every half second at most: nobody notices forty men being made. A wave waits until there is room for the better part of it
+    var men = heads(game, a), room = WAVE.FIELD * sc - men, s0 = null, i, G = A.grid(), us = [];
+    if (!W.goal) { if (room < Math.min(W.left, W.size) * 0.6) return; W.goal = Math.min(W.left, W.size); }
+    for (i = 0; i < W.src.length && !s0; i++) { var q = W.src[(W.i + i) % W.src.length]; if (q.str <= (W.goal - W.part) * 1.5 + 2 && q.types.length <= room) { s0 = q; W.i += i; } }
+    if (s0) {
+      var gx = wc(W.at.x), gz = wc(W.at.z);
+      s0.types.forEach(function (ty) {
+        for (var r = 0; r < 26; r++) for (var c = 0; c < Math.max(1, r * 6); c++) {
+          var an = c / Math.max(1, r * 6) * 6.2832, x = Math.round(gx + Math.cos(an) * r * 1.6), z = Math.round(gz + Math.sin(an) * r * 1.6);
+          if (x < 2 || z < 2 || x > G - 3 || z > G - 3 || !passable(game, x, z) || game.unitAtCell(x, z) || !inZone(a, cc(x), cc(z))) continue;
+          var u = game.addUnit(x, z, a, ty); if (u) { u._wave122 = W.up + 1; us.push(u); }
+          return;
+        }
+      });
+      W.i++;
+      if (us.length) {
+        var sq = new s0.make(game, us), str = us.reduce(function (n, u) { return n + wt(u); }, 0), P = 90 + W.up;
+        if (sq.ccInit) sq.ccInit();
+        // (all four, or `Toe122.groups` puts every section of his side into new platoons in the middle of the battle)
+        sq.group = s0.group; sq.vet = s0.vet; sq.name = s0.name; sq.arm122 = s0.arm; sq.platoon = P; sq.platoonName = nth(W.up + 2) + ' wave'; sq.formationName = s0.of || 'Reserve'; sq.uid = 'T' + a + '-' + P + '-' + (++W.k); sq.initial = us.length; sq.wave122 = W.up + 1;
+        if (game.squads.indexOf(sq) < 0) game.squads.push(sq);
+        W.left -= str; W.part += str; st.str0[a] += str; st.heads0[a] = (st.heads0[a] || 0) + us.length;
+        us.forEach(function (u) { if (u.def.vehicle) { W.veh++; if (st.veh0[a] != null) st.veh0[a]++; } else W.men++; });
+        if (mine) { W.mine = W.mine.concat(us); if (m.holdBack || !game.autoCommand) waitThere(game, us); }
+      }
+    }
+    if (s0 && us.length && W.part < W.goal - 3 && W.left >= 4) return;      // more of this one in half a second
+    if (!W.part) { W.left = 0; return; }                              // nothing that fits, or no ground to stand on: that was all
+    W.up++; W.sent += W.men + W.veh; if (W.left < 8) W.left = 0;
+    note(m, game, 'wave', { n: W.up, men: W.men, veh: W.veh, left: Math.round(W.left), field: heads(game, a), x: +W.at.x.toFixed(0), z: +W.at.z.toFixed(0) });
+    say(game, a, '▶ Your ' + nth(W.up + 1) + ' wave is up ' + whereOf(W.at) + ': ' + men9(W.men, W.veh) + (m.holdBack ? '. They wait for you' : ''));
+    W.next = now + WAVE.EVERY; W.goal = 0; W.part = 0; W.men = 0; W.veh = 0; W.at = null; if (W.ring) W.ring.t = now;
+  }
+  function men9(h, v) { return h + (h === 1 ? ' man' : ' men') + (v ? ' and ' + v + (v === 1 ? ' vehicle' : ' vehicles') : ''); }
+  /** An order of the player's own, as the game keeps them (`Unit._pOrdLive`: standing, until he gives another or hands them back to Auto): stay where you are. */
+  function waitThere(game, us) { var o = { k: 'hold', t: game.time, tgt: null, men: us.slice(), m122w: true }; us.forEach(function (u) { u._pOrd = o; u._pOrdOffT = 0; u._lastOrderT = game.time; }); }
+  function atEdge(W) { return W ? W.mine.filter(function (u) { return u.alive && u._pOrd && u._pOrd.m122w; }) : []; }
+  /** HOLD THEM BACK, or send them in: the button in the roll. Whoever waits at the edge waits until he is ordered or sent. */
+  function holdBack(on) {
+    var g = A && A.game, m = M(), st = m && m.st, W = st && st.wave;
+    if (!W || m.at !== g.playerTeam) return false;
+    m.holdBack = on == null ? !m.holdBack : !!on;
+    if (!m.holdBack) {
+      atEdge(W).forEach(function (u) { u._pOrd = null; u._lastOrderT = -99; u.explicit = false; });
+      say(g, m.at, g.autoCommand ? '▶ Your reserve goes in with the attack' : 'Auto is off: your reserve waits for your order');
+    } else say(g, m.at, 'Your reserve waits at the edge until you send it');
+    note(m, g, m.holdBack ? 'reserve held' : 'reserve sent');
+    reserveRow(g, m, st, g.battleClock || 0);
+    return true;
+  }
+  /** His reserve in the roll (`#sqPanel`, the order of battle): what is still to come, when and where, and who waits at the edge. An element of this module's own under the list of the sections. */
+  function reserveRow(game, m, st, now) {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    var P = document.getElementById('sqPanel'), el = document.getElementById('m122Res'), W = st && st.wave, on = W && !game.battleOver && m.at === game.playerTeam, w = on ? atEdge(W) : [], more = on && coming(game, st, now);
+    if (!P || !on || (!more && !w.length)) { if (el) el.style.display = 'none'; return; }
+    if (!el) {
+      el = document.createElement('div'); el.id = 'm122Res'; P.appendChild(el);
+      el.addEventListener('mousedown', function (e) { if (e.target.closest && e.target.closest('[data-m122w]')) holdBack(); e.stopPropagation(); });
+    }
+    var t = Math.max(0, Math.ceil(W.next - now)), n = Math.max(1, Math.round(W.left / W.size)), h = '<div class="sq-pl">Reserve</div><div class="m122-r"><span>';
+    if (more) h += '<b>' + nth(W.up + 2) + ' wave</b> ' + (t ? 'in ' + Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0') : 'as soon as there is room for it') + ', about ' + Math.round(Math.min(W.left, W.size)) + (W.at ? ' ' + whereOf(W.at) : '') + (n > 1 ? '; ' + (n - 1) + ' more after it' : '') + '. ';
+    if (w.length) h += w.length + ' wait at the edge. ';
+    h += '</span><i data-m122w="1" title="' + (m.holdBack ? 'They go in with the attack (Auto), or wait for your order if Auto is off' : 'They stay at the edge, under your command, until you order them or send them in') + '">' + (m.holdBack || w.length ? 'Send in' : 'Hold back') + '</i></div>';
+    if (el._h !== h) { el._h = h; el.innerHTML = h; }
+    el.style.display = '';
+  }
+  // What a kind of battle asks of the side that moves, to call the odds by: the planning ratios, and what the recorded battles gave where nobody follows in waves
+  var FAIR = { assault: 3, urban: 3, crossing: 3, breakthrough: 3, hasty: 2, relief: 2, breakout: 2, counter: 1.7, laststand: 2.2, delay: 1.8, ambush: 1.1, recon: 1.3, raid: 1, meeting: 1, armour: 1 };
+  /** THE ODDS, SAID PLAINLY (main, 26 Dec: "You attack with 60 against 70: hard"). `s`: { 1: { men, veh, picked }, 2: ... }, `at` the side with the move or 0. */
+  function oddsLine(type, at, T, s, big) {
+    var foe = T === 1 ? 2 : 1, w = function (x) { return x.men + 4 * x.veh; }, D = at === 1 ? 2 : 1;
+    if (!s || !s[1] || !s[2] || !w(s[1]) || !w(s[2])) return '';
+    var p = !at || s[at].picked ? null : wavesFor(type, w(s[at]), w(s[D]), big), q = at ? (w(s[at]) + (p ? p.all : 0)) / w(s[D]) / (FAIR[type] || 1) : w(s[T]) / w(s[foe]);
+    if (at && T !== at) q = 1 / q;
+    var word = q >= 1.35 ? 'in your favour' : q >= 0.75 ? 'even' : q >= 0.35 ? 'hard' : 'very hard', X = function (x) { return men9(x.men, x.veh); };
+    var more = p ? ' and ' + (p.n === 1 ? 'one more wave' : WORDS[p.n].toLowerCase() + ' more waves') + ' of about ' + Math.round(p.size) : '';
+    return (!at ? 'You have ' + X(s[T]) + ' against ' + X(s[foe]) : T === at ? 'You attack with ' + X(s[T]) + more + ' against ' + X(s[foe]) : 'They attack with ' + X(s[foe]) + more + ' against your ' + X(s[T])) + ': ' + word + '.';
+  }
+  function onField(game) { var o = { 1: { men: 0, veh: 0 }, 2: { men: 0, veh: 0 } }, c = game._chosen122; game.units.forEach(function (u) { if (o[u.team] && fit(u)) o[u.team][u.def.vehicle ? 'veh' : 'men']++; }); [1, 2].forEach(function (T) { o[T].picked = !!(c && c[T]); }); return o; }
+  function onScreen(st, game) {      // the same off the setup screen's lists
+    var B = typeof window !== 'undefined' && window.BattleSetup;
+    if (!B || !B.weighSide || !B.handPicked || !st || !st.sides || !st.sides[1] || !st.sides[2]) return null;
+    try { var o = {}; [1, 2].forEach(function (T) { if (st.sides[T].mode === 'map') { o[T] = onField(game)[T]; o[T].picked = false; return; }      // (the map's own men are those that stand there: the screen's own count, off the map's lists, was 61 for 87 at Stalingrad)
+        var h = B.headsSide(game, st, T), v = Math.max(0, Math.round((B.weighSide(game, st, T) - h) / 3)); o[T] = { men: h - v, veh: v, picked: B.handPicked(st, T) }; }); return o; } catch (e) { return null; }
+  }
   function begin(game, m) {
     var st = m.st = { last: game.battleClock || 0, str0: { 1: power(game, 1), 2: power(game, 2) }, heads0: { 1: heads(game, 1), 2: heads(game, 2) }, veh0: { 1: 0, 2: 0 }, out: { 1: 0, 2: 0 }, outN: { 1: 0, 2: 0 }, hold: 0, past: 0, link: 0, seen: [], sprung: null, done: null };
     game.units.forEach(function (u) { if (fit(u) && u.def.vehicle && st.veh0[u.team] != null) st.veh0[u.team]++; });
@@ -1289,6 +1448,21 @@
     var L = m.objectives.filter(function (o) { return o.kind === 'flag' && o.own === m.dt && game.victoryPoints[o.i]; }), got = L.filter(function (o) { return game.victoryPoints[o.i].owner === m.at; });
     return got.length * 2 > L.length || got.some(function (o) { return o.key || o === m.objectives[0]; });
   }
+  /** (`grade122`) WHAT THE ATTACK HAS WHEN IT ENDS IS WORTH SOMETHING (main, 25 Dec: "scoring that pays for a foothold and for ground taken, not only for all places"). Of 103 attacks that
+   *  did not win, 23 held two or more of his places at the end, three of them the very one they came for, and every one was a defeat like the ones that took nothing. The key place counts double.
+   *  Three fifths of what the order asked for, by a force that is still one: part of the task is done, and it is the attacker's. The key place alone or two others (one, if he was sent for no more than two): a
+   *  foothold, and nobody's battle, as in the campaign (`Op122.FOOT`). Less is a defeat. A battle OF a campaign is left to the campaign: it counts the ground on its own scale, and would read a part as the whole
+   *  (`tally`, oplive122.js: five of seven for whoever "won" as the attacker). */
+  function graded(game) { return game.grade122 === true && !game.campaign; }
+  function partOf(game, m, st, lead) {
+    if (!graded(game)) return null;
+    var r = m.rules, k = m.objectives[0], h = 0, n = 0, key = false;
+    m.objectives.forEach(function (o) { var v = o.kind === 'flag' && o.own === m.dt && game.victoryPoints[o.i]; if (!v || v.owner !== m.at) return; n++; if (o === k) key = true; h += o === k ? 2 : 1; });
+    var f = h / Math.max(1, r.need + (r.key ? 1 : 0)), whole = st.str0[m.at] > 0 && (power(game, m.at) + st.out[m.at]) / st.str0[m.at] >= 0.4, what = (key ? placeName(k) + (n > 1 ? ' and ' + (n - 1) + ' more' : '') : n + (n === 1 ? ' place' : ' places')) + ' of what it was sent for';
+    if (f >= 0.6 && whole) return { team: m.at, how: 'partial', text: lead + 'The attack has ' + what + '. Not all of it, but it stays, and it goes on from there.' };
+    if (key || n >= (r.need > 2 ? 2 : 1)) return { team: 0, how: 'foothold', text: lead + 'The attack has a foothold: ' + what + '. Neither side has what it wanted.' };
+    return null;
+  }
   // --- the verdicts: each returns null while the battle goes on, else { team, how, text }
   function timeUp(game) { return game.battleDuration > 0 && (game.battleClock || 0) >= game.battleDuration; }
   function flagsOf(game, m, f) { var n = 0; m.objectives.forEach(function (o) { if (o.kind !== 'flag') return; var v = game.victoryPoints[o.i]; if (v && f(o, v)) n++; }); return n; }
@@ -1301,7 +1475,7 @@
       if (ok && !st.hold) { note(m, game, 'taken', { got: got }); say(game, a, '⚑ The ground is yours. Hold it.'); say(game, m.dt, '⚠ They have the ground they came for. Throw them off it.'); }
       st.hold = ok ? st.hold + dt : 0;
       if (st.hold >= r.holdS) return { team: a, how: 'taken', text: placeName(k) + ' is taken and held. The position has fallen.' };
-      if (timeUp(game)) return ok ? { team: 0, how: 'contested', text: 'Time. They are on the ground but have not made it theirs.' } : { team: m.dt, how: 'held', text: got ? 'Time. The attack took ' + got + ' of what it was sent for and no more. The position holds.' : 'Time. The position holds.' };
+      if (timeUp(game)) return partOf(game, m, st, 'Time. ') || (ok ? { team: 0, how: 'contested', text: 'Time. They are on the ground but have not made it theirs.' } : { team: m.dt, how: 'held', text: got ? 'Time. The attack took ' + got + ' of what it was sent for and no more. The position holds.' : 'Time. The position holds.' });
       return null;
     },
     keep: function (game, m, st, dt) {
@@ -1316,6 +1490,7 @@
       if (left < need && unopposed(game, m, a)) need = Math.max(1, Math.floor(left * 0.8));      // too few for the order, and nobody to stop them
       if (st.out[a] >= need) return { team: a, how: 'away', text: m.type === 'breakout' ? st.outN[a] + ' got out. The ring did not hold them.' : 'Through. ' + st.outN[a] + ' men and vehicles are off the field and going.' };
       if (left < need) return { team: m.dt, how: 'stopped', text: m.type === 'breakout' ? 'The breakout is finished. ' + st.outN[a] + ' got away.' : 'The attack has nothing left to go through the hole with.' };
+      if (timeUp(game) && graded(game) && st.out[a] >= need * 0.5) return { team: 0, how: 'partial', text: 'Time. ' + st.outN[a] + ' of them got through: half of what was asked for, and too many for the other side.' };
       if (timeUp(game)) return { team: m.dt, how: 'held', text: 'Time. ' + st.outN[a] + ' of them got through. Not enough.' };
       return null;
     },
@@ -1361,6 +1536,7 @@
       st.back = back; st.found = st.els.filter(function (e) { return e.seenT != null; }).length;
       if (own < m.rules.back) return { team: m.dt, how: 'lost', text: 'The patrol did not come home. Whatever it saw, nobody was told.' };
       if (back / n >= m.rules.see) return { team: m.at, how: 'reported', text: 'Reported: ' + back + ' of their ' + n + ' positions, and the patrol is in.' };
+      if (timeUp(game) && graded(game) && back >= Math.max(2, n * m.rules.see * 0.5)) return { team: 0, how: 'partial', text: 'Time. Part of the picture: ' + back + ' of their ' + n + ' positions are on the map.' };
       if (timeUp(game)) return { team: m.dt, how: 'blind', text: 'Time. They went home with ' + back + ' of ' + n + ' positions on the map.' };
       return null;
     },
@@ -1411,6 +1587,7 @@
       var o = Object.keys(n).map(function (k) { return n[k] > 1 && k !== 'armour' ? n[k] + ' ' + (W[k] || [k, k])[1] : (W[k] || [k, k])[0]; });
       return o.length ? 'Reported: ' + o.join(', ') + '.' : '';
     }
+    var W = m.st && m.st.wave; if (W && (W.up || W.left >= 4)) return 'The attack ' + (W.up ? 'was fed by ' + (W.up === 1 ? 'one more wave' : (WORDS[W.up] || W.up + '').toLowerCase() + ' more waves') + ', ' + W.sent + ' strong' : 'got no second wave') + (W.left >= 4 ? '; ' + Math.round(W.left) + ' never came up.' : '.');
     return '';
   }
   /** (`meetEnd122`) A MEETING IS OVER WHEN ONE SIDE HAS HAD ENOUGH. The general rules count who holds the field to the end of the clock, and both sides have orders to attack: at Village (seed 401, 25 Dec) one of them was
@@ -1426,6 +1603,81 @@
     });
     return r;
   }
+  // ---- THE TUBES --------------------------------------------------------------------
+  /** (`tubes122`) A MORTAR THAT FIRES GIVES ITSELF AWAY. In 46 recorded attacks on towns two crews of the defence ever lost a man, and their bombs did a quarter to a third of the attacker's losses (in the open nearly half):
+   *  nobody saw them, so nobody fired at them (the page's own note says it: "in reach half the time and seen essentially never … real counter-battery work needed sound ranging"). Both armies had men for nothing else by
+   *  1943: hostile mortars are found by their sound, their flash and the craters (FM 6-20; the Schallmesstrupp). After `N` rounds from one place the other side has it to within `E1`, after `N2` to within `E2`: a REPORTED
+   *  contact with that much error in it, which stands as long as the tube goes on firing from there. A tube that moves must be found again. */
+  var TUBE = { N: 8, N2: 20, E1: 11, E2: 5, FRESH: 60, SHOOT: 50, REST: 110, GUNS: 3, STAY: 200, SIDE: 26, BATT: 2 };
+  function whereIs(m, p) {
+    var b = null, bd = 1e9; m.objectives.forEach(function (o) { var d = hyp(o.x - p.x, o.z - p.z); if (o.kind === 'flag' && d < bd) { bd = d; b = o; } });
+    return !b ? '' : bd < 12 ? 'at ' + placeName(b) : Math.max(50, Math.round(bd * U_M / 50) * 50) + ' m ' + CARDINAL[((Math.round(Math.atan2(p.z - b.z, p.x - b.x) / (Math.PI / 4)) % 8) + 8) % 8] + ' of ' + placeName(b);
+  }
+  function listen(game, m) {
+    var L = m.tubes || (m.tubes = new Map()), now = game.time, U = game.units, H = half() - 6;
+    for (var i = 0; i < U.length; i++) {
+      var u = U[i], s = u._shot119;
+      if (!u.alive || s == null || now - s > 1.2 || !(u.def.kind === 'mortar' || u.def.kind === 'artillery') || u.def.vehicle || (u.team !== 1 && u.team !== 2)) continue;
+      var q = L.get(u), F = u.team === 1 ? 2 : 1;
+      if (!q || hyp(u.pos.x - q.x, u.pos.z - q.z) > 8) L.set(u, q = { u: u, x: u.pos.x, z: u.pos.z, n: 0, s: null, at: null, err: 99, t: now, fireT: null });
+      if (q.s === s) continue;
+      q.s = s; q.n++; q.t = now;
+      var e = q.n >= TUBE.N2 ? TUBE.E2 : q.n >= TUBE.N ? TUBE.E1 : 0;
+      if (!e) continue;
+      if (e < q.err) {
+        // (its own seeded numbers: where he thinks they are must not move the dice of the battle)
+        var R9 = rng(((game.mapDef && game.mapDef.seed) || 7) * 31 + Math.round(u.pos.x * 13) * 7919 + Math.round(u.pos.z * 13) * 10473 + q.n), a = R9() * 6.2832, d = e * Math.sqrt(R9()), first = !q.at;
+        q.err = e; q.at = { x: clamp(u.pos.x + Math.cos(a) * d, -H, H), z: clamp(u.pos.z + Math.sin(a) * d, -H, H) };
+        note(m, game, 'mortar found', { by: F, n: q.n, off: +(d * U_M).toFixed(0) });
+        if (first) { say(game, F, '✹ Their ' + (u.def.kind === 'mortar' ? 'mortars' : 'guns') + ' are firing from ' + whereIs(m, q.at) + '. Put something on them.'); say(game, u.team, '⚠ They have found our ' + (u.def.kind === 'mortar' ? 'mortars' : 'guns') + ' ' + whereIs(m, q) + '. Move them before it falls.'); }
+        if (F === game.playerTeam && m.zones) drawMarks(game);
+      }
+      var c = u._contactT && u._contactT[F];
+      if (c == null || now - c > 1.5) { (u._contactT || (u._contactT = {}))[F] = now; (u._contactAt || (u._contactAt = {}))[F] = { x: q.at.x, z: q.at.z }; }      // reported, not seen: what a real sighting of him says stands
+    }
+  }
+  /** …AND IS FIRED AT: up to three tubes in reach put `SHOOT` seconds on it, and a battery once it is worth one (two missions a battle; the player's batteries are his own). The crew that has been found and is under fire packs up
+   *  and goes a hundred metres to one side: until it is found again that is two minutes without its bombs. */
+  function tubeWork(C) {
+    var g = C.g, m = C.m, now = g.time, T = C.T, L = m.tubes, foe = [], guns = [];
+    if (!L) return;
+    C.recs.forEach(function (r) {
+      if (r.arm !== 'indirect' || r.taken) return;
+      var j = J(r), mv = j.tubeTo;
+      if (mv) { if (hyp(r.cx - mv.x, r.cz - mv.z) < 6 || now - mv.t > 100) j.tubeTo = null; else { go(C, r, mv.x, mv.z, { then: 'defend', label: 'Changing position' }); return; } }
+      if (!r.live.some(function (u) { return u.def.towed || u.def.vehicle; }) && now - (j.tubeT == null ? -999 : j.tubeT) > TUBE.STAY && r.live.some(function (u) { var q = L.get(u); return q && q.at && (now - (u._attackedT == null ? -99 : u._attackedT) < 6 || (u._incomingT || 0) > now || (u.suppression || 0) > 0.3); })) {
+        var b = null, bs = -1e9, G = A.grid();
+        for (var i = 0; i < 12; i++) {
+          var a = i * 0.5236, x = r.cx + Math.cos(a) * TUBE.SIDE, z = r.cz + Math.sin(a) * TUBE.SIDE, gx = wc(x), gz = wc(z);
+          if (gx < 2 || gz < 2 || gx > G - 3 || gz > G - 3 || !passable(g, gx, gz) || (g.structures && g.structures.has && g.structures.has(gx, gz))) continue;
+          var sc = hidden(g, m, T, x, z) * 2.4 + g._coverAtCell(gx, gz) - near(C.K90, x, z, 60) * 0.4 + ((T === m.at ? -1 : 1) * (sOf(m, { x: x, z: z }) - sOf(m, { x: r.cx, z: r.cz }))) * 0.015;
+          if (sc > bs) { bs = sc; b = { x: x, z: z }; }
+        }
+        if (b) { j.tubeTo = { x: b.x, z: b.z, t: now }; j.tubeT = now; m.tubeMoves = (m.tubeMoves || 0) + 1; note(m, g, 'mortars move', { team: T }); go(C, r, b.x, b.z, { then: 'defend', label: 'Changing position' }); return; }
+      }
+      r.live.forEach(function (u) { if ((u.def.kind === 'mortar' || u.def.kind === 'artillery') && !(u.def.towed && (u.limbered || u.setupT > 0))) guns.push(u); });
+    });
+    guns.forEach(function (u) { var w = u._cb122; if (w && (now > w.until || !u.groundAtk || u.groundAtk.x !== w.x)) { if (u.groundAtk && u.groundAtk.x === w.x) { u.groundAtk = null; u.state = 'idle'; } u._cb122 = null; } });
+    L.forEach(function (q, u) { if (u.team === C.foe && u.alive && !u.downed && q.at && now - q.t < TUBE.FRESH && hyp(u.pos.x - q.x, u.pos.z - q.z) < 8 && !(q.fireT != null && now - q.fireT < TUBE.REST)) foe.push(q); });
+    foe.sort(function (a, b) { return b.n - a.n; });
+    foe.forEach(function (q) {
+      if (foe.some(function (p) { return p !== q && p.fireT === now && hyp(p.at.x - q.at.x, p.at.z - q.at.z) < 9; })) { q.fireT = now; return; }      // two tubes in one pit are one target
+      var n = 0, bt = null;
+      guns.forEach(function (u) {
+        var d = hyp(u.pos.x - q.at.x, u.pos.z - q.at.z);
+        if (n >= TUBE.GUNS || u._cb122 || u.explicit || d > (u.def.rng || 0) * 0.94 || d < (u.def.minRng || 0) || (u.ammo != null && u.ammo <= 0)) return;
+        u.orderAttackGround(q.at.x, q.at.z, true);
+        if (u.groundAtk) { u._cb122 = { x: u.groundAtk.x, until: now + TUBE.SHOOT }; n++; }
+      });
+      m.tubeB = m.tubeB || { 1: 0, 2: 0 };
+      if (T !== g.playerTeam && m.tubeB[T] < TUBE.BATT && q.n >= TUBE.N + 4 && g.supportOptions && g.callFireMission) {
+        var big = q.err > 8, ready = g.supportOptions(T).filter(function (o) { return o.cd <= 0 && o.n > 0 && (o.def.kind === 'mortar' || o.def.kind === 'shell') && o.def.rp <= 18; }).sort(function (a, b) { return big ? b.def.rp - a.def.rp : a.def.rp - b.def.rp; });
+        ready.some(function (o) { if (g._ownUnder122 && g._ownUnder122(T, q.at.x, q.at.z, o.def, false)) return false; bt = o.key; return true; });
+        if (bt && g.callFireMission(T, bt, q.at.x, q.at.z, { observed: false, safe: true })) m.tubeB[T]++; else bt = null;
+      }
+      if (n || bt) { q.fireT = now; note(m, g, 'fire on mortars', { team: T, tubes: n, battery: bt, off: +(hyp(q.x - q.at.x, q.z - q.at.z) * U_M).toFixed(0) }); }
+    });
+  }
   /** `Game._checkVictory`, every half second while a mission is set. True: this is the mission's to decide, and the
    *  general rules are not asked. */
   function judge(game, sub) {
@@ -1434,8 +1686,10 @@
     if (!m.st) begin(game, m);
     var st = m.st, now = game.battleClock || 0, dt = clamp(now - st.last, 0, 2), kind = m.rules.kind;
     st.last = now;
+    if (game.waves122 === true) bringUp(game, m, st, now);
     exits(game, m, st);
     trigger(game, m, st);
+    if (game.tubes122 === true) listen(game, m);
     // every objective that changes hands, for the after-action (and the probes)
     if (!st.own) st.own = {};
     m.objectives.forEach(function (o) { if (o.kind !== 'flag') return; var v = game.victoryPoints[o.i], w = v ? v.owner || 0 : 0; if (st.own[o.i] == null) st.own[o.i] = w; else if (st.own[o.i] !== w) { note(m, game, 'flag', { name: o.name, key: !!o.key, from: st.own[o.i], to: w }); st.own[o.i] = w; } });
@@ -1448,14 +1702,14 @@
     // for, nor while hardly anybody is left to stop it. The player's own goes on for as long as he likes: he has more men to call.
     if (!r && (kind === 'take' || kind === 'keep' || kind === 'link') && st.str0[m.at] > 0) {
       var got9 = m.objectives.filter(function (o) { var v = o.kind === 'flag' && game.victoryPoints[o.i]; return v && o.own === m.dt && v.owner === m.at; }).length;
-      if ((power(game, m.at) + st.out[m.at]) / st.str0[m.at] >= 0.4 || unopposed(game, m, m.at) || hasGround(game, m)) st.spent = 0; else if (!st.spent) { st.spent = now || 0.01; note(m, game, 'attack spent', { got: got9 }); }
-      if (st.spent && m.at !== game.playerTeam && !st.hold && !st.link && now - st.spent > (got9 ? 240 : 60)) r = { team: m.dt, how: 'broken off', text: got9 ? 'The attack is spent. It has ' + got9 + ' of the objectives it was sent for and cannot go on.' : 'The attack has broken off. It took nothing.' };
+      if ((power(game, m.at) + st.out[m.at]) / st.str0[m.at] >= 0.4 || coming(game, st, now) || unopposed(game, m, m.at) || hasGround(game, m)) st.spent = 0; else if (!st.spent) { st.spent = now || 0.01; note(m, game, 'attack spent', { got: got9 }); }
+      if (st.spent && m.at !== game.playerTeam && !st.hold && !st.link && now - st.spent > (got9 ? 240 : 60)) r = (kind === 'take' && partOf(game, m, st, 'The attack is spent. ')) || { team: m.dt, how: 'broken off', text: got9 ? 'The attack is spent. It has ' + got9 + ' of the objectives it was sent for and cannot go on.' : 'The attack has broken off. It took nothing.' };
     }
     // a force destroyed to the last man ends any battle
     if (!r) [1, 2].forEach(function (T) { var F = T === 1 ? 2 : 1; if (!r && st.str0[T] > 0 && power(game, T) === 0 && !st.out[T]) r = { team: F, how: 'annihilation', text: 'Not a fighting man left on the other side.' }; });
     if (!r) return true;
-    st.done = r; game.battleOver = true;
-    game.battleResult = { team: r.team, how: r.how, mission: m.type, clock: now, score: Object.assign({}, game.vpScore), str: { 1: power(game, 1) + st.out[1], 2: power(game, 2) + st.out[2] }, str0: st.str0 };
+    st.done = r; game.battleOver = true; if (st.wave) reserveRow(game, m, st, now);
+    game.battleResult = { team: r.team, how: r.how, mission: m.type, clock: now, waves: st.wave ? { up: st.wave.up, sent: st.wave.sent, left: Math.round(st.wave.left) } : undefined, score: Object.assign({}, game.vpScore), str: { 1: power(game, 1) + st.out[1], 2: power(game, 2) + st.out[2] }, str0: st.str0 };
     note(m, game, 'end', { team: r.team, how: r.how });
     if (game.ui && game.ui.showBanner) { var rc = recap(m); game.ui.showBanner(!r.team ? 'draw' : r.team === game.playerTeam ? 'win' : 'lose', r.text + (rc ? ' ' + rc : '') + (sub ? ' ' + sub : '')); }
     return true;
@@ -1491,6 +1745,9 @@
   function trigger(game, m, st) {
     if (m.type === 'raid' && !st.assault && !st.blown) {
       var loud = game.units.some(function (u) { return u.team === m.at && fit(u) && (game.time - (u._attackedT == null ? -99 : u._attackedT) < 2 || (u.team === game.playerTeam && u.explicit && (u.target || u.groundAtk))); });
+      // (`raid122`) A SHOT AT ONE MAN FAR OUT IS NOT "FOUND": two of five raids on 25 Dec were given away in the first minute, by a machine gun four hundred metres off, and from then on all of them charged. They are found when two of them
+      // have been under fire within ten seconds and they are close enough for it to matter; until then they get out of the way of it and go on
+      if (loud && game.raid122 === true && m.at !== game.playerTeam && m.rules.target) { var tq = m.rules.target, hit9 = 0, nr9 = 1e9; game.units.forEach(function (u) { if (u.team !== m.at || !fit(u)) return; nr9 = Math.min(nr9, hyp(u.pos.x - tq.x, u.pos.z - tq.z)); if (game.time - (u._attackedT == null ? -99 : u._attackedT) < 10) hit9++; }); loud = hit9 >= 2 && nr9 < 75; }
       if (loud) { st.assault = game.battleClock || 0.01; note(m, game, 'raid found'); say(game, m.at, '⚠ They know we are here. Get it done.'); }
     }
     if (m.type !== 'ambush' || st.sprung || !m.kill) return;
@@ -2378,8 +2635,13 @@
     var kf = m.objectives[0], ks = kf ? sOf(m, kf) : F.d, kt = kf ? tOf(m, kf) : 0;
     // what has been lost, and is not being taken back already
     var lost = [];
+    // (`reserve122`) …AND A PLACE IN FRONT OF THE LINE IS TAKEN BACK WHILE FEW OF THEM ARE ON IT (Gegenstoss; FM 7-20: the reserve strikes an enemy who has just taken ground, before he is organised). In 172
+    // attacks he lost 138 places and went for one of them 54 times, 42 of those at one house in Cologne: in 86 of 95 battles in which he lost ground nobody moved, for the places that fall are the ones in front, and
+    // those were not "fought for". Now: when it is really his, within six hundred metres of the reserve, held by no more than four fifths of the reserve's own strength as far as is known, and the key place is not in danger
+    var rs122 = g.reserve122 === true && kf ? C.recs.filter(function (r) { return J(r).job === 'reserve' && r.sq.state !== 'broken' && r.str > 2; }) : [], ps122 = rs122.reduce(function (a, r) { return a + r.str; }, 0);
+    var forward = function (v) { return ps122 >= 5 && v.owner === C.foe && near(K, kf.x, kf.z, 55) < 3 && near(C.K90, v.x, v.z, (v.r || 10) + 20) <= ps122 * 0.8 && rs122.some(function (r) { return hyp(r.cx - v.x, r.cz - v.z) < 150; }); };
     // (the outposts' ground is not fought for: only what lies in the main position, and the key wherever it is)
-    m.objectives.forEach(function (o) { var v = g.victoryPoints[o.i]; if (o.kind === 'flag' && o.own === C.T && v && (o.key || (o.s != null ? o.s : sOf(m, v)) >= F.d - 0.18 * F.gap) && (v.owner === C.foe || (v.capTeam === C.foe && v.cap > 0.35))) lost.push(v); });
+    m.objectives.forEach(function (o) { var v = g.victoryPoints[o.i]; if (o.kind === 'flag' && o.own === C.T && v && (o.key || (o.s != null ? o.s : sOf(m, v)) >= F.d - 0.18 * F.gap || forward(v)) && (v.owner === C.foe || (v.capTeam === C.foe && v.cap > 0.35))) lost.push(v); });
     // …and what a guard is there to guard, the moment anybody is at it
     var tgt = m.roles[C.T] === 'guard' && m.rules.target;
     if (tgt && targetLeft(m) && near(K, tgt.x, tgt.z, 48) >= 2) lost.unshift(m._tv && hyp(m._tv.x - tgt.x, m._tv.z - tgt.z) < 6 ? m._tv : (m._tv = { x: tgt.x, z: tgt.z, r: 12, name: 'the target', owner: C.foe }));
@@ -2495,14 +2757,15 @@
     var g = C.g, m = C.m, st = m.st || {}, K = C.K, now = g.time, clk = g.battleClock || 0, ops = m.objectives.filter(function (o) { return o.kind === 'op'; });
     if (!ops.length) return false;
     var left = power(g, C.T) / Math.max(1, st.str0 ? st.str0[C.T] : 1), n = (st.els || []).length || 1, found = (st.els || []).filter(function (e) { return e.seenT != null; }).length;
-    var dur = g.battleDuration || 1800, all = found / n >= m.rules.see + 0.05, late = clk > dur * 0.62;
+    var dur = g.battleDuration || 1800, all = found / n >= m.rules.see + (g.recon122 === true ? 0 : 0.05), late = clk > dur * (g.recon122 === true ? 0.68 : 0.62);
     if ((all || late || left < 0.72) && !m.home) { m.home = true; note(m, g, 'home', { why: all ? 'seen enough' : late ? 'the clock' : 'losses', found: found, of: n }); }
     if (!m.pats) {
       // THE PATROLS: one to each observation point, the scouts first, then the smallest sections; the rest are the base
       // they go out from and come back to
       var rk = function (r) { return r.arm === 'recon' ? 0 : r.arm === 'rifle' || r.arm === 'assault' ? 1 + r.live.length / 30 : r.arm === 'armour' && r.live.every(function (u) { return u.def.role === 'recon' || u.def.scout || u.def.lightArmor; }) ? 0.5 : 9; };
       var ok = C.recs.filter(function (r) { return rk(r) < 9; }).sort(function (a, b) { return rk(a) - rk(b); });
-      m.pats = new Set(ok.slice(0, clamp(Math.round(C.recs.length * 0.5), Math.min(2, ok.length), ops.length)).map(function (r) { return r.sq; }));
+      // (`recon122`) HALF OF THE FORCE, two patrols to a point if there are so many: four of fourteen went, ten lay on the start line, and in three battles out of three they had seen three positions of twelve when the time came to go home
+      m.pats = new Set(ok.slice(0, clamp(Math.round(C.recs.length * 0.5), Math.min(2, ok.length), ops.length * (g.recon122 === true ? 2 : 1))).map(function (r) { return r.sq; }));
       note(m, g, 'patrols', { n: m.pats.size, of: C.recs.length, ops: ops.length });
     }
     var shotAt = function (r) { var n = 0; r.live.forEach(function (u) { if (now - (u._directT == null ? -99 : u._directT) < 4) n++; }); return n >= Math.max(1, Math.ceil(r.live.length * 0.2)); };
@@ -2789,6 +3052,14 @@
         j.cov = cov;
         if (d < 12) { up++; j.up = true; }
         var hot = C.g._directContact(r);
+        // (`raid122`) the assault goes in from where it can be made: whoever is farther off than that comes up first, by the ground nobody looks at, at the pace the ground allows
+        if (g.raid122 === true && hyp(r.cx - tg.x, r.cz - tg.z) > (cov ? 80 : 60)) {
+          var ne = nearest(K, r.cx, r.cz), bl = j.rb, seen9 = r.live.some(function (u) { return now - (u._attackedT == null ? -99 : u._attackedT) < 5; });
+          if (seen9 && ne) smoke(C, r, ne.e.x, ne.e.z);
+          if (!bl || hyp(r.cx - bl.x, r.cz - bl.z) < 8 || now - bl.t > 75) { var nb = covert(C, r, j, sp, 40); j.was = { x: r.cx, z: r.cz }; bl = j.rb = { x: nb.x, z: nb.z, exp: nb.exp, t: now }; }
+          go(C, r, bl.x, bl.z, { mode: seen9 ? 'fast' : bl.exp > 0.3 && hyp(r.cx - tg.x, r.cz - tg.z) < 110 ? 'sneak' : 'normal', then: 'watch', form: 'loose', label: 'Working in quietly' });
+          return;
+        }
         if (st.assault || (hot && hyp(r.cx - tg.x, r.cz - tg.z) < 90)) {
           if (!st.assault) { st.assault = now; note(m, g, 'raid goes in', { early: true }); }
           if (cov) task(C, r, 'fire', tg.x, tg.z); else { var dt = hyp(r.cx - tg.x, r.cz - tg.z); task(C, r, dt < 34 ? 'assault' : 'counter', tg.x, tg.z); }
@@ -3085,6 +3356,7 @@
       C.recs.forEach(function (r) { holdHere(C, r, 'where it stands'); r.live.forEach(function (u) { if (!u.def.vehicle && !u.def.towed && !u.dugin && !(u.digT > 0) && u._strSpot == null && !u.path.length && u.orderDigIn) u.orderDigIn(); }); });
       return true;
     }
+    if (game.tubes122 === true && !noFire(game, T)) tubeWork(C);
     if (m.type === 'armour') doArmour(C);
     switch (role) {
       case 'delay': return doDelay(C);
@@ -3114,6 +3386,7 @@
     cmd.desperate = false; cmd.vpTarget = null; cmd.seeking = false; cmd.culminated = false;
     var c = game._teamCentroid(T) || { x: 0, z: 0 };
     if (role === 'attack' || role === 'relieve' || role === 'breakout') {
+      if (m.st && m.st.wave && m.st.wave.up && cmd._m122w !== m.st.wave.up) { cmd._m122w = m.st.wave.up; cmd._culmT = 0; cmd._str0 = null; }      // (`waves122`) fresh men are a fresh attack: what the first ones lost is not held against them
       cmd.culminated = game._culminate !== false && game._culminated(T, foe, cmd) && m.type !== 'breakout';
       if (cmd.culminated) return G;
       if (role === 'relieve' && m.pocket) { cmd.vpTarget = nextGround(game, m, T, foe, c, cmd, m.pocket) || { x: m.pocket.x, z: m.pocket.z, r: 20, label: 'the pocket', owner: foe, _seek: true }; }
@@ -3515,7 +3788,7 @@
     // the second wave the MAP gave it (`Game._deployEchelon`: 2.5 to one, whatever the battle) goes first, then the
     // engagement's own: a rearguard of 38 at Arnhem was being chased by 102
     game.units.slice().forEach(function (u) { if (u.team === T && u._echelon) { game.removeUnit(u); m.ech[T]--; } });
-    if (!k) return m.ech[T];
+    if (!k || (game.waves122 === true && WAVE.RATIO[m.type] && !game.campaign)) return m.ech[T];      // (`waves122`: it comes in waves, see `waves`)
     mine = squadsOf(game, T);
     if (chosen || game._echelon === false) return 0;
     var pa = power(game, T), target = Math.min(power(game, foe) * k, pa * 2.6), n0 = game.units.length, cap = 70 * (game._forceScale || 1), field = 230 * (game._forceScale || 1);
@@ -3671,12 +3944,14 @@
     var out = [], role = m.roles[T], W = half() - 8, x0 = m.exits[T];
     if (!role) return out;
     var line = function (s, o) { var a = at(m, s, -W), b = at(m, s, W); a.x = clamp(a.x, -W, W); a.z = clamp(a.z, -W, W); b.x = clamp(b.x, -W, W); b.z = clamp(b.z, -W, W); out.push(Object.assign({ k: 'line', pts: [a, b] }, o)); };
+    var W9 = T === m.at && m.st && m.st.wave, g9 = A && A.game; if (W9 && W9.ring && g9 && T === g9.playerTeam && ((g9.battleClock || 0) - W9.ring.t < 90 || atEdge(W9).length)) out.push({ k: 'ring', x: W9.ring.x, z: W9.ring.z, r: 9, name: nth(W9.ring.n) + ' wave' });
     if (role === 'delay' && m.lines) m.lines.forEach(function (l, i) { line(l.s, { name: String(i + 1), dash: i < m.lines.length - 1 }); });
     if (role === 'recon') m.objectives.forEach(function (o, i) { if (o.kind === 'op') out.push({ k: 'ring', x: o.x, z: o.z, r: o.r, name: o.name }); });
     if (role === 'ambush' && m.route && m.kill) out.push({ k: 'line', pts: m.route.slice(m.kill.i0, m.kill.i1 + 1), dash: false, name: 'killing ground' });
     if (role === 'column' && m.route) out.push({ k: 'line', pts: m.route, dash: true });
     if (role === 'relieve' && m.pocket) out.push({ k: 'ring', x: m.pocket.x, z: m.pocket.z, r: m.pocket.r, name: 'the pocket' });
     if ((role === 'raid' || role === 'guard') && m.rules.target) out.push({ k: 'ring', x: m.rules.target.x, z: m.rules.target.z, r: 14, name: m.rules.target.label });
+    if (m.tubes && A.game && A.game.tubes122 === true) m.tubes.forEach(function (q, u) { if (u.team !== T && q.at && u.alive && hyp(u.pos.x - q.x, u.pos.z - q.z) < 8) out.push({ k: 'ring', x: q.at.x, z: q.at.z, r: q.err, name: u.def.kind === 'mortar' ? 'mortars' : 'guns' }); });
     if (x0 && role !== 'delay') out.push({ k: 'rect', r: x0, name: role === 'recon' || role === 'raid' ? 'home' : 'the way out' });
     return out;
   }
@@ -3756,7 +4031,7 @@
     // What the setup screen opens with: the standard battle, no mission; a map drawn to scale (25 Dec, CITY-A) opens with its OWN battle, the one its briefing tells
     // of and the one every judged battle on it was. What the player last fought there goes first either way (`firstMission`, battlesetup.js).
     defaultFor: function (md) { var h = md && md.city122 && md.hist122; return h && BY_ID[h.type] ? { type: h.type, attacker: h.attacker | 0 } : null; },
-    ownOf: ownOf, ASKS: ASKS, HARDER: HARDER, theirLine: theirLine, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
+    ownOf: ownOf, ASKS: ASKS, HARDER: HARDER, WAVE: WAVE, waveRatio: waveRatio, wavesFor: wavesFor, oddsLine: oddsLine, holdBack: holdBack, theirLine: theirLine, isHist: isHist, setup: setup, clear: clear, zoneRects: zoneRects, inZone: inZone, roleOf: roleOf, defends: defends,
     prepare: prepare, briefing: briefing, winLine: winLine, renderRow: renderRow, onSetupClick: onSetupClick, autoDeploy: autoDeploy, echelon: echelon, buildIntel: buildIntel,
     // the commander's hooks and the verdicts (tactical_command.html calls these only while a mission is set)
     shell: shell, LIVE: LIVE, judge: judge, status: status, holds: holds, heldHouse: heldHouse, windowFor: windowFor, spots: spots, going: going, drives: drives, run: run, doctrine: doctrine, objectivesFor: objectivesFor, noDetach: noDetach, noFire: noFire,

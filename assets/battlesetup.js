@@ -721,6 +721,7 @@
     var g = this, G = A.grid(), placed = {}, touched = false, T, toe = 0, at = {};
     syncArmies();
     if (g.fpv && g.exitFpv) g.exitFpv();
+    g._chosen122 = plan && plan.sides ? { 1: handPicked(plan, 1), 2: handPicked(plan, 2) } : null;      // (`waves122`) read by missions122.js; its `clear` forgets it
     var zones = harvestZones(g.mapDef, G), cen = {};
     for (T = 1; T <= 2; T++) {
       if (!zones[T] || !zones[T].length) zones[T] = fieldZones(g.units, T, G);
@@ -934,6 +935,11 @@
     if (s.mode === 'custom') { for (var k in s.counts) if (all[k]) all[k].men.forEach(function (t) { n += (s.counts[k] | 0) * (isVeh(t) ? 4 : 1); }); return n; }
     return gaveOf(g, st)[T].men + 4 * gaveOf(g, st)[T].veh;
   }
+  /** (`waves122`; main, 26 Dec: "the player who picked his force by hand keeps exactly what he picked, no more and no less") Was it? The free list always; a formation once its size, its platoons, squads or attachments were
+   *  touched. Another army or another formation is not that: how much of it comes is still the game's offer. */
+  function handPicked(st, T) { var s = st && st.sides && st.sides[T]; return !!s && (s.mode === 'custom' || (s.mode === 'toe' && s.hand === true)); }
+  /** Does an attack of this kind come in waves (missions122.js, `WAVE`)? Then nobody's second one stands on the field in the first minute. */
+  function comesInWaves(g, type) { var M = missionsOf(g); return g.waves122 === true && !!(M && M.waveRatio && M.waveRatio(type)); }
   // THE SIZE OF A BATTLE. A stock map fields a platoon or so a side, and the frame is budgeted for about that. The default
   // is the real formation of that size (`Toe122.fit`), never a company thinned out; whole companies are the player's to
   // ask for. FIELD is the missions' own ceiling for a computer's second wave, and where the screen says what more costs.
@@ -952,7 +958,7 @@
     var att = s.hist && s.base ? JSON.parse(JSON.stringify(s.base)) : X.suggest(c.id, roleIn(g, st, T), st.when, { own: gave[T].veh, foe: gave[foe].veh, type: mi ? mi.type : null });
     delete c.wave;
     if (s.sized) c.att = c.n ? X.shareAtt(att, c.n) : att; else X.fit(c, att, want, st.when);
-    k = attackerIn(g, st) === T && T !== g.playerTeam && g._echelon !== false ? (mi ? ODDS122[mi.type] : st.odds || STANDARD122) : 0;
+    k = attackerIn(g, st) === T && T !== g.playerTeam && g._echelon !== false && !(mi && comesInWaves(g, mi.type)) ? (mi ? ODDS122[mi.type] : st.odds || STANDARD122) : 0;
     if (k && !s.sized) X.wave(c, weighSide(g, st, foe) * k, st.when, Math.min(WAVE122 * big, FIELD122 * big - headsSide(g, st, 1) - headsSide(g, st, 2)));
   }
   /** Every side that nobody has changed, the attacker last: its wave is weighed against the other. */
@@ -966,7 +972,7 @@
     s.auto = !th || !Object.keys(c.att).length;
     s.hist = !s.auto;                                  // what the map's own history lent it, until somebody changes it
     s.base = s.hist ? JSON.parse(JSON.stringify(c.att)) : null;
-    s.sized = !!c.sized; delete c.sized;
+    s.sized = !!c.sized; delete c.sized; s.hand = false;
     return c;
   }
   function toeSide(g, st, s, m, mem, reason) {
@@ -979,6 +985,7 @@
       var was = m.hist ? X.thereOf(g.mapDef, T, st.when) : null;
       s.hist = !!was && was.id === c.id && Object.keys(was.att).length > 0; s.base = s.hist ? was.att : null; if (s.hist) s.auto = false;
       s.sized = m.sized !== false;                                   // the size it was left at
+      s.hand = m.hand != null ? !!m.hand : m.auto === false && !m.hist;      // …and whether that was somebody's own choice (`handPicked`)
       return;
     }
     // the player's own field stays as he placed it; so does one he kept, now or the last time
@@ -1364,6 +1371,7 @@
       if (sc) sc.scrollTop = 0;
       return true;
     }
+    if ((o = t.closest('[data-pl],[data-sq],[data-n],[data-str],[data-aid]')) || ((o = t.closest('[data-att]')) && o.dataset.att !== 'sug' && o.dataset.att !== 'day')) s.hand = true;      // (`handPicked`)
     if ((o = t.closest('[data-pl]'))) { if (c.off[o.dataset.pl]) delete c.off[o.dataset.pl]; else c.off[o.dataset.pl] = 1; return true; }
     if ((o = t.closest('[data-sq]'))) {                 // as raised -> veterans -> lost -> as raised
       k = o.dataset.sq;
@@ -1409,7 +1417,7 @@
       var S = UI.state, X = window.Toe122;
       if (sel.dataset.form) {
         var q = S.sides[+sel.dataset.form], str = q.toe.str, ql = q.toe.q;
-        q.toe = X.choice(sel.value, { str: str, q: ql }); q.auto = true; q.hist = false; q.base = null; q.sized = false; UI.warn = '';
+        q.toe = X.choice(sel.value, { str: str, q: ql }); q.auto = true; q.hist = false; q.base = null; q.sized = false; q.hand = false; UI.warn = '';
         offer(UI.g, S, +sel.dataset.form);
         render(); return;
       }
@@ -1477,7 +1485,7 @@
     if (st.mission) all[st.map].mission = st.mission; else if (missionsOf(g)) all[st.map].std122 = true;   // (round 122)
     if (st.when) {                                       // (round 122) `v: 122`: 'map' here was a choice, not the lack of one
       all[st.map].v = 122; all[st.map].all = !!st.all;
-      for (T = 1; T <= 2; T++) { all[st.map].sides[T].toe = st.sides[T].toe || null; all[st.map].sides[T].auto = st.sides[T].auto !== false; all[st.map].sides[T].hist = !!st.sides[T].hist; all[st.map].sides[T].sized = !!st.sides[T].sized; }
+      for (T = 1; T <= 2; T++) { all[st.map].sides[T].toe = st.sides[T].toe || null; all[st.map].sides[T].auto = st.sides[T].auto !== false; all[st.map].sides[T].hist = !!st.sides[T].hist; all[st.map].sides[T].hand = !!st.sides[T].hand; all[st.map].sides[T].sized = !!st.sides[T].sized; }
       lastPlan = JSON.parse(JSON.stringify(all[st.map])); lastPlan.map = st.map;
     }
     if (!st.edited) saveAll(all);
@@ -1766,7 +1774,7 @@
     install: install, use: use,
     armyOf: armyOf, sideArmy: sideArmy, templatesOf: templatesOf, baseOf: baseOf, preset: preset, approx: approx,
     counted: counted, onField: onField, supportFor: supportFor, defaultSupport: defaultSupport, adaptSupport: adaptSupport,
-    hullRoom: hullRoom, apart: apart, walkOver: walkOver, mapGave: mapGave, headsSide: headsSide, FIELD122: FIELD122, harvestZones: harvestZones, fieldZones: fieldZones, facing: facing, expand: expand, layout: layout,
+    hullRoom: hullRoom, apart: apart, walkOver: walkOver, mapGave: mapGave, headsSide: headsSide, weighSide: weighSide, handPicked: handPicked, FIELD122: FIELD122, harvestZones: harvestZones, fieldZones: fieldZones, facing: facing, expand: expand, layout: layout,
     comrades: comrades, sameSide: sameSide, rosterOf: rosterOf, perArmy: perArmy, cleanCounts: cleanCounts, syncArmies: syncArmies,
     PRESETS: PRESETS, NATIONS: NATIONS, ALLIANCES: ALLIANCES, STORE: STORE,
     onFinish: null,          // (round 122) function (state, proceed): the deployment phase takes the battle from here

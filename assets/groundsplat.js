@@ -39,6 +39,8 @@
   const N = 20;
   G.LAYERS = ['grass', 'soil', 'road', 'crops', 'forest', 'sand', 'snow', 'rubble', 'cobble', 'gravel', 'rock', 'grass2',
               'grass3', 'moss', 'mud', 'bog', 'track', 'tarmac', 'needles', 'plough'];
+  G.LAID = ['cobble'];
+  const LOOSE_ALL = new Float32Array(N).fill(1), LOOSE = LOOSE_ALL.map((v, i) => (G.LAID.indexOf(G.LAYERS[i]) >= 0 ? 0 : 1));
   G.enabled = true;
   G.ready = false;
   let FLOOR_V = null;
@@ -67,6 +69,12 @@
     // world unit; `uGTile`: 0 plain tiling, 1 the two offsets, 2 hexagons.
     uGHex: { value: 3.3 },
     uGTile: { value: 2 },
+    // (round 122, on; `game.laid122 = false` for the old picture) LAID STONE KEEPS ITS COURSES. Where two hexagons meet, the taller sample wins: on grass that edge
+    // is a tuft, on setts it is a straight cut through the stones with the rows out of step on either side of it (seen in first person on
+    // every paved street). 1 = loose ground, each corner its own offset; 0 = laid (`G.LAID`), all three corners read the plain tile. With
+    // the switch off every surface is 1 and the picture is the old one to the bit; on or off the same fetches.
+    // The setts are the size of setts: 16 by 20 of them in a tile of 3.38 m, 21 by 17 cm from joint to joint (tools/probe_ground_scale.py).
+    uGLoose: { get value() { const g = root.game; return g && g.laid122 === false ? LOOSE_ALL : LOOSE; } },
     // (round 118, `game.fpvGround118`) THE GROUND AT THE EYE. A tile of fine detail — straw, blades, grit —
     // seen at its full resolution a metre or two away is pixel-scale contrast with nothing bigger in it,
     // and the tone curve's toe multiplies it on dark ground: Hedgerow Hell standing measured 0.39 of the
@@ -252,7 +260,7 @@ uniform vec3 uGSun; uniform float uGMicro; uniform float uGDetail; uniform float
 uniform float uGHex;
 uniform vec4 uGFloor;
 uniform vec3 uGMacro; uniform float uGMacAmt; uniform vec3 uGMacLo[${N}]; uniform vec3 uGMacHi[${N}];
-uniform float uGFar; uniform float uGFarAmt; uniform float uGFarL[${N}];
+uniform float uGFar; uniform float uGFarAmt; uniform float uGFarL[${N}]; uniform float uGLoose[${N}];
 varying vec4 vGSplatA; varying vec4 vGSplatB; varying vec4 vGSplatC; varying vec4 vGSplatD; varying vec4 vGSplatE;
 varying vec3 vGPos; varying vec3 vGNrm;
 vec2 gN2 = vec2(0.0); float gH = 0.5; float gNear = 0.0;
@@ -328,20 +336,21 @@ float gVNoise(vec2 p) {
         float gL0 = clamp(gLm, 0.0, 1.0); gCo = mix(1.0, uGMip1[i], gL0) / mix(1.0, uGMip1[i], max(gL0, min(uGFloor.x, 1.0))); }
       float li = float(i);
 #if G_TILE == 2
+      vec2 q1 = gO1 * uGLoose[i], q2 = gO2 * uGLoose[i], q3 = gO3 * uGLoose[i];   // (round 122) laid stone: no offsets
       // three corners, each its own stretch of the texture; the taller
       // sample wins near the seams so the edge is a tuft or a stone, not a
       // blur. Summed one sample at a time and divided once — the same
       // weights as gW^3 (a + 0.15)^4 normalised, without three samples and
       // three coordinates held at once (round 108).
-      vec4 c = textureGrad(uGAlb, vec3(uv + gO1, li), ddx, ddy);
+      vec4 c = textureGrad(uGAlb, vec3(uv + q1, li), ddx, ddy);
       if (gFl) c.rgb = gLin(c.rgb);
       float q = c.a + 0.15; q *= q; float h1 = gW3.x * q * q; h1 = mix(h1, gW.x, gSoft);
       vec4 at = c * h1;
-      c = textureGrad(uGAlb, vec3(uv + gO2, li), ddx, ddy);
+      c = textureGrad(uGAlb, vec3(uv + q2, li), ddx, ddy);
       if (gFl) c.rgb = gLin(c.rgb);
       q = c.a + 0.15; q *= q; float h2 = gW3.y * q * q; h2 = mix(h2, gW.y, gSoft);
       at += c * h2;
-      c = textureGrad(uGAlb, vec3(uv + gO3, li), ddx, ddy);
+      c = textureGrad(uGAlb, vec3(uv + q3, li), ddx, ddy);
       if (gFl) c.rgb = gLin(c.rgb);
       q = c.a + 0.15; q *= q; float h3 = gW3.z * q * q; h3 = mix(h3, gW.z, gSoft);
       at += c * h3;
@@ -374,9 +383,9 @@ float gVNoise(vec2 p) {
       gMac += b * mix(uGMacLo[i], uGMacHi[i], gMv);
       if (gNear > 0.0) {
 #if G_TILE == 2
-        vec2 nh = textureGrad(uGNh, vec3(uv + gO1, li), ddx, ddy).rg * h1;
-        nh += textureGrad(uGNh, vec3(uv + gO2, li), ddx, ddy).rg * h2;
-        nh += textureGrad(uGNh, vec3(uv + gO3, li), ddx, ddy).rg * h3;
+        vec2 nh = textureGrad(uGNh, vec3(uv + q1, li), ddx, ddy).rg * h1;
+        nh += textureGrad(uGNh, vec3(uv + q2, li), ddx, ddy).rg * h2;
+        nh += textureGrad(uGNh, vec3(uv + q3, li), ddx, ddy).rg * h3;
         nh *= hI;
 #elif G_TILE == 1
         vec2 nh = mix(textureGrad(uGNh, uva, ddx, ddy).rg, textureGrad(uGNh, uvb, ddx, ddy).rg, gm);

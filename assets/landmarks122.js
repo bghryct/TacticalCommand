@@ -644,8 +644,8 @@
     r.drawn = true;
   }
   /** A piece of the wall grid changed at (gx, gz): the walls it is drawn in are laid again, one piece a frame. */
-  L122._mark = function (S, gx, gz) {
-    for (const r of this.list) { if (r.S !== S || !r.drawn || !r.chunks || gx < r.x0 - 1 || gz < r.z0 - 1 || gx > r.x0 + r.w || gz > r.z0 + r.d) continue; const D = r.stale || (r.stale = new Set()); this._stale = true; if (r.one) { D.add(-1); continue; } for (const q of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (((gz + q[1]) / 8) | 0) * S.NC + (((gx + q[0]) / 8) | 0); if (k in r.chunks) D.add(k); } }
+  L122._mark = function (S, gx, gz) {      // (a model that is drawn only has no walls of its own to lay again: a house beside Veghel's drawbridge was hit, and every frame after it threw in `at`)
+    for (const r of this.list) { if (r.S !== S || !r.drawn || !r.chunks || r.drawOnly || !r.D.plan || gx < r.x0 - 1 || gz < r.z0 - 1 || gx > r.x0 + r.w || gz > r.z0 + r.d) continue; const D = r.stale || (r.stale = new Set()); this._stale = true; if (r.one) { D.add(-1); continue; } for (const q of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (((gz + q[1]) / 8) | 0) * S.NC + (((gx + q[0]) / 8) | 0); if (k in r.chunks) D.add(k); } }
   };
   L122._remake = function (S, r, k) {
     cosmetic(() => {
