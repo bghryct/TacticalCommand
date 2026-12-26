@@ -339,6 +339,87 @@
       }
       return n;
     },
+    /** NOBODY IS SHUT IN (`game.letOut122`, main, 26 Dec). At Cologne six of 194 men began the battle where no way leads out: in a gap of one cell between
+     *  the walls of two houses, on a floor no stair reaches (the seating asks for a window, not for a way to it). Such a man was given 1,123 routes in 150
+     *  seconds, and because a section's place is the middle of its men, one of them three hundred and sixty metres behind kept his platoon "closing up"
+     *  on him for the whole battle; on the player's arrow it walked back to him from half way. So: a man on foot who can walk nowhere while half of his
+     *  section can is put where a way does lead out, in his own house if there is such a place (his floor first, then down), else on the nearest open
+     *  ground. At the start at once; in the battle (a stair shot away) when he has been so for eight seconds: he climbs out by the window.
+     *  A section that is shut in as a whole stays: a bunker's crew has no door either. */
+    LET: { FREE: 90, EVERY: 2, PART: 8, WAIT: 8, ROOM: 7, OUT: 9, KEEP: 40 },
+    /** Is (gx, gz, L) a place from which nobody comes to `FREE` cells of ground floor? The search's own rules: walls, stairs, what a man can stand in.
+     *  A cell found open is remembered for `KEEP` seconds, and whoever can walk to an open cell is open himself: most looks end after a few steps
+     *  (without it single looks took up to 25 ms at Cologne, two milliseconds on the average). A map's stairs (`free` given) are looked at in full. */
+    cage: function (g, gx, gz, L, free) {
+      var few = free || this.LET.FREE, S = g.structures, P = g.pathfinder, N = GRID, was = P.foot, n0 = 0, seen = new Set(), q = [gx, gz, L | 0], h, i, t = g.time, k0 = ((L | 0) * N + gz) * N + gx, O = free ? null : g._open122, e;
+      if (!free && (!O || O.S !== S || t < O.t)) O = g._open122 = { S: S, t: t, m: new Map() };
+      if (O && (e = O.m.get(k0)) !== undefined && e > t) return false;
+      var go = function (a, b, c) { var k = (c * N + b) * N + a; if (!seen.has(k)) { seen.add(k); q.push(a, b, c); } };
+      seen.add(k0); P.foot = true;
+      try {
+        for (h = 0; h < q.length; h += 3) {
+          var x = q[h], z = q[h + 1], l = q[h + 2];
+          if (O && h && (e = O.m.get((l * N + z) * N + x)) !== undefined && e > t) { O.m.set(k0, e); return false; }
+          if (!l && ++n0 >= few) { if (O) O.m.set(k0, t + this.LET.KEEP); return false; }
+          for (i = 0; i < 4; i++) { var a = x + EDGE_D[i][0], b = z + EDGE_D[i][1]; if (inGrid(a, b) && P.passableL(a, b, l) && S.canCross(x, z, l, EDGE_D[i][0], EDGE_D[i][1]) && !(S.underFlight && g.stair115 !== false && S.underFlight(x, z, l, EDGE_D[i][0], EDGE_D[i][1]))) go(a, b, l); }
+          var u = S.portalUp(x, z, l), d = l ? S.portalDown(x, z, l) : null;
+          if (u && P.passableL(u.x, u.z, u.L)) go(u.x, u.z, u.L); if (d) go(d.x, d.z, d.L);
+          if (q.length > 3600) return false;      // a large building without a door found in time: not a cage of the kind meant
+        }
+      } finally { P.foot = was; }
+      return true;
+    },
+    /** A STAIR HAS A DOOR (`game.letOut122`, at the loading of a map). Nobody walks under a flight from its foot (`Structures.underFlight`), so a flight that
+     *  climbs from the corner of a narrow house has its foot against the outer wall and leads nowhere: at Arnhem 183 of 1,523 houses with stairs had no way
+     *  up, at Valkenswaard 41 of 449, at Beek 22 of 378. Whoever was put up there stayed there, and whoever stormed the house never got to him. Such a foot
+     *  gets a door: into its own house if there is a room beside it, else onto the street, as the upper flats of a Dutch row have to this day. */
+    freeStairs: function (g) {
+      var S = g.structures, P = g.pathfinder, n = 0, was, x, z, k; if (!S || !S.any || !P || !S.setWall) return 0; was = P.foot;
+      for (z = 1; z < GRID - 1; z++) for (x = 1; x < GRID - 1; x++) {
+        if (!S.has(x, z)) continue; var p = S.portalUp(x, z, 0); if (!p || (p.x === x && p.z === z) || !this.cage(g, x, z, 0, 30)) continue;
+        var dir = -1; for (k = 0; k < 4; k++) if (EDGE_D[k][0] === p.x - x && EDGE_D[k][1] === p.z - z) dir = k; if (dir < 0) continue;
+        var id = this._hid(g, x, z), best = null, E = [(dir + 2) % 4, (dir + 1) % 4, (dir + 3) % 4];
+        for (k = 0; k < 3; k++) { var a = x + EDGE_D[E[k]][0], b = z + EDGE_D[E[k]][1], other = S.has(a, b) ? this._hid(g, a, b) : 0, ok, c; P.foot = true; ok = P.passable(a, b); P.foot = was; if (!ok || (other && other !== id)) continue; c = (other ? 0 : 2) + (k ? 1 : 0); if ((!best || c < best.c) && !this.cage(g, a, b, 0, 30)) best = { e: E[k], c: c }; }
+        if (!best) continue;
+        S.setWall(x, z, 0, best.e, S.wallMat(x, z, 0, best.e) || S.wallMat(x, z, 0, (dir + 2) % 4) || 4, S.K_DOOR != null ? S.K_DOOR : window.Structures.K_DOOR); n++;
+      }
+      return n;
+    },
+    /** The nearest place with a way out: { x, z, L } in cells, or null. */
+    wayOut: function (g, u) {
+      var S = g.structures, P = g.pathfinder, gx = worldToCell(u.pos.x), gz = worldToCell(u.pos.z), L = u.lvl | 0, id = S.has(gx, gz) ? this._hid(g, gx, gz) : 0, C = [], R, l, dx, dz, x, z, me = this;
+      var FB = g.groundFires && g.groundFires.length && g._burnGrid118 ? g._burnGrid118() : null, was = P.foot; P.foot = true;
+      try {
+        if (id) for (l = L, R = this.LET.ROOM; l >= 0; l--) for (dz = -R; dz <= R; dz++) for (dx = -R; dx <= R; dx++) { x = gx + dx; z = gz + dz; if (inGrid(x, z) && S.has(x, z) && this._hid(g, x, z) === id && P.passableL(x, z, l) && !(l && S.portalUp(x, z, l))) C.push({ x: x, z: z, L: l, k: Math.sqrt(dx * dx + dz * dz) + (L - l) * 1.5 }); }
+        for (R = this.LET.OUT, dz = -R; dz <= R; dz++) for (dx = -R; dx <= R; dx++) { x = gx + dx; z = gz + dz; if (inGrid(x, z) && P.passable(x, z) && !(S.has(x, z) && S.insideAt(x, z, 0) > 0.2)) C.push({ x: x, z: z, L: 0, k: Math.sqrt(dx * dx + dz * dz) + (id ? 30 : 0) }); }
+      } finally { P.foot = was; }
+      C.sort(function (p, q) { return p.k - q.k || p.z - q.z || p.x - q.x; });
+      for (var i = 0, n = 0; i < C.length && n < 60; i++) { var c = C[i]; if (FB && FB[c.z * GRID + c.x]) continue; n++; if (!me.cage(g, c.x, c.z, c.L)) return c; }
+      return null;
+    },
+    _onFeet: function (g, u) { return u.alive && !u.downed && !u.surrendered && !u.embarkedIn && !u.garrison && !u.def.vehicle && !u.def.towed && !(g.fpv && g.fpv.unit === u); },
+    letOut: function (g) {
+      var S = g.structures, K = this.LET, now = g.time, start = (g.battleClock || 0) < 3, i, n = 0;
+      if (!S || !S.any || !g.pathfinder || (g._letT122 != null && now >= g._letT122 && now - g._letT122 < (start ? 0.25 : K.EVERY))) return 0;
+      g._letT122 = now; g._letN122 = ((g._letN122 | 0) + 1) % K.PART;
+      for (i = 0; i < g.units.length; i++) {
+        var u = g.units[i]; if (!(start || i % K.PART === g._letN122 || u._cage122 != null) || !u.squad || !this._onFeet(g, u)) continue;
+        var gx = worldToCell(u.pos.x), gz = worldToCell(u.pos.z); if (!inGrid(gx, gz)) continue;
+        if (!(u.lvl | 0) && !S.has(gx, gz) && !S.has(gx + 1, gz) && !S.has(gx - 1, gz) && !S.has(gx, gz + 1) && !S.has(gx, gz - 1)) { u._cage122 = null; continue; }      // in the open
+        if (!this.cage(g, gx, gz, u.lvl | 0)) { u._cage122 = null; continue; }
+        var of = g.units.filter(function (v) { return v !== u && v.squad === u.squad && this._onFeet(g, v); }, this), out = 0; of.forEach(function (v) { if (!this.cage(g, worldToCell(v.pos.x), worldToCell(v.pos.z), v.lvl | 0)) out++; }, this);
+        if (!of.length || out * 2 < of.length) { u._cage122 = null; continue; }      // the whole section, or a man by himself: his place was meant
+        if (!start) { if (u._cage122 == null) u._cage122 = now; if (now - u._cage122 < K.WAIT) continue; }
+        var c = this.wayOut(g, u); u._cage122 = null; if (!c) { u._cage122 = now + 60; continue; }
+        var px = cellCenter(c.x), pz = cellCenter(c.z);
+        if (u.dugin && u._clearDigIn) { u.dugin = 0; u._clearDigIn(); }
+        u.path = []; u.pathIdx = 0; u._pathPartial = false; u._noRoute = null; u._strSpot = null; u._gunSpot = null; u._bound = null; u._anchorL = null; u.stuckT = 0;
+        u.lvl = c.L; u.pos.set(px, g.groundYAt(px, pz, c.L), pz); if (u.anchor) u.anchor.copy(u.pos); if (u.lastProg) u.lastProg.copy(u.pos);
+        if (u.mesh) u.mesh.position.copy(u.pos);
+        n++; u._let122 = now; g._letOutN122 = (g._letOutN122 | 0) + 1;
+      }
+      return n;
+    },
     /** Every house whose middle is in the rect (world units), biggest first. */
     inRect: function (rect) {
       var g = this.game(), S = g && g.structures, out = [], seen = new Set();

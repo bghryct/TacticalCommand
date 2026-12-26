@@ -1621,6 +1621,7 @@ body.fpv #tacMap { display: none !important; }
 <script src="assets/deploy122.js"></script>   <!-- (round 122) the deployment phase and the big arrow orders: Deploy122.place / addArrow; game.deploy122 -->
 <script src="assets/toe122.js"></script>   <!-- (round 122) the forces as they were organised: companies from the period's own tables. Toe122.groups; game.toe122 -->
 <script src="assets/guns122.js"></script>   <!-- (round 122) the player's fire missions are his: Auto points out the target and asks. Guns122, `game.playerGuns122` -->
+<script src="assets/supply122.js"></script>   <!-- (round 122) carrying parties bring small-arms rounds up. Supply122; game.rounds122 -->
 <script src="assets/missions122.js"></script>   <!-- (round 122) battles with orders: the engagements, their zones, briefings, victory and doctrine by role. Missions122; game.missions122, game.mission122 -->
 <script src="assets/tanks122.js"></script>   <!-- (round 122) tanks and assault guns with the infantry in a town: their place, their bounds, high explosive into the held house. Tanks122; `game.cityTanks122` -->
 <script src="assets/buildings122.js"></script>   <!-- (round 122) houses named, filled and fought for: Buildings122.buildingAt / seat -->
@@ -40732,6 +40733,7 @@ class Unit {
     const in122 = g.garrison122 === true && (lowHp || dry) && this._garT122 !== undefined && this._keptHouse122() !== 0;      // (round 122)
     if (in122) { /* (round 122) in the house he holds: no walk back */ } else
     if (!with119 && (lowHp || dry) && g.breakOff122 === true && g.mission122 && g.mission122.type === 'laststand' && g.mission122.at === this.team && !this.def.vehicle && !this.def.towed && g.structures && g.structures.any) { if (this._lieUp122(now)) return true; } else      // (round 122)
+    if (dry && !lowHp && g.rounds122 === true && this._underAI() && window.Supply122.ofSection(this)) { /* (round 122, `rounds122`) without rounds he goes where his section goes */ } else
     if (with119) { /* with his section: no walk back */ }
     else if ((lowHp || dry) && threat && td < (this._indirect() ? this._vis() : this.def.rng) * 1.4 && !this.def.mgOnly) {
       if (!this.immobilized) {
@@ -52018,8 +52020,9 @@ class UI {
         extra.push(`AP ${Math.max(0, Math.ceil(u.apAmmo))}`, `HE ${Math.max(0, Math.ceil(u.heAmmo))}`);
       } else if (u.ammo !== Infinity && u.ammo != null) extra.push(`AMMO ${Math.max(0, Math.ceil(u.ammo))}`);
       if (u.mgAmmo !== Infinity && u.mgAmmo != null) extra.push(`MG ${Math.max(0, Math.ceil(u.mgAmmo))}`);
-      if (u.squad && u.squad._ammoState === 'low') extra.push('LOW AMMO');
-      else if (u.squad && u.squad._ammoState === 'dry') extra.push('OUT OF AMMUNITION');
+      const br122 = u.squad && u.squad._bear122 ? ' · MORE COMING UP' + (u.squad._bear122.at > this.game.time + 50 ? ` IN ${Math.round((u.squad._bear122.at - this.game.time) / 60)} MIN` : '') : '';      // (round 122, `rounds122`)
+      if (u.squad && u.squad._ammoState === 'low') extra.push('LOW AMMO' + br122);
+      else if (u.squad && u.squad._ammoState === 'dry') extra.push('OUT OF AMMUNITION' + br122);
       if (u.def.kind === 'tank' && u.shellType) extra.push({ ap: 'AP LOADED', he: 'HE LOADED', wp: 'WP LOADED',
         sub: (u.def.sub ? u.def.sub.name : 'SUB') + ' LOADED' }[u.shellType]);
       if (u.def.sub && u.subAmmo != null) extra.push(u.def.sub.name + ' ' + u.subAmmo);
@@ -62479,6 +62482,7 @@ class Game {
       // `taken` before that list is even built — so the machine guns and the
       // mortars, which are the things that actually run out of ammunition,
       // could never show the badge or start conserving.
+      if (this.rounds122 === true) window.Supply122.bearers(this, sq, men);      // (round 122) a carrying party with rounds; the pouches of the fallen
       sq._ammoState = this._squadAmmo({ live: men });
       this._shareAmmo(men);
     });
@@ -77775,6 +77779,7 @@ class Game {
       if (typeof trenchCurve118On === 'function' && trenchCurve118On() && O._curveTrenches118) cosmeticScope(O._curveTrenches118, O, []);
       for (const o of O.list) o._line = null;
     }
+    if (this.letOut122 === true && window.Buildings122) window.Buildings122.freeStairs(this);      // (round 122, main) a stair whose foot is walled in gets a door (`Buildings122.freeStairs`)
     // Clear the field and deploy the map's WW2 order of battle
     this.select([], false); this.projectiles.clear(); if (this.mines) { for (const m of this.mines) this.scene.remove(m.mesh); this.mines = []; } this.groundFires = []; this.effects.clear();
     for (const u of this.units.slice()) u.dispose();
@@ -79326,6 +79331,7 @@ class Game {
     // new order of his and let them go: two of four were off it seven seconds after they were in the house, at its first inner door
     const wasAi122 = this._aiOrders; if (this.clearKeep122 !== false && !wasAi122 && this._stackers && this._stackers.size) for (const u of this._stackers) if (u.team === this.playerTeam) { this._aiOrders = true; break; }
     try { this._stackTick(dt); } finally { this._aiOrders = wasAi122; }                         // (round 115) …and men going into a fight go in at a door, one at a time
+    if (this.letOut122 === true) window.Buildings122.letOut(this);      // (round 122, main) nobody is shut in where no way leads out (`Buildings122.letOut`)
     this._entryTick119(dt);                      // (round 119) entry119: …and a man sent into a house gets there
     this._playerClearTick119();                  // (round 119) playerClear119: …and the player's clear goes on room by room
     if (this.cellar122 === true) window.Buildings122.cellarTick(this);   // (round 122) under shell fire a garrison goes down to its cellar, and comes up after it
@@ -80323,6 +80329,14 @@ const TURN122 = { NEAR: 1.2, MAX: 2.5, K: 0.12, OFF: 0.35, ON: 0.05, STOP: 0.6, 
 /** (round 122, `pivot122`) What does not run on two full tracks cannot turn on the spot: the wheels and half-tracks (`def.wheeled` marks only some of them). */
 const WHEELS122 = new Set(['puma', 'sdkfz222', 'm8', 'frm8', 'usm20', 'frm20', 'usm3a1sc', 'frm3a1sc', 'daimler', 'ukdingo', 'ukhumber', 'ukstaghound', 'frpanhard', 'frlaffly',
   'usjeep', 'ukjeep', 'frjeep', 'ustruck', 'gertruck', 'frtruck', 'katyusha', 'ushalftrack', 'gerhalftrack', 'ukhalftrack', 'frhalftrack', 'm16aa', 'usm15', 'usm3gmc', 'stummel']);
+Game.prototype.spread122 = false;    // (round 122) OFF until its battles are read (`main/spread/MARKS.md`): halted sections of an attack do not stand in one heap (`Missions122`, spreadOut)
+Game.prototype.houseFree122 = false; // (round 122, main) OFF until its battles are read (`main/stal/FREE.md`): a house given to a section that is no longer fit to assault is given back
+Game.prototype.rounds122 = false;    // (round 122, main) OFF until its battles are heard: carrying parties bring small-arms rounds up to a section that has fired two thirds of its load
+// ON since publish 35 (main, 26 Dec), the two together (`.claude/wip122/main/stal/LETOUT.md`): A HOUSE HAS A WAY OUT. `ladder122`: the route search climbed a ladder and never found the way
+// down it, so whoever went up to a window by one stayed there for the battle (`Structures.portalDown`, `set_ladder` in the module). `letOut122`: who is shut in all the same while half of his
+// section can walk (seated in a closed gap, a stair shot away) is put where a way leads out, and a flight whose foot faces a wall gets a door at the loading of the map (`Buildings122.freeStairs`).
+Game.prototype.ladder122 = true;
+Game.prototype.letOut122 = true;
 Game.prototype.follow122 = true;     // (round 122) `main/follow/MARKS.md`, twelve pairs of city battles: defenders lost 484 > 593, attackers 975 > 984; at Stalingrad 41 > 101 defenders for 265 attackers either way. Tanks in a town go with the leading platoons, not with one that waits in reserve
 Game.prototype.pivot122 = true;    // (round 122, tanks) OFF until main has seen the bench: a vehicle on the player's own order does not go round and round the point it was sent to (`Unit._swing122`)
 Game.prototype.bridgeWet120 = false;   // (round 120, BRIDGES-4) OFF until main has seen the A/B: the computer's vehicles do not wade on a map with a bridge — the search keeps out of the river and a step into it is refused (`_setPathTo`, `Pathfinder.find`, `Unit._wetStep120`; .claude/wip120/bridges/NOTES.md ## BRIDGES-4)

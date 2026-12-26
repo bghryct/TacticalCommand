@@ -1903,6 +1903,47 @@
     if (j.gapT == null) { j.gapT = now; C.m.gapN = (C.m.gapN || 0) + 1; }
     holdHere(C, r, 'the interval'); return true;
   }
+  /** (`game.spread122`, main) AT THE HALT, TOO, SECTIONS KEEP THEIR DISTANCE. At the Reichstag one shell of an assault gun six hundred metres off took twelve and seventeen men: four sections stood in one
+   *  heap where the bridge comes out, two of them only waiting there. A section that halts goes off the road and to a flank (FM 7-10: forty to a hundred yards between platoons in an assembly position; HDv. 130/2a:
+   *  "Auflockerung"). So: of two that are halted with nothing to do within forty metres of one another, out of contact and not in a house, the later in the roll goes to the best cover near by that is nobody's. */
+  var SPREAD = { NEAR: 10, OPEN: 13, EVERY: 40, GO: 28 };
+  function atHalt(C, r) {
+    var t = r.sq._task, n = 0;
+    if (r.arm === 'armour' || !(r.str > 0) || !t || r.sq._m122g || r.sq.state === 'broken' || J(r).house || !(t.kind === 'reserve' || t.kind === 'hold' || (t.go122 && t.there)) || C.g._directContact(r) || r.supp > 0.14) return false;
+    r.live.forEach(function (u) { if (u._inRoom && u._inRoom()) n++; });
+    return n * 2 < r.live.length;
+  }
+  function placeApart(C, r) {
+    var g = C.g, T0 = g.terrain, K = C.K90.slice(0, 6), H = half() - 8, vp = C.cmd.vpTarget, best = null, bs = -1e9;
+    for (var a = 0; a < 16; a++) for (var d = 10; d <= 26; d += 8) {
+      var x = r.cx + Math.cos(a * Math.PI / 8) * d, z = r.cz + Math.sin(a * Math.PI / 8) * d, cx = wc(x), cz = wc(z), near1 = 1e9, e = 0;
+      if (Math.abs(x) > H || Math.abs(z) > H || !passable(g, cx, cz) || (g.structures && g.structures.any && g._houseId119(cx, cz))) continue;
+      C.recs.forEach(function (o) { if (o === r) return; var s = J(o).spr; near1 = Math.min(near1, hyp((s ? s.x : o.cx) - x, (s ? s.z : o.cz) - z)); });
+      if (near1 < SPREAD.OPEN) continue;
+      K.forEach(function (k) { if (g.sightClear(k.x, T0.heightAt(k.x, k.z) + 0.4, k.z, x, T0.heightAt(x, z) + 0.35, z)) e++; });
+      var fwd = vp ? hyp(vp.x - r.cx, vp.z - r.cz) - hyp(vp.x - x, vp.z - z) : 0, sc = g._coverAtCell(cx, cz) * 1.2 - e * 1.5 - d * 0.04 - Math.max(0, fwd - 6) * 0.15 - (kinAt(g, cx, cz) === 'road' ? 0.8 : 0);
+      if (sc > bs) { bs = sc; best = { x: x, z: z }; }
+    }
+    return best;
+  }
+  function spreadOut(C) {
+    if (C.g.spread122 !== true) return;
+    var now = C.g.time, S = [], n = 0;
+    C.recs.forEach(function (r) {
+      var j = J(r), s = j.spr;
+      if (s && (now > s.until || hyp(r.cx - s.x, r.cz - s.z) < 5 || C.g._directContact(r) || r.supp > 0.25)) s = j.spr = null;
+      if (s) { if (!r.taken) go(C, r, s.x, s.z, { mode: 'normal', then: 'defend', form: 'loose', label: 'Spreading out' }); return; }
+      if (!r.taken && atHalt(C, r)) S.push(r);
+    });
+    for (var i = 1; i < S.length && n < 2; i++) {
+      var r1 = S[i], j1 = J(r1), by = false; if (j1.sprT != null && now - j1.sprT < SPREAD.EVERY) continue;
+      for (var k = 0; k < i && !by; k++) by = !J(S[k]).spr && hyp(S[k].cx - r1.cx, S[k].cz - r1.cz) < SPREAD.NEAR;
+      if (!by) continue;
+      j1.sprT = now; var p = placeApart(C, r1); if (!p) continue;
+      j1.spr = { x: p.x, z: p.z, until: now + SPREAD.GO }; n++; C.m.sprN = (C.m.sprN || 0) + 1;
+      go(C, r1, p.x, p.z, { mode: 'normal', then: 'defend', form: 'loose', label: 'Spreading out' });
+    }
+  }
   function advance(C, r, x, z, o) {
     var hot = C.g._directContact(r) || r.supp > 0.14, ne = nearest(C.K, r.cx, r.cz), d = hyp(x - r.cx, z - r.cz) || 1, leg = 46;
     if (r.arm !== 'armour' && (hot || (ne && ne.d < 42))) return task(C, r, 'bound', x, z);
@@ -3793,7 +3834,8 @@
     });
     // (`worn122`) A HOUSE KEPT FOR NOBODY: only a section fit to assault ever gave its house back, so one that was shot down before the door, broke or died kept it
     // from everybody else to the end of the battle
-    if (w122) H.forEach(function (h) { if (!h.by || foot.some(function (r) { return r.sq === h.by && J(r).hs === h; })) return; if (h.by._m122) h.by._m122.hs = null; h.by = null; h.n = (h.n || 0) + 1; h.st = 'failed'; h.at = now + 60; m.houseFree = (m.houseFree || 0) + 1; });
+    // (`houseFree122`, main, 26 Dec: this one line without the rest of `worn122`, which lost its hearings) the player's Cologne: two squads of three and four men kept two houses for 25 minutes
+    if (w122 || g.houseFree122 === true) H.forEach(function (h) { if (!h.by || foot.some(function (r) { return r.sq === h.by && J(r).hs === h; })) return; if (h.by._m122) h.by._m122.hs = null; h.by = null; h.n = (h.n || 0) + 1; h.st = 'failed'; h.at = now + 60; m.houseFree = (m.houseFree || 0) + 1; });
     // each section's own house: gone on with, finished, or given up
     foot.forEach(function (r) {
       var j = J(r), h = j.hs;
@@ -3996,6 +4038,7 @@
     }
     if (game.tubes122 === true && !noFire(game, T)) tubeWork(C);
     waiting(C);
+    if (role === 'attack' || role === 'breakout' || role === 'relieve' || role === 'meet' || role === 'pursue') spreadOut(C);
     if (m.type === 'armour') doArmour(C);
     switch (role) {
       case 'delay': return doDelay(C);
@@ -4685,6 +4728,6 @@
     shell: shell, LIVE: LIVE, judge: judge, status: status, holds: holds, heldHouse: heldHouse, windowFor: windowFor, spots: spots, going: going, drives: drives, run: run, doctrine: doctrine, objectivesFor: objectivesFor, noDetach: noDetach, noFire: noFire,
     urgencyFloor: urgencyFloor, opensEarly: opensEarly, reset: reset, marksOf: marksOf, drawMarks: drawMarks, mini: mini, fit: fit, power: power,
     // the parts, for the tests
-    _startLine: startLine, _comesOn: comesOn, _waveOrder: waveOrder, _atStrength: atStrength, _nextGround: nextGround, _frame: frame, _bandRects: bandRects, _zonesFor: zonesFor, _surrounds: surrounds, _roadRoute: roadRoute, _place: place, _squadsOf: squadsOf, _kindOf: kindOf, _apart: apart, _ownerOf: ownerOf,
+    _spread: { out: spreadOut, halt: atHalt, place: placeApart, K: SPREAD, J: J, gap: keepGap, GAP: GAP }, _startLine: startLine, _comesOn: comesOn, _waveOrder: waveOrder, _atStrength: atStrength, _nextGround: nextGround, _frame: frame, _bandRects: bandRects, _zonesFor: zonesFor, _surrounds: surrounds, _roadRoute: roadRoute, _place: place, _squadsOf: squadsOf, _kindOf: kindOf, _apart: apart, _ownerOf: ownerOf,
   };
 })();
